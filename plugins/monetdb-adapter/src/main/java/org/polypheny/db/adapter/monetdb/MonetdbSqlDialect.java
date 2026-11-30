@@ -43,6 +43,7 @@ import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
@@ -196,6 +197,12 @@ public class MonetdbSqlDialect extends SqlDialect {
         } catch ( Exception e ) {
             throw new GenericRuntimeException( e );
         }
+    }
+
+
+    @Override
+    public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
+        return !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
     }
 
 

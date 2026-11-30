@@ -61,6 +61,7 @@ import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.apache.calcite.linq4j.tree.Primitive;
 import org.apache.calcite.linq4j.tree.Types;
 import org.apache.calcite.linq4j.tree.UnaryExpression;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.adapter.DataStore;
 import org.polypheny.db.adapter.jdbc.JdbcRules.JdbcProject;
@@ -532,11 +533,11 @@ public class JdbcToEnumerableConverter extends ConverterImpl implements Enumerab
     }
 
 
-    public static PolyTime readTime( ResultSet result, int index ) throws SQLException {
+    public static @Nullable PolyTime readTime( ResultSet result, int index ) throws SQLException {
         // java.sql.Time conversion can discard the fraction even when the store kept it.
         String text = result.getString( index );
         if ( text == null ) {
-            return PolyTime.of( (Integer) null );
+            return null;
         }
         try {
             // HSQLDB can omit the leading zero on the hour.
@@ -549,7 +550,8 @@ public class JdbcToEnumerableConverter extends ConverterImpl implements Enumerab
                 }
                 throw new SQLException( "The store returned a TIME outside the supported day.", "22008", e );
             }
-            return PolyTime.ofNullable( result.getTime( index, Calendar.getInstance( TemporalFunctions.LOCAL_TZ ) ) );
+            Time time = result.getTime( index, Calendar.getInstance( TemporalFunctions.LOCAL_TZ ) );
+            return time == null ? null : PolyTime.of( time );
         }
     }
 

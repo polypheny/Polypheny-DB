@@ -57,13 +57,14 @@ class IdentityEnumerableTemporalCastTest {
     @BeforeAll
     static void start() {
         TestHelper.getInstance();
-        assumeTrue( List.of( "hsqldb", "postgresql" ).contains( PolyphenyDb.defaultStoreName ) );
+        assumeTrue( List.of( "hsqldb", "postgresql", "monetdb" ).contains( PolyphenyDb.defaultStoreName ) );
     }
 
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void nonconstantCastsTakeEffectBeforeSortAndDistinct( boolean parameterize ) throws SQLException {
+        assumeTrue( List.of( "hsqldb", "postgresql" ).contains( PolyphenyDb.defaultStoreName ) );
         boolean previousParameterization = RuntimeConfig.PARAMETERIZE_DML.getBoolean();
         Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
         try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
@@ -118,12 +119,24 @@ class IdentityEnumerableTemporalCastTest {
                 Timestamp contextualTimestamp;
                 try ( ResultSet rows = sql.executeQuery( "SELECT CURRENT_DATE, " + contextualCast + from + " ORDER BY a.id" ) ) {
                     assertTrue( rows.next() );
-                    contextualTimestamp = assertCurrentTimestampFromTime( rows, utc );
+                    contextualTimestamp = assertCurrentTimestampFromTime( rows, utc, "940" );
                     assertTrue( rows.next() );
                     assertNull( rows.getString( 2 ) );
                     assertFalse( rows.next() );
                 }
-                assertCurrentDateAndTimestamp( sql.executeQuery( "SELECT CURRENT_DATE, CAST(clock_val AS TIMESTAMP(2)) FROM " + PRIMARY_SOURCE + " WHERE id=1" ), utc );
+                assertCurrentDateAndTimestamp( sql.executeQuery( "SELECT CURRENT_DATE, CAST(clock_val AS TIMESTAMP(2)) FROM " + PRIMARY_SOURCE + " WHERE id=1" ), utc, "940" );
+
+                String fallback = "TIME '23:59:59.944'";
+                String singleStoreCoalesce = "SELECT CURRENT_DATE, CAST(COALESCE(clock_val, " + fallback + ") AS TIMESTAMP(2)) FROM "
+                        + PRIMARY_SOURCE + " WHERE id=2";
+                assertCurrentDateAndTimestamp( sql.executeQuery( singleStoreCoalesce ), utc, "940" );
+                String coalesced = "SELECT CAST(COALESCE(a.clock_val, b.clock_val, " + fallback + ") AS TIMESTAMP(2)), a.clock_val"
+                        + from + " WHERE a.id=2";
+                String nullFilter = "SELECT CAST(" + fallback + " AS TIMESTAMP(2)), a.clock_val" + from
+                        + " WHERE a.id=2 AND CASE WHEN a.id=2 THEN a.clock_val ELSE b.clock_val END IS NULL";
+                List<Times> fallbackRow = List.of( new Times( contextualTimestamp, null ) );
+                assertInserted( sql, utc, coalesced, fallbackRow );
+                assertInserted( sql, utc, nullFilter, fallbackRow );
 
                 String contextualSource = "SELECT " + contextualCast + " AS stamp, a.clock_val" + from + " WHERE a.id=1";
                 String contextualUnion = "SELECT stamp, clock_val FROM (" + contextualSource;
@@ -141,6 +154,38 @@ class IdentityEnumerableTemporalCastTest {
                 sql.executeUpdate( "DROP TABLE IF EXISTS " + SECONDARY_SOURCE );
                 sql.executeUpdate( "DROP TABLE IF EXISTS " + PRIMARY_SOURCE );
                 TestHelper.dropAdapter( SECONDARY_STORE, sql );
+            }
+        }
+    }
+
+
+    @Test
+    void monetdbTimeToTimestampTakesEffectBeforeSortAndDistinct() throws SQLException {
+        assumeTrue( "monetdb".equals( PolyphenyDb.defaultStoreName ) );
+        Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE " + PRIMARY_SOURCE + " (id INTEGER PRIMARY KEY, clock_val TIME(3))" );
+            try {
+                sql.executeUpdate( "INSERT INTO " + PRIMARY_SOURCE + " VALUES (1, TIME '23:59:59'), (2, NULL)" );
+                String cast = "CAST(clock_val AS TIMESTAMP(2))";
+                String from = " FROM " + PRIMARY_SOURCE;
+                Timestamp timestamp = assertCurrentDateAndTimestamp(
+                        sql.executeQuery( "SELECT CURRENT_DATE, " + cast + from + " WHERE id=1" ), utc, "000" );
+                try ( ResultSet rows = sql.executeQuery( "SELECT id" + from + " WHERE " + cast + " IS NULL" ) ) {
+                    assertTrue( rows.next() );
+                    assertEquals( 2, rows.getInt( 1 ) );
+                    assertFalse( rows.next() );
+                }
+
+                String union = "SELECT stamp FROM (SELECT " + cast + " AS stamp" + from + " WHERE id=1";
+                String ordered = union + " UNION ALL SELECT CAST(TIME '23:59:59.002' AS TIMESTAMP(3))"
+                        + ") AS source_rows ORDER BY stamp DESC LIMIT 1";
+                String distinct = union + " UNION DISTINCT SELECT CAST(TIME '23:59:59.000' AS TIMESTAMP(3))"
+                        + ") AS source_rows ORDER BY stamp";
+                assertTimestamp( sql.executeQuery( ordered ), utc, new Timestamp( timestamp.getTime() + 2 ) );
+                assertTimestamp( sql.executeQuery( distinct ), utc, timestamp );
+            } finally {
+                sql.executeUpdate( "DROP TABLE " + PRIMARY_SOURCE );
             }
         }
     }
@@ -193,7 +238,7 @@ class IdentityEnumerableTemporalCastTest {
                 Statement sql = jdbc.getConnection().createStatement();
                 ResultSet rows = sql.executeQuery( casts ) ) {
             assertTrue( rows.next() );
-            assertCurrentTimestampFromTime( rows, utc );
+            assertCurrentTimestampFromTime( rows, utc, "940" );
             assertNull( rows.getString( 3 ) );
             assertFalse( rows.next() );
         }
@@ -261,17 +306,27 @@ class IdentityEnumerableTemporalCastTest {
     }
 
 
-    private static void assertCurrentDateAndTimestamp( ResultSet rows, Calendar utc ) throws SQLException {
+    private static void assertTimestamp( ResultSet rows, Calendar utc, Timestamp expected ) throws SQLException {
         try ( rows ) {
             assertTrue( rows.next() );
-            assertCurrentTimestampFromTime( rows, utc );
+            assertEquals( expected, rows.getTimestamp( 1, utc ) );
             assertFalse( rows.next() );
         }
     }
 
 
-    private static Timestamp assertCurrentTimestampFromTime( ResultSet rows, Calendar utc ) throws SQLException {
-        long expected = rows.getDate( 1, utc ).getTime() + values( "940" ).clockMillis();
+    private static Timestamp assertCurrentDateAndTimestamp( ResultSet rows, Calendar utc, String milliseconds ) throws SQLException {
+        try ( rows ) {
+            assertTrue( rows.next() );
+            Timestamp timestamp = assertCurrentTimestampFromTime( rows, utc, milliseconds );
+            assertFalse( rows.next() );
+            return timestamp;
+        }
+    }
+
+
+    private static Timestamp assertCurrentTimestampFromTime( ResultSet rows, Calendar utc, String milliseconds ) throws SQLException {
+        long expected = rows.getDate( 1, utc ).getTime() + values( milliseconds ).clockMillis();
         Timestamp timestamp = rows.getTimestamp( 2, utc );
         assertEquals( expected, timestamp.getTime() );
         return timestamp;
