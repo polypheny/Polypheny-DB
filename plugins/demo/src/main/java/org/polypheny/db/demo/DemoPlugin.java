@@ -44,6 +44,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+/**
+ * The DemoPlugin
+ * Contains the different stores and their set-up logic required for the initialization of the Demo.
+ */
 @Slf4j
 public class DemoPlugin extends PolyPlugin {
     DockerInstance dockerInstance;
@@ -67,9 +71,9 @@ public class DemoPlugin extends PolyPlugin {
         List<DemoStore> demoStores = new ArrayList<>();
 
         log.info( "Building demo stores" );
-        demoStores.add(new RelationalStore( transactionManager, true ));
-        demoStores.add(new DocumentStore( transactionManager, true ));
-        // demoStores.add(new GraphStore( transactionManager, true ));
+        //demoStores.add(new RelationalStore( transactionManager, true ));
+        //demoStores.add(new DocumentStore( transactionManager, true ));
+        demoStores.add(new GraphStore( transactionManager, true ));
 
         Transaction transaction = this.transactionManager.startTransaction( Catalog.defaultUserId, new QueryAnalyzer(), "Demo" );
         Statement statement = transaction.createStatement();
@@ -135,8 +139,15 @@ public class DemoPlugin extends PolyPlugin {
     public void stop() {
     }
 
+
+    /**
+     * Create the demo plugin notebook containing the predefined queries
+     */
     public void createNotebook() {
         File notebookFile = PolyphenyHomeDirManager.getInstance().registerNewFile( String.format( "data/jupyter/notebooks/%s", NOTEBOOK ) );
+
+        // Demo notebook lives in the root of the resource folder of the demo plugin.
+        // We copy this to the jupyter directory in the .polypheny directory
         try (InputStream inputStream = DemoPlugin.class.getResourceAsStream( String.format( "/%s", NOTEBOOK ) ) ) {
             if (inputStream == null) {
                 throw new FileNotFoundException( String.format( "Unable to find file /%s", NOTEBOOK ) );

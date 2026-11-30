@@ -45,6 +45,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
+/**
+ * Abstact DemoStore representing a store loaded during the usage of the Demo plugin
+ */
 @Slf4j
 public abstract class DemoStore {
     protected final static String ORIGIN = "Demo";
@@ -60,7 +63,6 @@ public abstract class DemoStore {
     protected Connection connection;
 
     protected DemoStore(String name, String language, DataModel dataModel, String adapterName ) {
-        System.out.println("HERE");
         this.name = name;
         this.language = language;
         this.dataModel = dataModel;
@@ -74,7 +76,7 @@ public abstract class DemoStore {
                 System.exit( 1 );
             }
             else {
-                log.info( "Successfully established connection to polyheny" );
+                log.info( "Successfully established connection to polypheny" );
             }
 
         }
@@ -95,11 +97,20 @@ public abstract class DemoStore {
     }
 
 
+    /**
+     * Create namespace for the store using the specified `name` and `DataModel`
+     * @param statement
+     */
     public void createNamespace( Statement statement ) {
         log.debug( "Creating {} namespace", this.name );
         this.namespaceId = DdlManager.getInstance().createNamespace( this.name, this.dataModel, true, true, false,  statement);
     }
 
+
+    /**
+     * Create the store adapter in a docker container using the provided `name` and `adapterName`
+     * @param dockerInstance
+     */
     public void createAdapter( DockerInstance dockerInstance ) {
         log.debug( "Creating {} store", this.name );
         AdapterTemplate adapterTemplate = AdapterTemplate.fromString( this.adapterName, AdapterType.STORE );
@@ -110,8 +121,16 @@ public abstract class DemoStore {
 
     }
 
+
+    /**
+     * Set up the namespace of the store
+     * @param statement
+     */
     public abstract void setupNamespace( Statement statement );
 
+    /**
+     * Load data of the store
+     */
     public abstract void loadData();
 
     public <T> T loadJson(String path, Class<T> type ) throws IOException {

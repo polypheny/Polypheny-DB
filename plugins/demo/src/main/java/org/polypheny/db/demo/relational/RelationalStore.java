@@ -40,6 +40,12 @@ public class RelationalStore extends DemoStore {
 
     private final TransactionManager transactionManager;
 
+
+    /**
+     * Create a new PostgreSQL relational store instance
+     * @param transactionManager
+     * @param local
+     */
     public RelationalStore( TransactionManager transactionManager, boolean local ) {
         super("demoposgresql", "sql", DataModel.RELATIONAL, "postgresql" );
         this.transactionManager = transactionManager;
@@ -161,7 +167,7 @@ public class RelationalStore extends DemoStore {
     public FieldInformation getBigIntField(String name, int position) {
         return new FieldInformation(
                 name,
-                new ColumnTypeInformation( PolyType.BIGINT, null, PolyType.BIGINT.getMinPrecision(), PolyType.BIGINT.getMinScale(), -1, -1, false ),
+                new ColumnTypeInformation( PolyType.BIGINT, null, PolyType.BIGINT.getMinPrecision(), PolyType.BIGINT.getMinScale(), -1, -1, false, false ),
                 Collation.CASE_INSENSITIVE,
                 PolyValue.fromType( 0, PolyType.BIGINT ),
                 position
@@ -171,7 +177,7 @@ public class RelationalStore extends DemoStore {
     public FieldInformation getDecimalField(String name, int position) {
         return new FieldInformation(
                 name,
-                new ColumnTypeInformation( PolyType.DECIMAL, null, 5, PolyType.DECIMAL.getMinScale(), -1, -1, false ),
+                new ColumnTypeInformation( PolyType.DECIMAL, null, 5, PolyType.DECIMAL.getMinScale(), -1, -1, false, false ),
                 Collation.CASE_INSENSITIVE,
                 PolyValue.fromType( 0.0, PolyType.DECIMAL ),
                 position
@@ -181,7 +187,7 @@ public class RelationalStore extends DemoStore {
     public FieldInformation getStringField(String name, int position) {
         return new FieldInformation(
                 name,
-                new ColumnTypeInformation( PolyType.VARCHAR, null, 10000, PolyType.VARCHAR.getMinScale(), -1, -1, false ),
+                new ColumnTypeInformation( PolyType.VARCHAR, null, 10000, PolyType.VARCHAR.getMinScale(), -1, -1, false, false ),
                 Collation.CASE_INSENSITIVE,
                 PolyValue.fromType( "", PolyType.VARCHAR ),
                 position

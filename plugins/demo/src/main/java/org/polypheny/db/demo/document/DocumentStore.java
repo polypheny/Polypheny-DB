@@ -53,6 +53,11 @@ public class DocumentStore extends DemoStore {
     private final TransactionManager transactionManager;
 
 
+    /**
+     * Create a new MongoDB document store instance
+     * @param transactionManager
+     * @param local
+     */
     public DocumentStore( TransactionManager transactionManager, boolean local ) {
         super( "demomongodb", "mongo", DataModel.DOCUMENT, "mongodb" );
         this.transactionManager = transactionManager;

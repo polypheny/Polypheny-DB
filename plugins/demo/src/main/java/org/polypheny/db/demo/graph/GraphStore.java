@@ -35,27 +35,37 @@ import java.util.stream.Stream;
 @Slf4j
 public class GraphStore extends DemoStore {
     // All the local files path (in the resource directory) together with the node object they represent in the graph DB
-    private final static FileNodePair ARTISTS = new FileNodePair( "/graph/artists.jsonl", "Artist" );
-    private final static FileNodePair LABELS = new FileNodePair( "/graph/labels.jsonl", "Label" );
-    private final static FileNodePair PLACES = new FileNodePair( "/graph/places.jsonl", "Place" );
-    private final static FileNodePair AREAS = new FileNodePair( "/graph/areas.jsonl", "Area" );
-    private final static FileNodePair RELEASES = new FileNodePair( "/graph/releases.jsonl", "Release" );
-    private final static FileNodePair RELEASES_GROUP = new FileNodePair( "/graph/releases_group.jsonl", "ReleaseGroup" );
-    private final static FileNodePair[] local_files = new FileNodePair[]{ARTISTS, LABELS, PLACES, AREAS, RELEASES, RELEASES_GROUP};
+    // The .cypherl is a custom file format similar to JSONL where each line is a new Cypher compliant map
+    //private final static FileNodePair ARTISTS = new FileNodePair( "/graph/artists.cypherl", "Artist" );
+    //private final static FileNodePair LABELS = new FileNodePair( "/graph/labels.cypherl", "Label" );
+    //private final static FileNodePair PLACES = new FileNodePair( "/graph/places.cypherl", "Place" );
+    private final static FileNodePair AREAS = new FileNodePair( "/graph/areas.cypherl", "Area" );
+    //private final static FileNodePair RELEASES = new FileNodePair( "/graph/releases.cypherl", "Release" );
+    //private final static FileNodePair RELEASES_GROUP = new FileNodePair( "/graph/releases_group.cypherl", "ReleaseGroup" );
+    private final static FileNodePair[] local_files = new FileNodePair[]{AREAS};
 
     // All relationship pairs between the different nodes in the graph DB
-    private final static RelationshipPair ARTIST_RELEASE = new RelationshipPair( "Artist", "Release", "has_release");
-    private final static RelationshipPair ARTIST_BEGIN_AREA = new RelationshipPair( "Artist", "Area", "began_in");
-    private final static RelationshipPair ARTIST_END_AREA = new RelationshipPair( "Artist", "Area", "ended_in");
-    private final static RelationshipPair LABEL_AREA = new RelationshipPair( "Label", "Area", "in_area");
-    private final static RelationshipPair PLACE_AREA = new RelationshipPair( "Place", "Area", "in_area");
-    private final static RelationshipPair[] relationship_pairs = new RelationshipPair[]{ARTIST_RELEASE, ARTIST_BEGIN_AREA, ARTIST_END_AREA, LABEL_AREA, PLACE_AREA};
+    //private final static RelationshipPair ARTIST_RELEASE = new RelationshipPair( "Artist", "release_id", "Release", "id", "has_release");
+
+    //private final static RelationshipPair ARTIST_AREA = new RelationshipPair( "Artist", "area_id", "Area", "id", "currently_in");
+    //private final static RelationshipPair ARTIST_BEGIN_AREA = new RelationshipPair( "Artist", "begin_area_id", "Area", "id", "began_in");
+    //private final static RelationshipPair ARTIST_END_AREA = new RelationshipPair( "Artist", "end_area_id", "Area", "id", "ended_in");
+    //private final static RelationshipPair LABEL_AREA = new RelationshipPair( "Label", "Area", "in_area");
+    //private final static RelationshipPair PLACE_AREA = new RelationshipPair( "Place", "Area", "in_area");
+    private final static RelationshipPair AREA = new RelationshipPair( "Area", "in", "Area", "id", "is_in" );
+    private final static RelationshipPair[] relationship_pairs = new RelationshipPair[]{};
 
     private final FileNodePair[] files;
     private final Function<String, Stream<String>> fileLoader;
 
     private final TransactionManager transactionManager;
 
+
+    /**
+     * Create a new Neo4j graph store instance
+     * @param transactionManager
+     * @param local
+     */
     public GraphStore( TransactionManager transactionManager, boolean local ) {
         super("demoneo4j", "cypher", DataModel.GRAPH, "neo4j" );
         this.transactionManager = transactionManager;
@@ -75,6 +85,13 @@ public class GraphStore extends DemoStore {
     public void setupNamespace( Statement statement ) {
     }
 
+
+    /**
+     * Helper function to create the HTTP body for a Cypher query
+     * @param query
+     * @return Valid string HTTP body
+     * @throws JsonProcessingException
+     */
     private String buildBody(String query) throws JsonProcessingException {
         HTTPQuery httpQuery = new HTTPQuery( query, "cypher", this.name );
         ObjectMapper objectMapper = new ObjectMapper();
@@ -83,16 +100,17 @@ public class GraphStore extends DemoStore {
 
     @Override
     public void loadData() {
+        log.info( "Loading graph data" );
         // Build all nodes
+
+        log.info( "Creating graph nodes" );
         for (FileNodePair pair: this.files) {
             try {
-                ObjectMapper objectMapper = new ObjectMapper();
+                log.debug( "Reading file {}", pair.path() );
                 Stream<String> stream = this.fileLoader.apply( pair.path() );
                 stream.forEach( line -> {
                     try {
-                        String query = String.format( "CREATE (n:%s {%s})", pair.node(), line);
-                        System.out.println(query);
-                        System.exit( 1 );
+                        String query = String.format( "CREATE (n:%s %s)", pair.node(), line);
 
                         HttpClient client = HttpClient.newHttpClient();
                         HttpRequest request = HttpRequest.newBuilder()
@@ -111,8 +129,22 @@ public class GraphStore extends DemoStore {
             }
         }
 
-        for (RelationshipPair pair: relationship_pairs) {
-            String query = String.format( "MATCH (a:%s), (b:%s) WHERE a.id = b.id CREATE (a)->[:%s]->(t)", pair.from(), pair.to(), pair.name() );
+        log.info( "Creating graph relationships" );
+        try {
+            for (RelationshipPair pair: relationship_pairs) {
+                String query = String.format( "MATCH (a:%s), (b:%s) WHERE a.%s = b.%s CREATE (a)-[:%s]->(b)", pair.from(), pair.to(), pair.from_key(), pair.to_key(), pair.name() );
+                HttpClient client = HttpClient.newHttpClient();
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri( new URI( "http://localhost:13137/cypher" ) )
+                        .header( "Content-Type", "application/json" )
+                        .POST( BodyPublishers.ofString( this.buildBody( query ) ) )
+                        .build();
+
+                HttpResponse<String> response = client.send( request, BodyHandlers.ofString() );
+            }
+        }
+        catch ( Exception e ) {
+            throw new RuntimeException( e );
         }
     }
 }
