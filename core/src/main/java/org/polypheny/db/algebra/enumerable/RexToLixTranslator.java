@@ -287,9 +287,7 @@ public class RexToLixTranslator {
                 case DATE -> Expressions.call( PolyTimestamp.class, "of", Expressions.multiply(
                         Expressions.call( operand, BuiltInMethod.MILLIS_SINCE_EPOCH_POLY.method ),
                         PolyTemporal.MILLIS_OF_DAY ) );
-                case TIME -> Expressions.call( PolyTimestamp.class, "of", Expressions.add(
-                        Expressions.call( Expressions.call( BuiltInMethod.CURRENT_DATE.method, root ), "longValue" ),
-                        Expressions.call( operand, "longValue" ) ) );
+                case TIME -> Expressions.call( BuiltInMethod.TIME_TO_TIMESTAMP.method, operand, root );
                 default -> convert;
             };
             case BOOLEAN -> switch ( sourceType.getPolyType() ) {

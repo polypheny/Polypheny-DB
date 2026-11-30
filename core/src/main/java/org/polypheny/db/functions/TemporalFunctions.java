@@ -80,6 +80,13 @@ public class TemporalFunctions {
     }
 
 
+    @NonDeterministic
+    public static PolyTimestamp timeToTimestamp( PolyTemporal time, DataContext root ) {
+        Long millis = time == null ? null : time.getMillisSinceEpoch();
+        return millis == null ? null : PolyTimestamp.of( currentDate( root ).longValue() + millis );
+    }
+
+
     private static long truncateTemporalMillis( long millis, int precision ) {
         int unit = switch ( precision ) {
             case 0 -> 1_000;

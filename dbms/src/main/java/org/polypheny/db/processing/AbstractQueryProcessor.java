@@ -136,6 +136,7 @@ import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexSubQuery;
 import org.polypheny.db.rex.RexProgram;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.routing.DmlRouter;
 import org.polypheny.db.routing.ExecutionTimeMonitor;
 import org.polypheny.db.routing.ExecutionTimeMonitor.ExecutionTimeObserver;
@@ -852,7 +853,8 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
         if ( expression instanceof RexSubQuery subQuery && hasVolatileInsertExpression( subQuery.alg ) ) {
             return true;
         }
-        return expression instanceof RexCall call && (call.getOperator().isDynamicFunction() || !call.getOperator().isDeterministic()
+        return expression instanceof RexCall call && (RexUtil.isTimeToTimestampCast( call )
+                || call.getOperator().isDynamicFunction() || !call.getOperator().isDeterministic()
                 || call.getOperands().stream().anyMatch( AbstractQueryProcessor::isVolatileInsertExpression ));
     }
 

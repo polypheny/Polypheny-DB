@@ -250,6 +250,52 @@ class IdentityValuesTemporalCastTest {
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
+    void excludedPostgresqlRangeErrorPreservesNativeCaseAndFilter( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, (connection, sql, utc) -> {
+            String store = "temporal_case_hsqldb";
+            String hsqlTarget = "temporal_case_identity";
+            TestHelper.addHsqldb( store, sql );
+            try {
+                sql.executeUpdate( "CREATE TABLE " + hsqlTarget + " (id BIGSERIAL PRIMARY KEY, " + COLUMNS + ") ON STORE " + store );
+                try {
+                    sql.executeUpdate( "INSERT INTO " + PLAIN + " (id, stamp) VALUES (1, TIMESTAMP '2024-12-31 12:34:56.949')" );
+                    String source = "SELECT CASE WHEN id = 2 THEN CAST(CAST(? AS TIMESTAMP(2)) AS TIME(2))"
+                            + " ELSE CAST(stamp AS TIME(2)) END AS clock_val FROM " + PLAIN;
+                    String filtered = "SELECT clock_val FROM (" + source + ") AS case_rows WHERE clock_val >= TIME '12:34:56.945'";
+                    List<CapturedTime> expected = List.of( new CapturedTime( null, LocalTime.parse( "12:34:56.950" ).toNanoOfDay() / 1_000_000L ) );
+                    List<Timestamp> bindings = List.of( Timestamp.from( Instant.parse( "2024-12-31T12:34:56.944Z" ) ),
+                            Timestamp.from( Instant.parse( "+294277-01-01T00:00:00.949Z" ) ) );
+                    for ( String target : List.of( IDENTITY, hsqlTarget ) ) {
+                        for ( String query : List.of( source, filtered ) ) {
+                            try ( PreparedStatement insert = connection.prepareStatement( "INSERT INTO " + target + "(clock_val) " + query + RETURNING ) ) {
+                                for ( Timestamp binding : bindings ) {
+                                    sql.executeUpdate( "DELETE FROM " + target );
+                                    insert.setTimestamp( 1, binding, utc );
+                                    assertEquals( expected, readTimes( insert.executeQuery(), utc ) );
+                                    assertEquals( expected, readTimes( sql.executeQuery( SELECT_VALUES + target ), utc ) );
+                                }
+                            }
+                        }
+                    }
+                    sql.executeUpdate( "UPDATE " + PLAIN + " SET id = 2" );
+                    try ( PreparedStatement insert = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(clock_val) " + filtered + RETURNING ) ) {
+                        insert.setTimestamp( 1, bindings.get( 1 ), utc );
+                        assertEquals( "22008", assertThrows( SQLException.class, insert::executeQuery ).getSQLState() );
+                        assertEquals( expected, readTimes( sql.executeQuery( SELECT_VALUES + IDENTITY ), utc ) );
+                    }
+                } finally {
+                    sql.executeUpdate( "DROP TABLE " + hsqlTarget );
+                }
+            } finally {
+                TestHelper.dropAdapter( store, sql );
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
     void postgresTemporalSourceRoundsTiesAwayFromItsEpoch( boolean parameterize ) throws SQLException {
         assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
         withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {

@@ -200,7 +200,8 @@ public class JdbcRules {
             }
 
             return expressions.noneMatch( e -> UnsupportedRexCallVisitor.containsUnsupportedCall( e, List.of(
-                    call -> call.getOperator().getOperatorName() == OperatorName.THROW || !dialect.supportsRexCall( alg, call ) ) ) );
+                    call -> call.getOperator().getOperatorName() == OperatorName.THROW
+                            ? !dialect.supportsDeferredError( call ) : !dialect.supportsRexCall( alg, call ) ) ) );
         }
 
     }

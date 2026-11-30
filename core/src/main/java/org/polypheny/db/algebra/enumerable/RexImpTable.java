@@ -172,7 +172,9 @@ public class RexImpTable {
         defineMethod( OperatorRegistry.get( OperatorName.EQUALS ), "eq", NullPolicy.STRICT );
         defineBinary( OperatorRegistry.get( OperatorName.NOT_EQUALS ), NotEqual, NullPolicy.STRICT, "ne" );
 
-        defineMethod( OperatorRegistry.get( OperatorName.THROW ), "throwSqlError", NullPolicy.NONE );
+        defineImplementor( OperatorRegistry.get( OperatorName.THROW ), NullPolicy.NONE,
+                (translator, call, operands) -> Expressions.convert_( Expressions.call( Functions.class, "throwSqlError", operands ),
+                        EnumUtils.javaRowClass( translator.typeFactory, call.getType() ) ), false );
 
         // arithmetic
         defineBinary( OperatorRegistry.get( OperatorName.PLUS ), Add, NullPolicy.STRICT, "plus" );

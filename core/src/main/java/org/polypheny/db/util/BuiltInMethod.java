@@ -346,6 +346,7 @@ public enum BuiltInMethod {
     UNIX_TIMESTAMP_TO_STRING( TemporalFunctions.class, "unixTimestampToString", PolyTimestamp.class ),
     TRUNCATE_TIME_PRECISION( TemporalFunctions.class, "truncateTimePrecision", PolyTime.class, int.class ),
     TRUNCATE_TIMESTAMP_PRECISION( TemporalFunctions.class, "truncateTimestampPrecision", PolyTimestamp.class, int.class ),
+    TIME_TO_TIMESTAMP( TemporalFunctions.class, "timeToTimestamp", PolyTemporal.class, DataContext.class ),
     INTERVAL_YEAR_MONTH_TO_STRING( TemporalFunctions.class, "intervalYearMonthToString", PolyInterval.class, TimeUnitRange.class ),
     INTERVAL_DAY_TIME_TO_STRING( TemporalFunctions.class, "intervalDayTimeToString", PolyInterval.class, TimeUnitRange.class, PolyNumber.class ),
     UNIX_DATE_EXTRACT( TemporalFunctions.class, "unixDateExtract", TimeUnitRange.class, PolyTemporal.class ),

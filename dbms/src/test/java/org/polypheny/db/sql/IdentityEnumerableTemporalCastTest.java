@@ -114,9 +114,27 @@ class IdentityEnumerableTemporalCastTest {
                 assertInserted( sql, utc, widening, List.of( truncated ) );
                 assertInserted( sql, utc, select + " WHERE a.id=2", List.of( new Times( null, null ) ) );
 
-                String currentDate = "SELECT CURRENT_DATE, CAST(CASE WHEN a.id=1 THEN a.clock_val ELSE b.clock_val END AS TIMESTAMP(2))"
-                        + from + " WHERE a.id=1";
-                assertCurrentDateAndTimestamp( sql.executeQuery( currentDate ), utc );
+                String contextualCast = "CAST(CASE WHEN a.id=1 THEN a.clock_val ELSE b.clock_val END AS TIMESTAMP(2))";
+                Timestamp contextualTimestamp;
+                try ( ResultSet rows = sql.executeQuery( "SELECT CURRENT_DATE, " + contextualCast + from + " ORDER BY a.id" ) ) {
+                    assertTrue( rows.next() );
+                    contextualTimestamp = assertCurrentTimestampFromTime( rows, utc );
+                    assertTrue( rows.next() );
+                    assertNull( rows.getString( 2 ) );
+                    assertFalse( rows.next() );
+                }
+                assertCurrentDateAndTimestamp( sql.executeQuery( "SELECT CURRENT_DATE, CAST(clock_val AS TIMESTAMP(2)) FROM " + PRIMARY_SOURCE + " WHERE id=1" ), utc );
+
+                String contextualSource = "SELECT " + contextualCast + " AS stamp, a.clock_val" + from + " WHERE a.id=1";
+                String contextualUnion = "SELECT stamp, clock_val FROM (" + contextualSource;
+                String contextualOrder = contextualUnion + " UNION ALL SELECT CAST(TIME '23:59:59.942' AS TIMESTAMP(3)), TIME '23:59:59.944'"
+                        + ") AS source_rows ORDER BY stamp DESC LIMIT 1";
+                String contextualDistinct = contextualUnion + " UNION DISTINCT SELECT CAST(TIME '23:59:59.940' AS TIMESTAMP(3)), TIME '23:59:59.944'"
+                        + ") AS source_rows ORDER BY stamp";
+                assertInserted( sql, utc, contextualOrder, List.of( new Times( new Timestamp( contextualTimestamp.getTime() + 2 ), original.clockMillis() ) ) );
+                assertInserted( sql, utc, contextualDistinct, List.of( new Times( contextualTimestamp, original.clockMillis() ) ) );
+                String contextualValues = "VALUES (CAST(TIME '23:59:59.944' AS TIMESTAMP(2)), TIME '23:59:59.944')";
+                assertInserted( sql, utc, contextualValues, List.of( new Times( contextualTimestamp, original.clockMillis() ) ) );
             } finally {
                 sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + previousParameterization );
                 sql.executeUpdate( "DROP TABLE IF EXISTS " + TARGET );
@@ -252,9 +270,11 @@ class IdentityEnumerableTemporalCastTest {
     }
 
 
-    private static void assertCurrentTimestampFromTime( ResultSet rows, Calendar utc ) throws SQLException {
+    private static Timestamp assertCurrentTimestampFromTime( ResultSet rows, Calendar utc ) throws SQLException {
         long expected = rows.getDate( 1, utc ).getTime() + values( "940" ).clockMillis();
-        assertEquals( expected, rows.getTimestamp( 2, utc ).getTime() );
+        Timestamp timestamp = rows.getTimestamp( 2, utc );
+        assertEquals( expected, timestamp.getTime() );
+        return timestamp;
     }
 
 

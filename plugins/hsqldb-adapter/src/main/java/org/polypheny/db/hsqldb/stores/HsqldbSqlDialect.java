@@ -24,6 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.hsqldb.jdbc.JDBCClobClient;
+import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
 import org.polypheny.db.algebra.operators.OperatorName;
@@ -32,6 +33,8 @@ import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.nodes.TimeUnitRange;
+import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
@@ -76,6 +79,12 @@ public class HsqldbSqlDialect extends SqlDialect {
     @Override
     public boolean supportsWindowFunctions() {
         return false;
+    }
+
+
+    @Override
+    public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
+        return !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
     }
 
 

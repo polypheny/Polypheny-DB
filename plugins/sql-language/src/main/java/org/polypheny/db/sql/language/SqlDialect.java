@@ -541,6 +541,12 @@ public class SqlDialect {
     }
 
 
+    /** Returns whether the store can raise this error only when the expression is evaluated. */
+    public boolean supportsDeferredError( RexCall rexCall ) {
+        return false;
+    }
+
+
     /**
      * Rewrites a generated SQL call using the logical operand types available in its Rex call.
      */
