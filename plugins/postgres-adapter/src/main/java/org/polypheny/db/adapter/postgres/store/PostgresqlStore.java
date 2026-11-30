@@ -69,6 +69,7 @@ import org.polypheny.db.transaction.PolyXid;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFamily;
 import org.polypheny.db.type.VectorType;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.temporal.PolyTime;
 import org.polypheny.db.type.entity.temporal.PolyTimestamp;
@@ -139,6 +140,14 @@ public class PostgresqlStore extends AbstractJdbcStore {
     private static String getConnectionUrl( final String dbHostname, final int dbPort, final String dbName ) {
         // PgJDBC's binary TIME decoder cannot represent the PostgreSQL value 24:00:00.
         return String.format( "jdbc:postgresql://%s:%d/%s?binaryTransferDisable=TIME", dbHostname, dbPort, dbName );
+    }
+
+
+    @Override
+    public PolyString normalizeVarcharAssignment( PolyString value, int precision ) {
+        String text = value.value;
+        int length = text.codePointCount( 0, text.length() );
+        return precision >= 0 && length > precision ? trimVarcharAssignmentSpaces( value, text.offsetByCodePoints( 0, precision ) ) : value;
     }
 
 

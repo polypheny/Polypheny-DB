@@ -40,6 +40,7 @@ import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyFloat;
@@ -137,6 +138,27 @@ public abstract class DataStore<S extends AdapterCatalog> extends Adapter<S> imp
     public List<PolyValue> castTemporalAssignments( Transaction transaction, AlgCluster cluster, AlgDataType target, boolean nativePrecision,
             List<TemporalAssignment> assignments ) {
         return assignments.stream().map( TemporalAssignment::value ).toList();
+    }
+
+
+    /** Applies a width conversion the store accepts during VARCHAR assignment. */
+    public PolyString normalizeVarcharAssignment( PolyString value, int precision ) {
+        return value;
+    }
+
+
+    protected static PolyString trimVarcharAssignmentSpaces( PolyString value, int end ) {
+        String text = value.value;
+        if ( end < 0 || end >= text.length() ) {
+            return value;
+        }
+        for ( int i = end; i < text.length(); i++ ) {
+            if ( text.charAt( i ) != ' ' ) {
+                // The store must reject excess significant characters.
+                return value;
+            }
+        }
+        return PolyString.of( text.substring( 0, end ), value.charset );
     }
 
 

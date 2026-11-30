@@ -208,7 +208,8 @@ final class IdentityDmlMaterializer {
 
         List<AlgDataTypeField> temporalKey = statement.isInsertRowCaptureRequested()
                 ? temporalPrimaryKey( table, statement, targetFields ) : List.of();
-        convertAssignments( modify, table, statement, targetFields, sourceRows, sourceRows, assignmentInputs, nativeRows.isPresent(), temporalKey, nativeTemporalFields );
+        Set<Long> changedVarcharFields = convertAssignments( modify, table, statement, targetFields, sourceRows, sourceRows, assignmentInputs,
+                nativeRows.isPresent(), temporalKey, nativeTemporalFields );
         ImmutableList.Builder<ImmutableList<RexLiteral>> tuples = ImmutableList.builder();
         List<List<PolyValue>> capturedRows = new ArrayList<>();
         GeneratedKeySelection keySelection = statement.getGeneratedKeySelection();
@@ -235,7 +236,14 @@ final class IdentityDmlMaterializer {
         }
         ImmutableList<ImmutableList<RexLiteral>> inserted = tuples.build();
         if ( statement.isInsertRowCaptureRequested() ) {
-            validateTemporalInsertKeys( modify, table, statement, parameterRowType, temporalKey, inserted );
+            List<AlgDataTypeField> validationKey = temporalKey;
+            if ( validationKey.isEmpty() && !changedVarcharFields.isEmpty() ) {
+                List<AlgDataTypeField> primaryKey = insertPrimaryKey( table, statement, targetFields );
+                if ( primaryKey.stream().anyMatch( field -> changedVarcharFields.contains( field.getId() ) ) ) {
+                    validationKey = primaryKey;
+                }
+            }
+            validateInsertedKeys( modify, table, statement, parameterRowType, validationKey, inserted );
             captureStoredRows( modify, table, statement, parameterRowType, targetFields, capturedRows );
         }
 
@@ -265,13 +273,21 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private static void convertAssignments( LogicalRelModify modify, LogicalTable table, Statement statement,
+    private static Set<Long> convertAssignments( LogicalRelModify modify, LogicalTable table, Statement statement,
             List<AlgDataTypeField> fields, List<List<PolyValue>> rows, List<List<PolyValue>> placementRows, List<List<AssignmentInput>> assignmentInputs,
             boolean nativeNumeric, List<AlgDataTypeField> temporalKey, Set<Long> nativeTemporalFields ) {
         Map<AlgDataTypeField, Map<Integer, NumericAssignment>> numerics = new LinkedHashMap<>();
         Map<AlgDataTypeField, Map<Integer, TemporalAssignment>> times = new LinkedHashMap<>();
+        Map<AlgDataTypeField, Map<Integer, PolyValue>> strings = new LinkedHashMap<>();
         for ( AlgDataTypeField field : fields ) {
             PolyType target = field.getType().getPolyType();
+            if ( target == PolyType.VARCHAR && modify.isInsert() && field.getType().getPrecision() >= 0 ) {
+                Map<Integer, PolyValue> assignments = varcharAssignments( field, rows );
+                if ( !assignments.isEmpty() ) {
+                    strings.put( field, assignments );
+                }
+                continue;
+            }
             if ( isTimeType( target ) ) {
                 Map<Integer, TemporalAssignment> assignments = temporalAssignments( field, rows, assignmentInputs,
                         nativeTemporalFields.contains( field.getId() ) );
@@ -318,17 +334,26 @@ final class IdentityDmlMaterializer {
                 numerics.put( field, assignments );
             }
         }
-        if ( numerics.isEmpty() && times.isEmpty() ) {
-            return;
+        if ( numerics.isEmpty() && times.isEmpty() && strings.isEmpty() ) {
+            return Set.of();
         }
         PartitionProperty partitions = statement.getTransaction().getSnapshot().alloc().getPartitionProperty( table.id ).orElseThrow();
         AlgDataTypeField partitionField = partitions.isPartitioned
                 ? table.getTupleType().getFields().stream().filter( field -> field.getId() == partitions.partitionColumnId ).findFirst().orElseThrow() : null;
         List<AlgDataTypeField> conversionOrder = fields.stream()
-                .filter( field -> times.containsKey( field ) || numerics.containsKey( field ) )
+                .filter( field -> times.containsKey( field ) || numerics.containsKey( field ) || strings.containsKey( field ) )
                 .sorted( Comparator.comparing( field -> !field.equals( partitionField ) ) ).toList();
+        Set<Long> changedVarcharFields = new HashSet<>();
         for ( AlgDataTypeField field : conversionOrder ) {
-            if ( times.containsKey( field ) ) {
+            if ( strings.containsKey( field ) ) {
+                Map<Integer, PolyValue> assignments = strings.get( field );
+                convertOnPlacement( modify, table, statement, field, partitionField, partitions, rows, placementRows, assignments,
+                        (store, values) -> values.stream().<PolyValue>map( value ->
+                                store.normalizeVarcharAssignment( value.asString(), field.getType().getPrecision() ) ).toList() );
+                if ( assignments.entrySet().stream().anyMatch( entry -> !entry.getValue().equals( rows.get( entry.getKey() ).get( field.getIndex() ) ) ) ) {
+                    changedVarcharFields.add( field.getId() );
+                }
+            } else if ( times.containsKey( field ) ) {
                 convertOnPlacement( modify, table, statement, field, partitionField, partitions, rows, placementRows, times.get( field ),
                         (store, values) -> store.castTemporalAssignments( statement.getTransaction(), modify.getCluster(), field.getType(),
                                 nativeTemporalFields.contains( field.getId() ), values ) );
@@ -337,6 +362,20 @@ final class IdentityDmlMaterializer {
                         (store, values) -> store.castNumericAssignments( statement.getTransaction(), modify.getCluster(), field.getType(), values ) );
             }
         }
+        return changedVarcharFields;
+    }
+
+
+    private static Map<Integer, PolyValue> varcharAssignments( AlgDataTypeField field, List<List<PolyValue>> rows ) {
+        Map<Integer, PolyValue> assignments = new LinkedHashMap<>();
+        int precision = field.getType().getPrecision();
+        for ( int i = 0; i < rows.size(); i++ ) {
+            PolyValue value = rows.get( i ).get( field.getIndex() );
+            if ( value != null && !value.isNull() && value.isString() && value.asString().value.length() > precision ) {
+                assignments.put( i, value );
+            }
+        }
+        return assignments;
     }
 
 
@@ -398,7 +437,11 @@ final class IdentityDmlMaterializer {
     private static <T> void convertOnPlacement( LogicalRelModify modify, LogicalTable table, Statement statement,
             AlgDataTypeField field, AlgDataTypeField partitionField, PartitionProperty partitions,
             List<List<PolyValue>> rows, List<List<PolyValue>> placementRows, Map<Integer, T> assignments, BiFunction<DataStore<?>, List<T>, List<PolyValue>> convert ) {
-        String assignmentKind = isTimeType( field.getType().getPolyType() ) ? "temporal" : "numeric";
+        String assignmentKind = switch ( field.getType().getPolyType() ) {
+            case TIME, TIMESTAMP -> "temporal";
+            case VARCHAR -> "character";
+            default -> "numeric";
+        };
         Snapshot snapshot = statement.getTransaction().getSnapshot();
         PartitionManager partitionManager = partitions.isPartitioned
                 ? PartitionManagerFactory.getInstance().getPartitionManager( partitions.partitionType ) : null;
@@ -498,7 +541,7 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private static void validateTemporalInsertKeys( LogicalRelModify modify, LogicalTable table, Statement statement, AlgDataType parameterRowType,
+    private static void validateInsertedKeys( LogicalRelModify modify, LogicalTable table, Statement statement, AlgDataType parameterRowType,
             List<AlgDataTypeField> key, List<ImmutableList<RexLiteral>> inserted ) {
         if ( key.isEmpty() || inserted.isEmpty() ) {
             return;
