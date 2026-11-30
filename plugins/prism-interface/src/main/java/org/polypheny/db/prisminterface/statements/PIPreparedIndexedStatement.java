@@ -23,6 +23,7 @@ import lombok.Setter;
 import org.polypheny.db.PolyImplementation;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
+import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.prisminterface.PIClient;
 import org.polypheny.db.prisminterface.PIServiceException;
@@ -61,6 +62,9 @@ public class PIPreparedIndexedStatement extends PIPreparedStatement {
 
 
     public List<Long> executeBatch( List<List<PolyValue>> valuesBatch ) {
+        if ( getLanguage().dataModel() == DataModel.RELATIONAL ) {
+            StatementProcessor.parseUpdateBatchMember( this );
+        }
         List<ParsedQueryContext> preParsedQueries = StatementProcessor.parseWithOpenAutocommitResult( this );
         return executeInTransaction( preParsedQueries != null, () -> {
             List<AlgDataType> types = IntStream.range( 0, valuesBatch.size() )
