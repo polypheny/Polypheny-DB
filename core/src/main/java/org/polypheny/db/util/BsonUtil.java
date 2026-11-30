@@ -75,6 +75,10 @@ public class BsonUtil {
     public static final String DOC_MILLIS_KEY = "ms";
     public static final String DOC_MEDIA_TYPE_KEY = "_type";
     public static final String DOC_MEDIA_ID_KEY = "_id";
+    private static final String CALCULATION_OPERAND = "(?:[a-zA-Z0-9$._]+|\"\")++";
+    private static final Pattern BSON_LITERAL_OR_CALCULATION = Pattern.compile(
+            "\"(?:[^\"\\\\]|\\\\.)*+\"|'(?:[^'\\\\]|\\\\.)*+'|/(?:[^/\\\\]|\\\\.)*+/[imsx]*"
+                    + "|(?<calculation>" + CALCULATION_OPERAND + "(?:\\s*[*/+-]\\s*-*\\s*" + CALCULATION_OPERAND + ")++)" );
     private final static List<Pair<String, String>> mappings = new ArrayList<>();
     private final static List<String> stops = new ArrayList<>();
 
@@ -91,41 +95,18 @@ public class BsonUtil {
 
 
     /**
-     * operations which include /*+_ cannot be parsed by the bsonDocument parser,
-     * so they need to be replaced by an equivalent bson compatible operation
-     * 1-3*10 {@code ->} {$subtract: [1, {$multiply:[3,10]}]}
-     *
-     * @param bson the full bson string
-     * @return the initial bson string with the exchanged calculation
+     * Rewrites infix arithmetic as BSON-compatible expressions while preserving string and regex literals.
      */
     public static String fixBson( String bson ) {
-        bson = bson.replace( "/", "\\/" );
-        String reg = "([a-zA-Z0-9$._]|[\"]{2})+(\\s*[*/+-]\\s*[-]*\\s*([a-zA-Z0-9$._]|[\"]{2})+)+";
-
-        if ( bson.split( reg ).length == 1 ) {
-            return bson;
-        }
-
-        Pattern p = Pattern.compile( reg );
-        Matcher m = p.matcher( bson );
-
-        while ( m.find() ) {
-            int count = 0;
-            for ( int i = 0; i <= m.start(); i++ ) {
-                char temp = bson.charAt( i );
-                if ( temp == '"' ) {
-                    count++;
-                }
+        Matcher matcher = BSON_LITERAL_OR_CALCULATION.matcher( bson );
+        StringBuilder normalized = new StringBuilder( bson.length() );
+        while ( matcher.find() ) {
+            String calculation = matcher.group( "calculation" );
+            if ( calculation != null ) {
+                matcher.appendReplacement( normalized, Matcher.quoteReplacement( fixCalculation( calculation, 0 ) ) );
             }
-            if ( count % 2 != 0 ) {
-                continue;
-            }
-            String match = m.group( 0 );
-            String calculation = fixCalculation( match, 0 );
-            bson = bson.replace( match, calculation );
         }
-
-        return bson;
+        return matcher.appendTail( normalized ).toString();
     }
 
 
