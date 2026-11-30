@@ -20,7 +20,6 @@ import com.mongodb.client.gridfs.GridFSBucket;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,19 +76,12 @@ public class BsonUtil {
     public static final String DOC_MEDIA_ID_KEY = "_id";
     private static final String SCIENTIFIC_NUMBER = "[0-9]+(?:\\.[0-9]*)?[eE][+-]?[0-9]+";
     private static final String CALCULATION_OPERAND = "(?:" + SCIENTIFIC_NUMBER + "|[a-zA-Z0-9$._]+|\"\")++";
+    private static final String SIGNED_CALCULATION_OPERAND = "(?:-\\s*)?" + CALCULATION_OPERAND;
+    private static final Pattern CALCULATION_STEP = Pattern.compile( "(" + SIGNED_CALCULATION_OPERAND + ")(?:\\s*([*/+-])\\s*|\\z)" );
     private static final Pattern BSON_LITERAL_OR_CALCULATION = Pattern.compile(
             "\"(?:[^\"\\\\]|\\\\.)*+\"|'(?:[^'\\\\]|\\\\.)*+'|/(?:[^/\\\\]|\\\\.)*+/[imsx]*"
-                    + "|(?<calculation>" + CALCULATION_OPERAND + "(?:\\s*[*/+-]\\s*-*\\s*" + CALCULATION_OPERAND + ")++)"
+                    + "|(?<calculation>" + SIGNED_CALCULATION_OPERAND + "(?:\\s*[*/+-]\\s*" + SIGNED_CALCULATION_OPERAND + ")++)"
                     + "|" + SCIENTIFIC_NUMBER + "|[a-zA-Z0-9$._]+" );
-    private final static List<Pair<String, String>> mappings = new ArrayList<>();
-
-
-    static {
-        mappings.add( new Pair<>( "(?<![0-9][eE])(?<=[a-zA-Z0-9)\"][ ]{0,10})\\-", "\"$subtract\"" ) );
-        mappings.add( new Pair<>( "(?<![0-9][eE])\\+", "\"$add\"" ) );
-        mappings.add( new Pair<>( "\\*", "\"$multiply\"" ) );
-        mappings.add( new Pair<>( "\\/", "\"$divide\"" ) );
-    }
 
 
     /**
@@ -101,39 +93,48 @@ public class BsonUtil {
         while ( matcher.find() ) {
             String calculation = matcher.group( "calculation" );
             if ( calculation != null ) {
-                matcher.appendReplacement( normalized, Matcher.quoteReplacement( fixCalculation( calculation, 0 ) ) );
+                matcher.appendReplacement( normalized, Matcher.quoteReplacement( fixCalculation( calculation ) ) );
             }
         }
         return matcher.appendTail( normalized ).toString();
     }
 
 
-    /**
-     * Recursively iterates over the operation mappings and replaces them in them with the equivalent BSON compatible format
-     * <p>
-     * "{"key": 3*10-18}" {@code ->} "{"key": {"subtract":[18, {"multiply": [3, 10]}]}}"
-     *
-     * @param calculation the calculation up to this point
-     * @param depth how many operations of [+-/*] where already replaced
-     * @return a completely replaced representation
-     */
-    private static String fixCalculation( String calculation, int depth ) {
-        if ( depth > mappings.size() - 1 ) {
-            return calculation;
-        }
-
-        Pair<String, String> entry = mappings.get( depth );
-        List<String> splits = Arrays.asList( calculation.split( entry.getKey() ) );
-
-        if ( splits.size() > 1 ) {
-            List<String> parts = splits.stream().map( s -> fixCalculation( s, depth + 1 ) ).collect( Collectors.toList() );
-            if ( entry.getValue().equals( "\"$divide\"" ) && parts.size() > 2 ) {
-                return parts.stream().reduce( (left, right) -> "{\"$divide\":[" + left + "," + right + "]}" ).orElseThrow();
+    private static String fixCalculation( String calculation ) {
+        Matcher step = CALCULATION_STEP.matcher( calculation );
+        String pendingOperator = null;
+        String additiveOperator = null;
+        String sum = null;
+        String term = null;
+        while ( step.find() ) {
+            String operand = step.group( 1 );
+            if ( operand.startsWith( "-" ) ) {
+                operand = "-" + operand.substring( 1 ).stripLeading();
             }
-            return "{" + entry.getValue() + " : [" + String.join( ",", parts ) + "]}";
-        } else {
-            return fixCalculation( calculation, depth + 1 );
+            if ( pendingOperator == null ) {
+                term = operand;
+            } else if ( pendingOperator.equals( "*" ) || pendingOperator.equals( "/" ) ) {
+                term = calculationCall( pendingOperator, term, operand );
+            } else {
+                sum = additiveOperator == null ? term : calculationCall( additiveOperator, sum, term );
+                additiveOperator = pendingOperator;
+                term = operand;
+            }
+            pendingOperator = step.group( 2 );
         }
+        return additiveOperator == null ? term : calculationCall( additiveOperator, sum, term );
+    }
+
+
+    private static String calculationCall( String operator, String left, String right ) {
+        String name = switch ( operator ) {
+            case "+" -> "$add";
+            case "-" -> "$subtract";
+            case "*" -> "$multiply";
+            case "/" -> "$divide";
+            default -> throw new IllegalArgumentException( "Invalid arithmetic operator: " + operator );
+        };
+        return "{\"" + name + "\":[" + left + "," + right + "]}";
     }
 
 

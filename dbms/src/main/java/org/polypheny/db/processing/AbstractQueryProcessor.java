@@ -67,7 +67,9 @@ import org.polypheny.db.algebra.enumerable.EnumerableInterpretable;
 import org.polypheny.db.algebra.logical.common.LogicalBatchIterator;
 import org.polypheny.db.algebra.logical.common.LogicalConditionalExecute;
 import org.polypheny.db.algebra.logical.common.LogicalConstraintEnforcer;
+import org.polypheny.db.algebra.logical.common.LogicalStreamer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentModify;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgModify;
 import org.polypheny.db.algebra.logical.relational.LogicalRelModify;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
@@ -1013,6 +1015,24 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
 
     private List<ProposedRoutingPlan> routeDocument( AlgRoot logicalRoot, LogicalQueryInformation queryInformation, DmlRouter dmlRouter ) {
+        AlgNode root = logicalRoot.alg;
+        List<LogicalDocumentProject> resultProjections = new ArrayList<>();
+        while ( root instanceof LogicalDocumentProject project ) {
+            resultProjections.add( project );
+            root = project.getInput();
+        }
+        if ( root instanceof LogicalStreamer streamer && streamer.getReturningParameters() > 0
+                && streamer.getCollector() instanceof LogicalDocumentModify modify ) {
+            RoutedAlgBuilder builder = RoutedAlgBuilder.create( statement, root.getCluster() );
+            AlgNode provider = RoutingManager.getInstance().getRouters().get( 0 ).routeDocument( builder, streamer.getProvider(), statement );
+            AlgNode collector = dmlRouter.routeDocumentDml( modify, statement, null, null );
+            AlgNode routed = streamer.copy( streamer.getTraitSet(), List.of( builder.stackSize() == 0 ? provider : builder.build(), collector ) );
+            for ( int i = resultProjections.size() - 1; i >= 0; i-- ) {
+                LogicalDocumentProject project = resultProjections.get( i );
+                routed = project.copy( project.getTraitSet(), List.of( routed ) );
+            }
+            return List.of( new ProposedRoutingPlanImpl( routed, logicalRoot, queryInformation.getQueryHash() ) );
+        }
         if ( logicalRoot.alg instanceof LogicalConditionalExecute conditional
                 && conditional.getRight() instanceof LogicalDocumentModify modify ) {
             RoutedAlgBuilder builder = RoutedAlgBuilder.create( statement, logicalRoot.alg.getCluster() );

@@ -20,11 +20,12 @@ import java.io.Reader;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.Parser;
 import org.polypheny.db.languages.ParserFactory;
 import org.polypheny.db.languages.ParserImpl;
-import org.polypheny.db.languages.mql.MqlCollectionStatement;
+import org.polypheny.db.languages.mql.MqlFind;
 import org.polypheny.db.languages.mql.MqlNode;
 import org.polypheny.db.mql.parser.MqlParserImpl;
 import org.polypheny.db.runtime.PolyphenyDbContextException;
@@ -76,8 +77,11 @@ public class MqlParser implements Parser {
     public MqlNode parseQuery() throws NodeParseException {
         try {
             MqlNode node = parser.parseMqlStmtEof();
-            if ( node instanceof MqlCollectionStatement && limit != null ) {
-                ((MqlCollectionStatement) node).setLimit( limit );
+            if ( limit != null ) {
+                if ( !(node instanceof MqlFind find) ) {
+                    throw new GenericRuntimeException( ".limit() can only be applied to a find cursor." );
+                }
+                find.setLimit( limit );
             }
             return node;
         } catch ( Throwable ex ) {

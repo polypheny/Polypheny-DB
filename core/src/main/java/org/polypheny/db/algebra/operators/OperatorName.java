@@ -1610,6 +1610,7 @@ public enum OperatorName {
     MQL_EXPR_DOCUMENT( LangFunctionOperator.class ),
 
     MQL_EXPR_ARRAY( LangFunctionOperator.class ),
+    MQL_EXPR_SUM( LangFunctionOperator.class ),
 
     MQL_EXPR_EQUALS( LangFunctionOperator.class ),
 
@@ -1633,6 +1634,7 @@ public enum OperatorName {
 
     MQL_QUERY_VALUE( LangFunctionOperator.class ),
     MQL_SORT_QUERY_VALUE( LangFunctionOperator.class ),
+    MQL_COMPOUND_SORT_KEY( LangFunctionOperator.class ),
 
     MQL_MATCH_QUERY_VALUE( LangFunctionOperator.class ),
 
@@ -1647,6 +1649,8 @@ public enum OperatorName {
     MQL_ADD_FIELDS( LangFunctionOperator.class ),
 
     MQL_UPDATE_MIN( LangFunctionOperator.class ),
+
+    MQL_UPDATE_INC( LangFunctionOperator.class ),
 
     MQL_UPDATE_MAX( LangFunctionOperator.class ),
 

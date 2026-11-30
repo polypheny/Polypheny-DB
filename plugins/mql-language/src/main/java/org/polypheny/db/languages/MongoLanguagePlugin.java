@@ -24,6 +24,7 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.operators.OperatorName;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -136,6 +137,7 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.MQL_EXPR_QUERY_VALUE, new LangFunctionOperator( "MQL_EXPR_QUERY_VALUE", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
         register( OperatorName.MQL_EXPR_DOCUMENT, new LangFunctionOperator( "MQL_EXPR_DOCUMENT", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
         register( OperatorName.MQL_EXPR_ARRAY, new LangFunctionOperator( "MQL_EXPR_ARRAY", Kind.OTHER_FUNCTION, PolyType.ARRAY ) );
+        register( OperatorName.MQL_EXPR_SUM, new LangFunctionOperator( "MQL_EXPR_SUM", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
         register( OperatorName.MQL_EXPR_EQUALS, new LangFunctionOperator( "MQL_EXPR_EQUALS", Kind.EQUALS, PolyType.BOOLEAN ) );
         register( OperatorName.MQL_EXPR_NOT_EQUALS, new LangFunctionOperator( "MQL_EXPR_NOT_EQUALS", Kind.NOT_EQUALS, PolyType.BOOLEAN ) );
         register( OperatorName.MQL_EXPR_LT, new LangFunctionOperator( "MQL_EXPR_LT", Kind.LESS_THAN, PolyType.BOOLEAN ) );
@@ -153,6 +155,8 @@ public class MongoLanguagePlugin extends PolyPlugin {
 
         register( OperatorName.MQL_QUERY_VALUE, new LangFunctionOperator( "MQL_QUERY_VALUE", Kind.MQL_QUERY_VALUE, PolyType.DOCUMENT ) );
         register( OperatorName.MQL_SORT_QUERY_VALUE, new LangFunctionOperator( OperatorName.MQL_SORT_QUERY_VALUE.name(), Kind.OTHER, PolyType.DOCUMENT ) );
+        register( OperatorName.MQL_COMPOUND_SORT_KEY, new LangFunctionOperator( OperatorName.MQL_COMPOUND_SORT_KEY.name(), Kind.OTHER,
+                binding -> DocumentType.ofDoc(), operands -> DocumentType.ofDoc() ) );
         register( OperatorName.MQL_MATCH_QUERY_VALUE, new LangFunctionOperator( "MQL_MATCH_QUERY_VALUE", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
 
         register( OperatorName.MQL_DIVIDE, new LangFunctionOperator( "MQL_DIVIDE", Kind.DIVIDE, PolyType.DOCUMENT ) );
@@ -165,6 +169,7 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.MQL_ADD_FIELDS, new LangFunctionOperator( "MQL_ADD_FIELDS", Kind.MQL_ADD_FIELDS, PolyType.DOCUMENT ) );
 
         register( OperatorName.MQL_UPDATE_MIN, new LangFunctionOperator( "MQL_UPDATE_MIN", Kind.MIN, PolyType.DOCUMENT ) );
+        register( OperatorName.MQL_UPDATE_INC, new LangFunctionOperator( "MQL_UPDATE_INC", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
 
         register( OperatorName.MQL_UPDATE_MAX, new LangFunctionOperator( "MQL_UPDATE_MAX", Kind.MAX, PolyType.DOCUMENT ) );
 
@@ -212,6 +217,8 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.PLUS, new LangFunctionOperator( OperatorName.PLUS.name(), Kind.PLUS, PolyType.DOCUMENT ) );
 
         register( OperatorName.MINUS, new LangFunctionOperator( OperatorName.MINUS.name(), Kind.MINUS, PolyType.DOCUMENT ) );
+
+        register( OperatorName.MULTIPLY, new LangFunctionOperator( OperatorName.MULTIPLY.name(), Kind.TIMES, PolyType.DOCUMENT ) );
 
         // Geospatial Functions
 

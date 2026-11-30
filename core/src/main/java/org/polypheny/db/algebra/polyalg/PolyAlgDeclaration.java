@@ -509,7 +509,12 @@ public class PolyAlgDeclaration {
         /**
          * A string serialized with JSON quoting and escaping.
          */
-        QUOTED_STRING
+        QUOTED_STRING,
+
+        /**
+         * A Rex operand that accepts an explicit document field path.
+         */
+        DOCUMENT_FIELD_PATH
     }
 
 

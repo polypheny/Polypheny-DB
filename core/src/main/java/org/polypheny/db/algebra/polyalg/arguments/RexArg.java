@@ -24,16 +24,20 @@ import lombok.NonNull;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
+import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.type.entity.PolyString;
 
 public class RexArg implements PolyAlgArg {
 
     public static final RexArg NULL = new RexArg( null );
+    public static final String FIELD_PATH = "FIELD_PATH";
 
     @Getter
     private final RexNode node;
     @Getter
     private final String alias;
+    private final boolean documentSortTarget;
     private List<String> inputFieldNames = null;
 
 
@@ -46,13 +50,24 @@ public class RexArg implements PolyAlgArg {
      * @param alias the alias name of this argument or {@code null} if no alias should be used.
      */
     public RexArg( RexNode node, String alias ) {
+        this( node, alias, false );
+    }
+
+
+    private RexArg( RexNode node, String alias, boolean documentSortTarget ) {
         this.node = node;
         this.alias = alias;
+        this.documentSortTarget = documentSortTarget;
     }
 
 
     public RexArg( RexNode node ) {
         this( node, (String) null );
+    }
+
+
+    public static RexArg documentSortTarget( RexNode node ) {
+        return new RexArg( node, null, true );
     }
 
 
@@ -85,6 +100,10 @@ public class RexArg implements PolyAlgArg {
         String str = node == null ? "" : node.toString();
         if ( node == null ) {
             return str;
+        }
+        if ( documentSortTarget && node instanceof RexNameRef ref && !ref.isScoped() ) {
+            String index = ref.getIndex().map( i -> ", " + i ).orElse( "" );
+            return FIELD_PATH + "(" + PolyString.of( ref.getName() ).toQuotedJson() + index + ")";
         }
         return PolyAlgUtils.digestWithNames( node, this.inputFieldNames == null ? inputFieldNames : this.inputFieldNames );
     }

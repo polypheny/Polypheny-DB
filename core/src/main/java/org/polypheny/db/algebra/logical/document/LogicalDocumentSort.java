@@ -91,7 +91,7 @@ public class LogicalDocumentSort extends DocumentSort implements DocumentAlg {
         PolyAlgArgs args = new PolyAlgArgs( getPolyAlgDeclaration() );
 
         PolyAlgArg collArg = new ListArg<>( collation.getFieldCollations(), CollationArg::new );
-        PolyAlgArg targetsArg = new ListArg<>( fieldExps, RexArg::new );
+        PolyAlgArg targetsArg = new ListArg<>( fieldExps, RexArg::documentSortTarget );
 
         return args.put( "order", collArg )
                 .put( "targets", targetsArg )

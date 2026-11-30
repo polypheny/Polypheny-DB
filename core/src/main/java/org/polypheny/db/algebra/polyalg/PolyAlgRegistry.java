@@ -251,7 +251,7 @@ public class PolyAlgRegistry {
                 .creator( LogicalDocumentSort::create ).model( DataModel.DOCUMENT )
                 .opName( "DOC_SORT" ).numInputs( 1 ).opTags( logAllTags )
                 .param( Parameter.builder().name( "order" ).aliases( List.of( "collation", "key", "sort" ) ).type( ParamType.COLLATION ).simpleType( SimpleType.SIMPLE_COLLATION ).multiValued( 1 ).defaultValue( ListArg.EMPTY ).build() )
-                .param( Parameter.builder().name( "targets" ).multiValued( 1 ).type( ParamType.REX ).defaultValue( ListArg.EMPTY ).build() )
+                .param( Parameter.builder().name( "targets" ).multiValued( 1 ).type( ParamType.REX ).tag( ParamTag.DOCUMENT_FIELD_PATH ).defaultValue( ListArg.EMPTY ).build() )
                 .param( Parameter.builder().name( "limit" ).alias( "fetch" ).type( ParamType.REX ).simpleType( SimpleType.REX_UINT ).defaultValue( RexArg.NULL ).build() )
                 .param( Parameter.builder().name( "offset" ).type( ParamType.REX ).simpleType( SimpleType.HIDDEN ).defaultValue( RexArg.NULL ).build() )
                 .build() );
@@ -267,6 +267,7 @@ public class PolyAlgRegistry {
                 .opName( "DOC_PROJECT" ).numInputs( 1 ).opTags( logAllTags )
                 .param( Parameter.builder().name( "includes" ).tag( ParamTag.ALIAS ).multiValued( 1 ).type( ParamType.REX ).defaultValue( ListArg.EMPTY ).build() )
                 .param( Parameter.builder().name( "excludes" ).multiValued( 1 ).type( ParamType.STRING ).defaultValue( ListArg.EMPTY ).build() )
+                .param( Parameter.builder().name( "adds" ).tag( ParamTag.ALIAS ).requiresAlias( true ).multiValued( 1 ).type( ParamType.REX ).defaultValue( ListArg.EMPTY ).build() )
                 .build() );
         declarations.put( LogicalDocumentAggregate.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentAggregate::create ).model( DataModel.DOCUMENT )

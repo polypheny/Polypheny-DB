@@ -1093,7 +1093,7 @@ public class RexImpTable {
 
     private void defineMongoMethods() {
         QueryLanguage mongo = QueryLanguage.from( "mongo" );
-        defineBinary( OperatorRegistry.get( mongo, OperatorName.MQL_ITEM ), ExpressionType.Parameter, NullPolicy.STRICT, "docItem" );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_ITEM ), BuiltInMethod.MQL_ITEM.method, NullPolicy.NONE );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EQ.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_NOT_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_NE.method ), false );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_QUERY_VALUE ), BuiltInMethod.MQL_EXPR_QUERY_VALUE.method, NullPolicy.NONE );
@@ -1102,6 +1102,7 @@ public class RexImpTable {
                         operands.get( 0 ), Expressions.newArrayInit( PolyValue.class, operands.subList( 1, operands.size() ) ) ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_ARRAY ), NullPolicy.NONE,
                 ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_EXPR_ARRAY.method, Expressions.newArrayInit( PolyValue.class, operands ) ), false );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_SUM ), BuiltInMethod.MQL_EXPR_SUM.method, NullPolicy.NONE );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EXPR_EQ.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_NOT_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EXPR_NE.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_LT ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EXPR_LT.method ), false );
@@ -1122,17 +1123,21 @@ public class RexImpTable {
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_DIVIDE ), BuiltInMethod.MQL_DIVIDE.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_AGG_NUMERIC ), BuiltInMethod.MQL_AGG_NUMERIC.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SORT_QUERY_VALUE ), BuiltInMethod.MQL_SORT_QUERY_VALUE.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_COMPOUND_SORT_KEY ), BuiltInMethod.MQL_COMPOUND_SORT_KEY.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_ADD_FIELDS ), BuiltInMethod.MQL_ADD_FIELDS.method, NullPolicy.STRICT );
 
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MIN ), BuiltInMethod.MQL_UPDATE_MIN.method, NullPolicy.STRICT );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MAX ), BuiltInMethod.MQL_UPDATE_MAX.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MIN ), BuiltInMethod.MQL_UPDATE_MIN.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MAX ), BuiltInMethod.MQL_UPDATE_MAX.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_INC ), BuiltInMethod.MQL_UPDATE_INC.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_ADD_TO_SET ), BuiltInMethod.MQL_UPDATE_ADD_TO_SET.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_RENAME ), BuiltInMethod.MQL_UPDATE_RENAME.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_REPLACE ), BuiltInMethod.MQL_UPDATE_REPLACE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_REMOVE ), BuiltInMethod.MQL_REMOVE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_EXISTS ), BuiltInMethod.MQL_EXISTS.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE ), BuiltInMethod.MQL_MERGE.method, NullPolicy.STRICT );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE_ADD ), BuiltInMethod.MQL_MERGE_ADD.method, NullPolicy.STRICT );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE_ADD ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_MERGE_ADD.method,
+                        operands.get( 0 ), operands.get( 1 ), Expressions.newArrayInit( PolyValue.class, operands.subList( 2, operands.size() ) ) ), false );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_INCLUDES ), BuiltInMethod.MQL_PROJECT_INCLUDES.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_FIELDS ), BuiltInMethod.MQL_PROJECT_FIELDS.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_REPLACE_ROOT ), BuiltInMethod.MQL_REPLACE_ROOT.method, NullPolicy.STRICT );
@@ -1140,9 +1145,9 @@ public class RexImpTable {
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_INTERSECTS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_INTERSECTS.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_WITHIN ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_WITHIN.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_DISTANCE ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_DISTANCE.method ), false );
-        defineMqlMethod( OperatorName.PLUS, "plus", NullPolicy.STRICT );
-        defineMqlMethod( OperatorName.MINUS, "minus", NullPolicy.STRICT );
-        defineMqlMethod( OperatorName.MULTIPLY, "multiply", NullPolicy.STRICT );
+        defineMqlMethod( OperatorName.PLUS, "plus", NullPolicy.NONE );
+        defineMqlMethod( OperatorName.MINUS, "minus", NullPolicy.NONE );
+        defineMqlMethod( OperatorName.MULTIPLY, "multiply", NullPolicy.NONE );
         defineMqlMethod( OperatorName.DIVIDE, "divide", NullPolicy.STRICT );
 
         map.put( OperatorRegistry.get( mongo, OperatorName.MQL_ELEM_MATCH ), new ElemMatchImplementor() );

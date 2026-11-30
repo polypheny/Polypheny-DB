@@ -61,10 +61,11 @@ public class LogicalDocumentProject extends DocumentProject {
     public static LogicalDocumentProject create( PolyAlgArgs args, List<AlgNode> children, AlgCluster cluster ) {
         ListArg<RexArg> includes = args.getListArg( "includes", RexArg.class );
         ListArg<StringArg> excludes = args.getListArg( "excludes", StringArg.class );
+        Map<String, RexNode> additions = args.getListArg( "adds", RexArg.class ).toStringKeyedMap( RexArg::getAlias, RexArg::getNode );
         return create( children.get( 0 ),
-                includes.map( RexArg::getNode ),
-                includes.map( RexArg::getAlias ),
-                excludes.map( StringArg::getArg ) );
+                includes.toStringKeyedMap( RexArg::getAlias, RexArg::getNode ),
+                excludes.map( StringArg::getArg ),
+                additions );
     }
 
 
@@ -85,7 +86,8 @@ public class LogicalDocumentProject extends DocumentProject {
         PolyAlgArgs args = new PolyAlgArgs( getPolyAlgDeclaration() );
 
         return args.put( "includes", new ListArg<>( includes, RexArg::new ) )
-                .put( "excludes", new ListArg<>( excludes, StringArg::new ) );
+                .put( "excludes", new ListArg<>( excludes, StringArg::new ) )
+                .put( "adds", new ListArg<>( adds, RexArg::new ) );
     }
 
 }

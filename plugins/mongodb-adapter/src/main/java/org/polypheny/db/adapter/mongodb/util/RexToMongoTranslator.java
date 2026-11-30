@@ -61,10 +61,12 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.DIVIDE ), "$divide" );
         MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_DIVIDE ), "$divide" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MULTIPLY ), "$multiply" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MULTIPLY ), "$multiply" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MOD ), "$mod" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.PLUS ), "$add" );
         MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.PLUS ), "$add" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MINUS ), "$subtract" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MINUS ), "$subtract" );
         // Boolean
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.AND ), "$and" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.OR ), "$or" );
@@ -153,12 +155,27 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
     @Override
     public String visitCall( RexCall call ) {
+        if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_SUM ) {
+            return "{\"$sum\":" + serializeExpressionOperand( call.operands.get( 0 ) ) + "}";
+        }
         if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_QUERY_VALUE ) {
             RexNameRef field = (RexNameRef) call.operands.get( 0 );
             BsonValue reference = MongoRules.translateExprFieldReference( implementor.getTupleType(), field );
             return reference.isDocument()
                     ? reference.asDocument().toJson()
                     : PolyString.of( reference.asString().getValue() ).toQuotedJson();
+        }
+        if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_DOCUMENT ) {
+            var names = ((RexLiteral) call.operands.get( 0 )).getValue().asList();
+            BsonDocument result = new BsonDocument();
+            for ( int i = 0; i < names.size(); i++ ) {
+                result.put( names.get( i ).asString().value,
+                        BsonArray.parse( "[" + serializeExpressionOperand( call.operands.get( i + 1 ) ) + "]" ).get( 0 ) );
+            }
+            return result.toJson();
+        }
+        if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_ARRAY ) {
+            return "[" + call.operands.stream().map( this::serializeExpressionOperand ).collect( Collectors.joining( ", " ) ) + "]";
         }
         String name = MongoRules.isItem( call );
         if ( name != null ) {
@@ -265,6 +282,12 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
         throw new IllegalArgumentException( "Translation of " + call + " is not supported by MongoProject" );
 
+    }
+
+
+    private String serializeExpressionOperand( RexNode operand ) {
+        String expression = operand.accept( this );
+        return operand instanceof RexDynamicParam && !implementor.isDML() ? "{$literal:" + expression + "}" : expression;
     }
 
 

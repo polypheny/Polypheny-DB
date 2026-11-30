@@ -75,6 +75,8 @@ import org.polypheny.db.util.Pair;
 
 public class DocumentUtil {
 
+    public static final String REPLACE_WHOLE_DOCUMENT = "";
+
 
     public static boolean validateJson( String json ) {
         try {
@@ -191,6 +193,9 @@ public class DocumentUtil {
             Map<String, String> renames,
             AlgDataType rowType,
             AlgNode node ) {
+        if ( updates.containsKey( REPLACE_WHOLE_DOCUMENT ) ) {
+            return Pair.of( List.of( DocumentType.DOCUMENT_DATA ), List.of( updates.get( REPLACE_WHOLE_DOCUMENT ) ) );
+        }
         AlgCluster cluster = node.getCluster();
         RexNode updateChain = cluster.getRexBuilder().makeInputRef( rowType, 0 );
 

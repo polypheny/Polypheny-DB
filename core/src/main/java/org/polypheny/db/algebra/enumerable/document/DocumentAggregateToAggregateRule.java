@@ -69,6 +69,13 @@ public class DocumentAggregateToAggregateRule extends AlgOptRule {
     @Override
     public void onMatch( AlgOptRuleCall call ) {
         LogicalDocumentAggregate alg = call.alg( 0 );
+        if ( alg.getOutputMode() == OutputMode.GROUP
+                && alg.aggCalls.stream().allMatch( EnumerableDocumentAggregate::supports ) ) {
+            var traits = alg.getTraitSet().replace( EnumerableConvention.INSTANCE );
+            AlgNode input = convert( alg.getInput(), alg.getInput().getTraitSet().replace( EnumerableConvention.INSTANCE ) );
+            call.transformTo( new EnumerableDocumentAggregate( alg.getCluster(), traits, input, alg.getGroup().orElse( null ), alg.aggCalls ) );
+            return;
+        }
 
         AlgBuilder builder = call.builder();
         List<RexNode> nodes = new ArrayList<>();

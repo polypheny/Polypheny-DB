@@ -17,6 +17,7 @@
 package org.polypheny.db.mql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
 import java.util.List;
@@ -111,6 +112,31 @@ class MqlParitySortAggregateTest {
                 "db.arraypaths.aggregate([{$sort:{'a.k':1,_id:1}}])" );
         assertIds( List.of( "terminal", "array", "direct", "partial", "scalar", "both", "emptyIntermediate", "missing", "nested", "null", "emptyTerminal" ),
                 "db.arraypaths.aggregate([{$sort:{'a.k':-1,_id:1}}])" );
+    }
+
+
+    @Test
+    void correlatesCompoundSortKeysFromTheSameArrayElement() {
+        MqlTestTemplate.createCollection( "correlated", NAMESPACE );
+        execute( """
+                db.correlated.insertMany([
+                  {_id:'a', items:[{x:1,y:100},{x:2,y:0}]},
+                  {_id:'b', items:[{x:1,y:1}]}
+                ])
+                """ );
+
+        assertIds( List.of( "b", "a" ), "db.correlated.aggregate([{$sort:{'items.x':1,'items.y':1}}])" );
+        assertIds( List.of( "a", "b" ), "db.correlated.aggregate([{$sort:{'items.x':1,'items.y':-1}}])" );
+        assertIds( List.of( "b" ), "db.correlated.aggregate([{$sort:{'items.x':1,'items.y':1}},{$limit:1}])" );
+    }
+
+
+    @Test
+    void rejectsSortKeysFromParallelArrays() {
+        MqlTestTemplate.createCollection( "parallel", NAMESPACE );
+        execute( "db.parallel.insert({_id:'a',x:[1,2],y:[2,3]})" );
+
+        assertThrows( RuntimeException.class, () -> execute( "db.parallel.aggregate([{$sort:{x:1,y:1}}])" ) );
     }
 
 

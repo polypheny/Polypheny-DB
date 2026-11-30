@@ -34,11 +34,15 @@ import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
 import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexIndexRef;
+import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.schema.document.DocumentUtil;
 import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.tools.AlgBuilder;
+import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyList;
 
 public class DocumentSortToSortRule extends AlgOptRule {
 
@@ -60,12 +64,21 @@ public class DocumentSortToSortRule extends AlgOptRule {
         if ( !sort.fieldExps.isEmpty() ) {
             // we have to project the target keys out to use it in the sort
             builder.transform( ModelTrait.RELATIONAL, DocumentType.ofRelational(), false, null );
-            NameRefReplacer visitor = new NameRefReplacer( sort.getCluster(), false, builder.peek() );
+            List<AlgFieldCollation> keys = collation.getFieldCollations();
+            List<RexNode> sortKeys;
+            if ( keys.size() > 1 && keys.stream().map( key -> sort.fieldExps.get( key.getFieldIndex() ) )
+                    .allMatch( expr -> expr instanceof RexNameRef ref && !ref.names.isEmpty() ) ) {
+                sortKeys = List.of( compoundSortKey( sort, keys ) );
+                collation = AlgCollations.of( new AlgFieldCollation( 0 ) );
+            } else {
+                NameRefReplacer visitor = new NameRefReplacer( sort.getCluster(), false, builder.peek() );
+                sortKeys = IntStream.range( 0, sort.fieldExps.size() ).mapToObj( index -> sortKey( index, sort, visitor ) ).toList();
+            }
             List<RexNode> inputs = Stream.concat(
                     Stream.of(
                             RexIndexRef.of( 0, DocumentType.ofId().asRelational().getFields() ),
                             RexIndexRef.of( 1, DocumentType.ofId().asRelational().getFields() ) ),
-                    IntStream.range( 0, sort.fieldExps.size() ).mapToObj( index -> sortKey( index, sort, visitor ) ) ).toList();
+                    sortKeys.stream() ).toList();
             builder.push( LogicalRelProject.create( builder.build(), inputs, IntStream.range( 0, inputs.size() ).mapToObj( i -> "in" + i ).toList() ) );
             collation = AlgCollations.shift( collation, DocumentType.ofRelational().getFieldCount() );
         }
@@ -80,6 +93,18 @@ public class DocumentSortToSortRule extends AlgOptRule {
         }
 
         call.transformTo( builder.build() );
+    }
+
+
+    private RexNode compoundSortKey( LogicalDocumentSort sort, List<AlgFieldCollation> keys ) {
+        List<String> paths = keys.stream().map( key -> ((RexNameRef) sort.fieldExps.get( key.getFieldIndex() )).getName() ).toList();
+        var fields = DocumentType.ofRelational().getFields();
+        var factory = sort.getCluster().getTypeFactory();
+        RexLiteral directions = new RexLiteral(
+                PolyList.copyOf( keys.stream().map( key -> PolyBoolean.of( key.direction.isDescending() ) ).toList() ),
+                factory.createArrayType( factory.createPolyType( PolyType.BOOLEAN ), keys.size() ), PolyType.ARRAY );
+        return new RexCall( DocumentType.ofDoc(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_COMPOUND_SORT_KEY ),
+                RexIndexRef.of( 0, fields ), RexIndexRef.of( 1, fields ), DocumentUtil.getArrayLiteral( paths, sort.getCluster() ), directions );
     }
 
 

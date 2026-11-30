@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import org.bson.BsonDocument;
 import org.bson.BsonInt32;
+import org.bson.BsonValue;
 import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.adapter.mongodb.MongoAlg;
 import org.polypheny.db.adapter.mongodb.util.RexToMongoTranslator;
@@ -28,6 +29,7 @@ import org.polypheny.db.algebra.core.document.DocumentProject;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
+import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.schema.trait.ModelTrait;
@@ -55,6 +57,13 @@ public class MongoDocumentProject extends DocumentProject implements MongoAlg {
 
         final RexToMongoTranslator translator = new RexToMongoTranslator( List.of(), implementor, DataModel.DOCUMENT );
 
+        if ( !adds.isEmpty() ) {
+            BsonDocument fields = new BsonDocument();
+            adds.forEach( ( name, expression ) -> fields.put( name, computedValue( expression, translator ) ) );
+            implementor.add( null, Implementor.toJson( new BsonDocument( "$addFields", fields ) ) );
+            return;
+        }
+
         // is it something which interacts with root?
         if ( excludes.isEmpty() && includes.size() == 1 && includes.containsKey( null ) ) {
             adjustRoot( implementor, translator );
@@ -62,12 +71,24 @@ public class MongoDocumentProject extends DocumentProject implements MongoAlg {
         }
 
         BsonDocument projects = new BsonDocument();
-        includes.forEach( ( name, expression ) -> projects.put( name,
-                expression instanceof RexNameRef ref && ref.getIndex().isEmpty() && ref.getName().equals( name )
-                        ? new BsonInt32( 1 )
-                        : translator.translate( expression ) ) );
+        includes.forEach( ( name, expression ) -> projects.put( name, projectValue( name, expression, translator ) ) );
         excludes.forEach( name -> projects.put( name, new BsonInt32( 0 ) ) );
         implementor.add( Implementor.toJson( projects ), Implementor.toJson( new BsonDocument( "$project", projects ) ) );
+    }
+
+
+    private static BsonValue projectValue( String name, RexNode expression, RexToMongoTranslator translator ) {
+        if ( expression instanceof RexNameRef ref && ref.getIndex().isEmpty() && ref.getName().equals( name ) ) {
+            return new BsonInt32( 1 );
+        }
+        // A bare numeric or Boolean parameter would become an inclusion or exclusion flag.
+        return computedValue( expression, translator );
+    }
+
+
+    private static BsonValue computedValue( RexNode expression, RexToMongoTranslator translator ) {
+        BsonValue value = translator.translate( expression );
+        return expression instanceof RexDynamicParam ? new BsonDocument( "$literal", value ) : value;
     }
 
 

@@ -37,8 +37,12 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.ResultIterator;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.algebra.AlgCollations;
+import org.polypheny.db.algebra.AlgFieldCollation;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelFilter;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
@@ -49,6 +53,7 @@ import org.polypheny.db.algebra.polyalg.parser.PolyAlgParser;
 import org.polypheny.db.algebra.polyalg.parser.PolyAlgToAlgConverter;
 import org.polypheny.db.algebra.polyalg.parser.nodes.PolyAlgNode;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.snapshot.Snapshot;
@@ -66,6 +71,7 @@ import org.polypheny.db.processing.ImplementationContext.ExecutedContext;
 import org.polypheny.db.processing.QueryContext;
 import org.polypheny.db.processing.QueryContext.TranslatedQueryContext;
 import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.routing.UiRoutingPageUtil;
 import org.polypheny.db.transaction.QueryAnalyzer;
 import org.polypheny.db.transaction.Statement;
@@ -374,8 +380,35 @@ public class PolyAlgParsingTest {
                  DOC_VALUES[docs={"_id":"a"}])
                 """;
         AlgNode node = buildFromPolyAlg( polyAlg ).alg;
-        assertEqualAfterRoundtrip( polyAlg, node );
-        assertEqualAfterRoundtrip( polyAlg, buildFromPolyAlg( toPolyAlg( node ) ).alg );
+        String canonical = toPolyAlg( node );
+        assertTrue( canonical.contains( "order=[0 DESC, 1]" ) );
+        assertEqualAfterRoundtrip( canonical, buildFromPolyAlg( canonical ).alg );
+    }
+
+
+    @Test
+    public void documentSortPreservesFieldNamesThatLookLikeExpressions() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( "DOC_VALUES[docs={\"_id\":\"a\"}]" ).alg;
+        List<String> fields = List.of( "0", "true", "null", "has space", "a@b", "quote\"and\\slash", "nested.0" );
+        List<RexNameRef> refs = fields.stream().map( name -> RexNameRef.create( name, null, DocumentType.ofDoc() ) ).toList();
+        AlgNode original = LogicalDocumentSort.create( input, AlgCollations.of( new AlgFieldCollation( 0 ) ), List.copyOf( refs ), null, null );
+        LogicalDocumentSort roundTrip = (LogicalDocumentSort) buildFromPolyAlg( toPolyAlg( original ) ).alg;
+
+        assertEquals( refs, roundTrip.fieldExps );
+        assertEqualAfterRoundtrip( toPolyAlg( original ), roundTrip );
+    }
+
+
+    @Test
+    public void documentProjectPreservesAddFieldsAssignments() throws NodeParseException {
+        String polyAlg = """
+                DOC_PROJECT[adds=[a AS b, b AS a]](DOC_VALUES[docs={"_id":"a"}])
+                """;
+        LogicalDocumentProject project = (LogicalDocumentProject) buildFromPolyAlg( polyAlg ).alg;
+        assertEquals( "b", ((RexNameRef) project.adds.get( "a" )).getName() );
+        assertEquals( "a", ((RexNameRef) project.adds.get( "b" )).getName() );
+        String canonical = toPolyAlg( project );
+        assertEqualAfterRoundtrip( canonical, buildFromPolyAlg( canonical ).alg );
     }
 
 

@@ -291,6 +291,9 @@ public class PolyAlgToAlgConverter {
                 yield new StringArg( exp.toString() );
             }
             case REX -> {
+                if ( p.getTags().contains( ParamTag.DOCUMENT_FIELD_PATH ) && exp.isCall() && exp.getLiteralsAsString().equalsIgnoreCase( RexArg.FIELD_PATH ) ) {
+                    yield RexArg.documentSortTarget( convertDocumentFieldPath( exp ) );
+                }
                 RexNode node = convertRexNode( exp, ctx );
                 yield new RexArg( node, alias == null ? exp.getDefaultAlias() : alias );
             }
@@ -310,6 +313,18 @@ public class PolyAlgToAlgConverter {
             case WINDOW_GROUP -> throw new NotImplementedException( "Parsing of WindowGroup arguments is not yet supported." );
             default -> throw new IllegalStateException( "Unexpected value: " + p.getType() );
         };
+    }
+
+
+    private RexNode convertDocumentFieldPath( PolyAlgExpression exp ) {
+        List<PolyAlgExpression> args = exp.getChildExps();
+        if ( args.isEmpty() || args.size() > 2 || !args.get( 0 ).isSingleLiteral()
+                || args.get( 0 ).getLastLiteral().getType() != LiteralType.QUOTED ) {
+            throw new GenericRuntimeException( "FIELD_PATH expects a quoted path and an optional input index" );
+        }
+        String key = BsonArray.parse( "[" + args.get( 0 ).getLastLiteral() + "]" ).get( 0 ).asString().getValue();
+        Integer index = args.size() == 2 ? args.get( 1 ).toInt( Set.of( ParamTag.NON_NEGATIVE ) ) : null;
+        return RexNameRef.create( key, index, DocumentType.ofDoc() );
     }
 
 
