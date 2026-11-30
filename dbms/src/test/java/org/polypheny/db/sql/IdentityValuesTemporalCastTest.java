@@ -19,6 +19,7 @@ package org.polypheny.db.sql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
@@ -210,6 +211,38 @@ class IdentityValuesTemporalCastTest {
                     assertEquals( expected, readTimes( insert.executeQuery(), utc ), source );
                     assertEquals( expected, readTimes( sql.executeQuery( SELECT_VALUES + IDENTITY + " ORDER BY id" ), utc ), source );
                 }
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void preparedTimestampToTimeCastUsesPostgresqlRangeOnlyForSelectedRows( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, (connection, sql, utc) -> {
+            sql.executeUpdate( "INSERT INTO " + PLAIN + " (id) VALUES (1)" );
+            String cast = "CAST(CAST(? AS TIMESTAMP(2)) AS TIME(2))";
+            Timestamp lastDay = Timestamp.from( Instant.parse( "+294276-12-31T23:59:59.995Z" ) );
+            Timestamp outOfRange = Timestamp.from( Instant.parse( "+294277-01-01T00:00:00.949Z" ) );
+            String source = "SELECT " + cast + " FROM (SELECT 1) AS seed WHERE CAST(? AS INTEGER) = 0";
+            List<CapturedTime> midnight = List.of( new CapturedTime( null, 0L ) );
+            try ( PreparedStatement control = connection.prepareStatement( "SELECT stamp, " + cast + " FROM " + PLAIN );
+                    PreparedStatement insert = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(clock_val) " + source + RETURNING ) ) {
+                control.setTimestamp( 1, lastDay, utc );
+                assertEquals( midnight, readTimes( control.executeQuery(), utc ) );
+                insert.setTimestamp( 1, lastDay, utc );
+                insert.setInt( 2, 0 );
+                assertEquals( midnight, readTimes( insert.executeQuery(), utc ) );
+                assertEquals( midnight, readTimes( sql.executeQuery( SELECT_VALUES + IDENTITY ), utc ) );
+                sql.executeUpdate( "DELETE FROM " + IDENTITY );
+
+                insert.setTimestamp( 1, outOfRange, utc );
+                insert.setInt( 2, 1 );
+                assertEquals( List.of(), readTimes( insert.executeQuery(), utc ) );
+                insert.setInt( 2, 0 );
+                assertEquals( "22008", assertThrows( SQLException.class, insert::executeQuery ).getSQLState() );
+                assertEquals( List.of(), readTimes( sql.executeQuery( SELECT_VALUES + IDENTITY ), utc ) );
             }
         } );
     }

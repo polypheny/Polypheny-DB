@@ -30,11 +30,14 @@ import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataStore;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.catalog.entity.allocation.AllocationPlacement;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.functions.TemporalFunctions;
+import org.polypheny.db.languages.OperatorRegistry;
+import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexLiteral;
@@ -160,7 +163,7 @@ final class InsertSourceTemporalCasts {
         Optional<DataStore<?>> evaluationStore = adapters.isEmpty() ? enclosingStore
                 : adapters.size() == 1 ? store( adapters.iterator().next() ) : Optional.empty();
         List<AlgNode> inputs = node.getInputs().stream().map( input -> resolve( input, evaluationStore ) ).toList();
-        RexShuttle rewriter = rewriters.computeIfAbsent( evaluationStore, CastRewriter::new );
+        RexShuttle rewriter = rewriters.computeIfAbsent( evaluationStore, store -> new CastRewriter( store, node.getCluster().getRexBuilder() ) );
         return withInputs( node, inputs ).accept( rewriter );
     }
 
@@ -183,11 +186,13 @@ final class InsertSourceTemporalCasts {
     private class CastRewriter extends RexShuttle {
 
         private final Optional<DataStore<?>> store;
+        private final RexBuilder rexBuilder;
         private final Map<RexNode, RexNode> evaluated = new HashMap<>();
 
 
-        CastRewriter( Optional<DataStore<?>> store ) {
+        CastRewriter( Optional<DataStore<?>> store, RexBuilder rexBuilder ) {
             this.store = store;
+            this.rexBuilder = rexBuilder;
         }
 
 
@@ -202,8 +207,21 @@ final class InsertSourceTemporalCasts {
 
 
         private RexNode evaluate( RexNode cast ) {
+            RexNode operand = cast;
+            while ( operand instanceof RexCall call ) {
+                operand = call.getOperands().get( 0 );
+            }
+            PolyValue input = boundValue( operand );
+            boolean extractingTime = cast.getType().getPolyType() == PolyType.TIME && input.isTimestamp();
+            if ( store.isPresent() && !store.get().supportsTemporalSourceValue( input ) ) {
+                if ( extractingTime ) {
+                    return rexBuilder.makeCall( cast.getType(), OperatorRegistry.get( OperatorName.THROW ),
+                            rexBuilder.makeLiteral( "Timestamp outside the source store range." ), rexBuilder.makeLiteral( "22008" ) );
+                }
+                return cast;
+            }
             try {
-                PolyValue value = fold( cast );
+                PolyValue value = fold( cast, extractingTime );
                 return new RexLiteral( value, cast.getType(), cast.getType().getPolyType(), true );
             } catch ( ArithmeticException e ) {
                 // Leave an unrepresentable conversion in the source expression,
@@ -213,14 +231,14 @@ final class InsertSourceTemporalCasts {
         }
 
 
-        private PolyValue fold( RexNode expression ) {
-            PolyValue value = expression instanceof RexCall call ? fold( call.getOperands().get( 0 ) ) : boundValue( expression );
+        private PolyValue fold( RexNode expression, boolean extractingTime ) {
+            PolyValue value = expression instanceof RexCall call ? fold( call.getOperands().get( 0 ), extractingTime ) : boundValue( expression );
             if ( expression.getType().getPolyType() == PolyType.TIME && value.isTimestamp() ) {
                 value = PolyTime.of( Math.toIntExact( DateTimeUtils.resetDate( value.asTimestamp().getMillisSinceEpoch() ) ) );
             }
             int precision = expression.getType().getPrecision();
             if ( store.isPresent() ) {
-                return store.get().foldTemporalSourcePrecision( value, precision );
+                return store.get().foldTemporalSourcePrecision( value, precision, extractingTime );
             }
             return value.isTime() ? TemporalFunctions.truncateTimePrecision( value.asTime(), precision )
                     : TemporalFunctions.truncateTimestampPrecision( value.asTimestamp(), precision );

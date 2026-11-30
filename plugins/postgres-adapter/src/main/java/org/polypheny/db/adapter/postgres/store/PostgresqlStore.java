@@ -143,7 +143,13 @@ public class PostgresqlStore extends AbstractJdbcStore {
 
 
     @Override
-    public PolyValue foldTemporalSourcePrecision( PolyValue value, int precision ) {
+    public boolean supportsTemporalSourceValue( PolyValue value ) {
+        return !value.isTimestamp() || isTimestampInRange( value.asTimestamp().getMillisSinceEpoch() );
+    }
+
+
+    @Override
+    public PolyValue foldTemporalSourcePrecision( PolyValue value, int precision, boolean extractingTime ) {
         int unit = switch ( precision ) {
             case 0 -> 1_000;
             case 1 -> 100;
@@ -151,9 +157,6 @@ public class PostgresqlStore extends AbstractJdbcStore {
             default -> 1;
         };
         long millis = value.asTemporal().getMillisSinceEpoch();
-        if ( value.isTimestamp() ) {
-            checkTimestampRange( millis );
-        }
         int remainder = Math.floorMod( millis, unit );
         if ( remainder == 0 ) {
             return value;
@@ -165,15 +168,15 @@ public class PostgresqlStore extends AbstractJdbcStore {
         if ( value.isTime() ) {
             return PolyTime.of( Math.toIntExact( rounded ) );
         }
-        checkTimestampRange( rounded );
+        if ( !extractingTime && !isTimestampInRange( rounded ) ) {
+            throw new ArithmeticException( "Timestamp outside PostgreSQL range" );
+        }
         return PolyTimestamp.of( rounded );
     }
 
 
-    private static void checkTimestampRange( long millis ) {
-        if ( millis < MIN_TIMESTAMP_MILLIS || millis >= END_TIMESTAMP_MILLIS ) {
-            throw new ArithmeticException( "Timestamp outside PostgreSQL range" );
-        }
+    private static boolean isTimestampInRange( long millis ) {
+        return millis >= MIN_TIMESTAMP_MILLIS && millis < END_TIMESTAMP_MILLIS;
     }
 
 

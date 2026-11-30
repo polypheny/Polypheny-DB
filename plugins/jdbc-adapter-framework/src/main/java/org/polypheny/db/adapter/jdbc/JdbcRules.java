@@ -199,7 +199,8 @@ public class JdbcRules {
                 expressions = alg.getChildExps().stream();
             }
 
-            return expressions.noneMatch( e -> UnsupportedRexCallVisitor.containsUnsupportedCall( e, List.of( call -> !dialect.supportsRexCall( alg, call ) ) ) );
+            return expressions.noneMatch( e -> UnsupportedRexCallVisitor.containsUnsupportedCall( e, List.of(
+                    call -> call.getOperator().getOperatorName() == OperatorName.THROW || !dialect.supportsRexCall( alg, call ) ) ) );
         }
 
     }

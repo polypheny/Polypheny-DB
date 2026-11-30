@@ -1449,6 +1449,16 @@ public class Functions {
     // /
 
 
+    public static PolyValue throwSqlError( PolyString message ) {
+        return throwSqlError( message, PolyString.of( "45000" ) );
+    }
+
+
+    public static PolyValue throwSqlError( PolyString message, PolyString sqlState ) {
+        throw new SqlStateException( message.value, sqlState.value );
+    }
+
+
     public static PolyNumber divide( PolyNumber b0, PolyNumber b1 ) {
         if ( b0 == null || b1 == null ) {
             return null;

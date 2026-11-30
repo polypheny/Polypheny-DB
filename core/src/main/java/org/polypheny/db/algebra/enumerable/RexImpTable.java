@@ -172,6 +172,8 @@ public class RexImpTable {
         defineMethod( OperatorRegistry.get( OperatorName.EQUALS ), "eq", NullPolicy.STRICT );
         defineBinary( OperatorRegistry.get( OperatorName.NOT_EQUALS ), NotEqual, NullPolicy.STRICT, "ne" );
 
+        defineMethod( OperatorRegistry.get( OperatorName.THROW ), "throwSqlError", NullPolicy.NONE );
+
         // arithmetic
         defineBinary( OperatorRegistry.get( OperatorName.PLUS ), Add, NullPolicy.STRICT, "plus" );
         defineBinary( OperatorRegistry.get( OperatorName.MINUS ), Subtract, NullPolicy.STRICT, "minus" );

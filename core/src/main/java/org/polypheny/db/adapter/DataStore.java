@@ -75,11 +75,20 @@ public abstract class DataStore<S extends AdapterCatalog> extends Adapter<S> imp
 
 
     /**
+     * Checks the original temporal value before evaluating a source cast on this store.
+     */
+    public boolean supportsTemporalSourceValue( PolyValue value ) {
+        return true;
+    }
+
+
+    /**
      * Folds a same-type TIME or TIMESTAMP precision cast for a read on this store.
      * This must be a pure operation. An ArithmeticException leaves the original
      * expression in the source for normal query execution.
+     * A timestamp used only to extract a time need not be representable as a timestamp result.
      */
-    public PolyValue foldTemporalSourcePrecision( PolyValue value, int precision ) {
+    public PolyValue foldTemporalSourcePrecision( PolyValue value, int precision, boolean extractingTime ) {
         return value.isTime() ? TemporalFunctions.truncateTimePrecision( value.asTime(), precision )
                 : TemporalFunctions.truncateTimestampPrecision( value.asTimestamp(), precision );
     }
