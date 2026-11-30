@@ -19,6 +19,7 @@ package org.polypheny.db.processing;
 import com.google.common.collect.ImmutableList;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -180,12 +181,7 @@ final class IdentityDmlMaterializer {
             throw new GenericRuntimeException( "Invalid insert row layout for table '%s'.", table.name );
         }
 
-        Set<Long> nativeTemporalFields = new HashSet<>();
-        for ( LogicalColumn column : statement.getTransaction().getSnapshot().rel().getColumns( table.id ) ) {
-            if ( isTimeType( column.type ) && column.length == null && column.collectionsType == null ) {
-                nativeTemporalFields.add( column.id );
-            }
-        }
+        Set<Long> nativeTemporalFields = nativeTemporalFields( table, statement );
         List<List<AssignmentInput>> assignmentInputs = new ArrayList<>();
         Optional<List<List<PolyValue>>> nativeRows = Optional.empty();
         if ( identities.isEmpty() && !isScalarInsertSource( source )
@@ -212,7 +208,7 @@ final class IdentityDmlMaterializer {
 
         List<AlgDataTypeField> temporalKey = statement.isInsertRowCaptureRequested()
                 ? temporalPrimaryKey( table, statement, targetFields ) : List.of();
-        convertInsertAssignments( modify, table, statement, targetFields, sourceRows, assignmentInputs, nativeRows.isPresent(), temporalKey, nativeTemporalFields );
+        convertAssignments( modify, table, statement, targetFields, sourceRows, sourceRows, assignmentInputs, nativeRows.isPresent(), temporalKey, nativeTemporalFields );
         ImmutableList.Builder<ImmutableList<RexLiteral>> tuples = ImmutableList.builder();
         List<List<PolyValue>> capturedRows = new ArrayList<>();
         GeneratedKeySelection keySelection = statement.getGeneratedKeySelection();
@@ -258,8 +254,19 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private static void convertInsertAssignments( LogicalRelModify modify, LogicalTable table, Statement statement,
-            List<AlgDataTypeField> fields, List<List<PolyValue>> rows, List<List<AssignmentInput>> assignmentInputs,
+    private static Set<Long> nativeTemporalFields( LogicalTable table, Statement statement ) {
+        Set<Long> fields = new HashSet<>();
+        for ( LogicalColumn column : statement.getTransaction().getSnapshot().rel().getColumns( table.id ) ) {
+            if ( isTimeType( column.type ) && column.length == null && column.collectionsType == null ) {
+                fields.add( column.id );
+            }
+        }
+        return fields;
+    }
+
+
+    private static void convertAssignments( LogicalRelModify modify, LogicalTable table, Statement statement,
+            List<AlgDataTypeField> fields, List<List<PolyValue>> rows, List<List<PolyValue>> placementRows, List<List<AssignmentInput>> assignmentInputs,
             boolean nativeNumeric, List<AlgDataTypeField> temporalKey, Set<Long> nativeTemporalFields ) {
         Map<AlgDataTypeField, Map<Integer, NumericAssignment>> numerics = new LinkedHashMap<>();
         Map<AlgDataTypeField, Map<Integer, TemporalAssignment>> times = new LinkedHashMap<>();
@@ -273,8 +280,8 @@ final class IdentityDmlMaterializer {
                 }
                 continue;
             }
-            boolean decimalKey = target == PolyType.DECIMAL && temporalKey.contains( field );
-            if ( !PolyType.NUMERIC_TYPES.contains( target ) || (nativeNumeric && !decimalKey) ) {
+            boolean canonicalDecimal = target == PolyType.DECIMAL && (modify.isUpdate() || temporalKey.contains( field ));
+            if ( !PolyType.NUMERIC_TYPES.contains( target ) || (nativeNumeric && !canonicalDecimal) ) {
                 continue;
             }
             Map<Integer, NumericAssignment> assignments = new LinkedHashMap<>();
@@ -289,7 +296,7 @@ final class IdentityDmlMaterializer {
                     assignments.put( i, new NumericAssignment( value, input.type(), expression ) );
                     continue;
                 }
-                if ( decimalKey && needsDecimalReadback( field, value ) ) {
+                if ( canonicalDecimal && hasNumber && needsDecimalReadback( field, value ) ) {
                     assignments.put( i, new NumericAssignment( value, field.getType(), null ) );
                     continue;
                 }
@@ -316,17 +323,17 @@ final class IdentityDmlMaterializer {
         }
         PartitionProperty partitions = statement.getTransaction().getSnapshot().alloc().getPartitionProperty( table.id ).orElseThrow();
         AlgDataTypeField partitionField = partitions.isPartitioned
-                ? fields.stream().filter( field -> field.getId() == partitions.partitionColumnId ).findFirst().orElseThrow() : null;
+                ? table.getTupleType().getFields().stream().filter( field -> field.getId() == partitions.partitionColumnId ).findFirst().orElseThrow() : null;
         List<AlgDataTypeField> conversionOrder = fields.stream()
                 .filter( field -> times.containsKey( field ) || numerics.containsKey( field ) )
-                .sorted( Comparator.comparing( field -> field != partitionField ) ).toList();
+                .sorted( Comparator.comparing( field -> !field.equals( partitionField ) ) ).toList();
         for ( AlgDataTypeField field : conversionOrder ) {
             if ( times.containsKey( field ) ) {
-                convertOnPlacement( modify, table, statement, field, partitionField, partitions, rows, times.get( field ),
+                convertOnPlacement( modify, table, statement, field, partitionField, partitions, rows, placementRows, times.get( field ),
                         (store, values) -> store.castTemporalAssignments( statement.getTransaction(), modify.getCluster(), field.getType(),
                                 nativeTemporalFields.contains( field.getId() ), values ) );
             } else {
-                convertOnPlacement( modify, table, statement, field, partitionField, partitions, rows, numerics.get( field ),
+                convertOnPlacement( modify, table, statement, field, partitionField, partitions, rows, placementRows, numerics.get( field ),
                         (store, values) -> store.castNumericAssignments( statement.getTransaction(), modify.getCluster(), field.getType(), values ) );
             }
         }
@@ -390,12 +397,13 @@ final class IdentityDmlMaterializer {
 
     private static <T> void convertOnPlacement( LogicalRelModify modify, LogicalTable table, Statement statement,
             AlgDataTypeField field, AlgDataTypeField partitionField, PartitionProperty partitions,
-            List<List<PolyValue>> rows, Map<Integer, T> assignments, BiFunction<DataStore<?>, List<T>, List<PolyValue>> convert ) {
+            List<List<PolyValue>> rows, List<List<PolyValue>> placementRows, Map<Integer, T> assignments, BiFunction<DataStore<?>, List<T>, List<PolyValue>> convert ) {
         String assignmentKind = isTimeType( field.getType().getPolyType() ) ? "temporal" : "numeric";
         Snapshot snapshot = statement.getTransaction().getSnapshot();
         PartitionManager partitionManager = partitions.isPartitioned
                 ? PartitionManagerFactory.getInstance().getPartitionManager( partitions.partitionType ) : null;
-        boolean boundPartitionKey = partitionField == field && modify.getInput() instanceof LogicalRelProject project
+        boolean assigningPartition = modify.isInsert() && field.equals( partitionField );
+        boolean boundPartitionKey = assigningPartition && modify.getInput() instanceof LogicalRelProject project
                 && project.getProjects().get( field.getIndex() ) instanceof RexDynamicParam;
         List<AllocationPlacement> tablePlacements = snapshot.alloc().getPlacementsFromLogical( table.id );
         Map<Long, List<AllocationPlacement>> placements = new LinkedHashMap<>();
@@ -410,9 +418,9 @@ final class IdentityDmlMaterializer {
                 if ( partitionField == null ) {
                     return true;
                 }
-                PolyValue input = rows.get( row ).get( partitionField.getIndex() );
-                // Cast a partition key on the original placement before re-routing on the stored key.
-                PolyValue key = partitionField == field ? input : toLiteral( input, partitionField ).getValue();
+                // An UPDATE assigns values on the placement of the existing row.
+                PolyValue input = placementRows.get( row ).get( partitionField.getIndex() );
+                PolyValue key = assigningPartition ? input : toLiteral( input, partitionField ).getValue();
                 long partition = targetPartition( table, partitions, partitionManager, key, boundPartitionKey );
                 return hasPartition( snapshot, store.getValue(), partition );
             } ).toList();
@@ -437,7 +445,7 @@ final class IdentityDmlMaterializer {
         if ( converted.size() != assignments.size() ) {
             throw new PolyphenyDbException( "Could not identify a store for the " + assignmentKind + " assignment to column '" + field.getName() + "'.", null, "22000" );
         }
-        if ( partitionField == field ) {
+        if ( assigningPartition ) {
             for ( Map.Entry<Integer, PolyValue> assignment : converted.entrySet() ) {
                 PolyValue input = rows.get( assignment.getKey() ).get( field.getIndex() );
                 long original = targetPartition( table, partitions, partitionManager, input, boundPartitionKey );
@@ -650,7 +658,8 @@ final class IdentityDmlMaterializer {
         AlgDataType rowType = table.getTupleType();
         List<AlgDataTypeField> targetFields = rowType.getFields();
         List<AlgDataTypeField> updateFields = modify.getUpdateColumns().stream().map( name -> rowType.getField( name, true, false ) ).toList();
-        List<List<PolyValue>> sourceRows = readRows( modify.getInput(), statement, parameterRowType );
+        List<List<AssignmentInput>> sourceInputs = new ArrayList<>();
+        List<List<PolyValue>> sourceRows = readRows( modify.getInput(), statement, parameterRowType, sourceInputs, null );
         statement.getDataContext().resetParameterValues();
 
         List<List<Long>> generated = new ArrayList<>();
@@ -674,23 +683,40 @@ final class IdentityDmlMaterializer {
         }
         List<AlgDataTypeField> predicateFields = targetFields.stream().filter( field -> predicates.contains( field.getId() ) ).toList();
 
-        List<AlgNode> updates = new ArrayList<>();
         List<List<PolyValue>> replacementRows = new ArrayList<>();
+        List<List<AssignmentInput>> assignmentInputs = new ArrayList<>();
         for ( int i = 0; i < sourceRows.size(); i++ ) {
             List<PolyValue> source = sourceRows.get( i );
             List<PolyValue> replacement = new ArrayList<>( source.subList( 0, targetFields.size() ) );
-            List<RexNode> assignments = new ArrayList<>();
+            List<AssignmentInput> inputs = new ArrayList<>( Collections.nCopies( targetFields.size(), null ) );
             for ( int j = 0; j < updateFields.size(); j++ ) {
                 AlgDataTypeField field = updateFields.get( j );
-                PolyValue value = generated.get( j ).isEmpty()
-                        ? source.get( targetFields.size() + j )
-                        : PolyValue.fromType( generated.get( j ).get( i ), field.getType().getPolyType() );
+                if ( generated.get( j ).isEmpty() ) {
+                    int sourceIndex = targetFields.size() + j;
+                    replacement.set( field.getIndex(), source.get( sourceIndex ) );
+                    inputs.set( field.getIndex(), sourceInputs.get( i ).get( sourceIndex ) );
+                } else {
+                    replacement.set( field.getIndex(), PolyValue.fromType( generated.get( j ).get( i ), field.getType().getPolyType() ) );
+                }
+            }
+            replacementRows.add( replacement );
+            assignmentInputs.add( inputs );
+        }
+        // Use the stored assignment values for the writes, constraint checks, and indexes.
+        convertAssignments( modify, table, statement, updateFields, replacementRows, sourceRows, assignmentInputs,
+                false, List.of(), nativeTemporalFields( table, statement ) );
+
+        List<AlgNode> updates = new ArrayList<>();
+        for ( int i = 0; i < replacementRows.size(); i++ ) {
+            List<PolyValue> replacement = replacementRows.get( i );
+            List<RexNode> assignments = new ArrayList<>();
+            for ( AlgDataTypeField field : updateFields ) {
+                PolyValue value = replacement.get( field.getIndex() );
                 RexLiteral literal = toLiteral( value, field );
                 assignments.add( literal );
                 replacement.set( field.getIndex(), literal.getValue() );
             }
-            updates.add( updateOneRow( modify, table, targetFields, predicateFields, source, assignments ) );
-            replacementRows.add( replacement );
+            updates.add( updateOneRow( modify, table, targetFields, predicateFields, sourceRows.get( i ), assignments ) );
         }
 
         if ( updates.isEmpty() ) {

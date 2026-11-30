@@ -19,14 +19,17 @@ package org.polypheny.db.sql;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +38,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.algebra.AlgRoot;
@@ -213,6 +218,60 @@ class IdentityDmlTest {
                 statement.executeUpdate( "DROP TABLE IF EXISTS identity_update" );
             }
         }
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void siblingAssignmentsKeepOrdinaryUpdateCoercionsWithIdentityDefault( boolean parameterize ) throws SQLException {
+        boolean previousParameterization = RuntimeConfig.PARAMETERIZE_DML.getBoolean();
+        String table = "identity_update_sibling_assignments";
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE " + table + " (pk INTEGER PRIMARY KEY, id BIGSERIAL, "
+                    + "n INTEGER NOT NULL DEFAULT 0, wide BIGINT, amount DECIMAL(5,2), stamp TIMESTAMP(2), nullable_n INTEGER DEFAULT 9)"
+                    + " ON STORE " + relationalStore );
+            try {
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + parameterize );
+                sql.executeUpdate( "INSERT INTO " + table + " (pk) VALUES (1), (2)" );
+                String update = "UPDATE " + table + " SET ";
+                String siblings = "n = CAST(1.7 AS DECIMAL(3,1)), wide = CAST(-1.7 AS DECIMAL(3,1)), "
+                        + "amount = CAST(1.669 AS DECIMAL(4,3)), stamp = TIMESTAMP '2024-12-31 23:59:59.949', "
+                        + "nullable_n = CAST(NULL AS DECIMAL(3,1))";
+                assertEquals( 1, sql.executeUpdate( update + siblings + " WHERE pk = 1" ) );
+                assertEquals( 1, sql.executeUpdate( update + "id = DEFAULT, " + siblings + " WHERE pk = 2" ) );
+
+                String select = "SELECT id, n, wide, amount, stamp, nullable_n FROM " + table + " WHERE pk = ";
+                SiblingAssignments expected = readSiblingAssignments( sql, select + "1", 1L );
+                assertNull( expected.nullableNumber() );
+                assertEquals( expected, readSiblingAssignments( sql, select + "2", 3L ) );
+
+                String overflow = "n = CAST(2147483648 AS DECIMAL(10,0))";
+                assertThrows( SQLException.class, () -> sql.executeUpdate( update + overflow + " WHERE pk = 1" ) );
+                assertThrows( SQLException.class, () -> sql.executeUpdate( update + "id = DEFAULT, " + overflow + " WHERE pk = 2" ) );
+                assertThrows( SQLException.class, () -> sql.executeUpdate( update + "id = DEFAULT, n = NULL WHERE pk = 2" ) );
+                assertEquals( expected, readSiblingAssignments( sql, select + "1", 1L ) );
+                assertEquals( expected, readSiblingAssignments( sql, select + "2", 3L ) );
+            } finally {
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + previousParameterization );
+                sql.executeUpdate( "DROP TABLE " + table );
+            }
+        }
+    }
+
+
+    private static SiblingAssignments readSiblingAssignments( Statement sql, String query, long id ) throws SQLException {
+        try ( ResultSet row = sql.executeQuery( query ) ) {
+            assertTrue( row.next() );
+            assertEquals( id, row.getLong( 1 ) );
+            SiblingAssignments values = new SiblingAssignments(
+                    row.getInt( 2 ), row.getLong( 3 ), row.getBigDecimal( 4 ), row.getTimestamp( 5 ), row.getObject( 6, Integer.class ) );
+            assertFalse( row.next() );
+            return values;
+        }
+    }
+
+
+    private record SiblingAssignments( int number, long wide, BigDecimal amount, Timestamp stamp, Integer nullableNumber ) {
     }
 
 
