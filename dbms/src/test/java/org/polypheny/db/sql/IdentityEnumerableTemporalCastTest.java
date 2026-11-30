@@ -1,0 +1,173 @@
+/*
+ * Copyright 2019-2026 The Polypheny Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.polypheny.db.sql;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+import java.util.TimeZone;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.polypheny.db.PolyphenyDb;
+import org.polypheny.db.TestHelper;
+import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.config.RuntimeConfig;
+
+@Tag("adapter")
+class IdentityEnumerableTemporalCastTest {
+
+    private static final String PRIMARY_SOURCE = "enumerable_temporal_primary";
+    private static final String SECONDARY_SOURCE = "enumerable_temporal_secondary";
+    private static final String SECONDARY_STORE = "enumerable_temporal_store";
+    private static final String TARGET = "enumerable_temporal_identity";
+    private static final String COLUMNS = "stamp TIMESTAMP(3), clock_val TIME(3)";
+
+
+    @BeforeAll
+    static void start() {
+        TestHelper.getInstance();
+        assumeTrue( List.of( "hsqldb", "postgresql" ).contains( PolyphenyDb.defaultStoreName ) );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void nonconstantCastsTakeEffectBeforeSortAndDistinct( boolean parameterize ) throws SQLException {
+        boolean previousParameterization = RuntimeConfig.PARAMETERIZE_DML.getBoolean();
+        Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            TestHelper.addHsqldb( SECONDARY_STORE, sql );
+            try {
+                sql.executeUpdate( "CREATE TABLE " + PRIMARY_SOURCE + " (id INTEGER PRIMARY KEY, " + COLUMNS + ") ON STORE hsqldb" );
+                sql.executeUpdate( "CREATE TABLE " + SECONDARY_SOURCE + " (id INTEGER PRIMARY KEY, " + COLUMNS + ") ON STORE " + SECONDARY_STORE );
+                sql.executeUpdate( "CREATE TABLE " + TARGET + " (id BIGSERIAL PRIMARY KEY, " + COLUMNS + ")" );
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + parameterize );
+                sql.executeUpdate( "INSERT INTO " + PRIMARY_SOURCE + " VALUES (1, " + literals( "944" ) + "), (2, NULL, NULL)" );
+                sql.executeUpdate( "INSERT INTO " + SECONDARY_SOURCE + " VALUES (1, " + literals( "999" ) + "), (2, NULL, NULL)" );
+
+                // Each cast depends on columns from both stores, so its evaluation is on the coordinator.
+                String from = " FROM " + PRIMARY_SOURCE + " AS a JOIN " + SECONDARY_SOURCE + " AS b ON a.id=b.id";
+                String stamp = "CAST(CASE WHEN a.id=1 THEN a.stamp ELSE b.stamp END AS TIMESTAMP(2))";
+                String clock = "CAST(CASE WHEN a.id=1 THEN a.clock_val ELSE b.clock_val END AS TIME(2))";
+                String select = "SELECT " + stamp + " AS stamp, " + clock + " AS clock_val" + from;
+                String nonNull = select + " WHERE a.id=1";
+                String setSource = "SELECT stamp, clock_val FROM (" + nonNull;
+                Times truncated = values( "940" );
+                Times middle = values( "942" );
+                Times original = values( "944" );
+
+                String ordered = setSource + " UNION ALL SELECT " + literals( "942" )
+                        + ") AS source_rows ORDER BY stamp DESC, clock_val DESC";
+                assertInserted( sql, utc, ordered + " LIMIT 1", List.of( middle ) );
+                assertInserted( sql, utc, ordered + " LIMIT 1 OFFSET 1", List.of( truncated ) );
+                String timeOrdered = setSource + " UNION ALL SELECT " + literals( "942" )
+                        + ") AS source_rows ORDER BY clock_val DESC LIMIT 1";
+                assertInserted( sql, utc, timeOrdered, List.of( middle ) );
+
+                String distinct = setSource + " UNION DISTINCT SELECT ";
+                String distinctOrder = ") AS source_rows ORDER BY stamp, clock_val FETCH NEXT 2 ROWS ONLY";
+                assertInserted( sql, utc, distinct + literals( "944" ) + distinctOrder, List.of( truncated, original ) );
+                assertInserted( sql, utc, distinct + literals( "940" ) + distinctOrder, List.of( truncated ) );
+
+                String widening = "SELECT CAST(" + stamp + " AS TIMESTAMP(3)), CAST(" + clock + " AS TIME(3))" + from + " WHERE a.id=1";
+                assertInserted( sql, utc, widening, List.of( truncated ) );
+                assertInserted( sql, utc, select + " WHERE a.id=2", List.of( new Times( null, null ) ) );
+            } finally {
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + previousParameterization );
+                sql.executeUpdate( "DROP TABLE IF EXISTS " + TARGET );
+                sql.executeUpdate( "DROP TABLE IF EXISTS " + SECONDARY_SOURCE );
+                sql.executeUpdate( "DROP TABLE IF EXISTS " + PRIMARY_SOURCE );
+                TestHelper.dropAdapter( SECONDARY_STORE, sql );
+            }
+        }
+    }
+
+
+    @Test
+    void stringCastsProduceTypedTemporalValuesBeforeNarrowing() throws SQLException {
+        Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            String direct = """
+                    SELECT CAST('2024-12-31 23:59:59.944' AS TIMESTAMP(2)), CAST('12:34:56.944' AS TIME(2))
+                    """;
+            Times directExpected = new Times( Timestamp.from( Instant.parse( "2024-12-31T23:59:59.940Z" ) ),
+                    LocalTime.parse( "12:34:56.940" ).toNanoOfDay() / 1_000_000L );
+            assertEquals( List.of( directExpected ), readTimes( sql.executeQuery( direct ), utc ) );
+
+            String nested = """
+                    SELECT CAST(CAST(CAST(? AS VARCHAR(29)) AS TIMESTAMP(3)) AS TIMESTAMP(2)),
+                           CAST(CAST(CAST(? AS VARCHAR(15)) AS TIME(3)) AS TIME(2))
+                    """;
+            try ( PreparedStatement bound = jdbc.getConnection().prepareStatement( nested ) ) {
+                bound.setString( 1, "1969-12-31 23:59:59.944" );
+                bound.setString( 2, "12:34:56.944" );
+                assertEquals( List.of( values( "940" ) ), readTimes( bound.executeQuery(), utc ) );
+            }
+        }
+    }
+
+
+    private static String literals( String milliseconds ) {
+        return "TIMESTAMP '1969-12-31 23:59:59." + milliseconds + "', TIME '12:34:56." + milliseconds + "'";
+    }
+
+
+    private static Times values( String milliseconds ) {
+        return new Times( Timestamp.from( Instant.parse( "1969-12-31T23:59:59." + milliseconds + "Z" ) ),
+                LocalTime.parse( "12:34:56." + milliseconds ).toNanoOfDay() / 1_000_000L );
+    }
+
+
+    private static void assertInserted( Statement sql, Calendar utc, String source, List<Times> expected ) throws SQLException {
+        sql.executeUpdate( "DELETE FROM " + TARGET );
+        assertEquals( expected, readTimes( sql.executeQuery(
+                "INSERT INTO " + TARGET + "(stamp, clock_val) " + source + " RETURNING stamp, clock_val" ), utc ) );
+        assertEquals( expected, readTimes( sql.executeQuery( "SELECT stamp, clock_val FROM " + TARGET + " ORDER BY id" ), utc ) );
+    }
+
+
+    private static List<Times> readTimes( ResultSet rows, Calendar utc ) throws SQLException {
+        List<Times> times = new ArrayList<>();
+        try ( rows ) {
+            while ( rows.next() ) {
+                Timestamp timestamp = rows.getString( 1 ) == null ? null : rows.getTimestamp( 1, utc );
+                Time time = rows.getString( 2 ) == null ? null : rows.getTime( 2, utc );
+                times.add( new Times( timestamp, time == null ? null : time.getTime() ) );
+            }
+        }
+        return times;
+    }
+
+
+    private record Times( Timestamp timestamp, Long clockMillis ) {
+    }
+
+}

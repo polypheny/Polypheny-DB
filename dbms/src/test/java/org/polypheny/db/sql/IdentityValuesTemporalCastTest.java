@@ -18,6 +18,7 @@ package org.polypheny.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
@@ -179,6 +180,115 @@ class IdentityValuesTemporalCastTest {
             assertEquals( expected, readTimestamps( sql.executeQuery( source ), utc ) );
             assertInsertedTimestamps( sql, utc, source + "LIMIT 2", expected );
             assertInsertedTimestamps( sql, utc, source + "LIMIT 1", List.of( converted ) );
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void postgresTemporalSourceRoundsTiesAwayFromItsEpoch( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            sql.executeUpdate( "INSERT INTO " + PLAIN + " (id) VALUES (1)" );
+            String source = "SELECT CAST(? AS TIMESTAMP(2)) FROM " + PLAIN;
+            try ( PreparedStatement control = connection.prepareStatement( source );
+                    PreparedStatement insert = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(stamp) " + source + " RETURNING stamp" ) ) {
+                for ( String value : List.of( "1999-12-31T23:59:59.995Z", "2000-01-01T00:00:00.005Z" ) ) {
+                    sql.executeUpdate( "DELETE FROM " + IDENTITY );
+                    Timestamp bound = Timestamp.from( Instant.parse( value ) );
+                    control.setTimestamp( 1, bound, utc );
+                    insert.setTimestamp( 1, bound, utc );
+                    List<Timestamp> expected = readTimestamps( control.executeQuery(), utc );
+                    assertEquals( 1, expected.size() );
+                    assertSelectedAndStoredTimestamps( sql, utc, insert.executeQuery(), expected );
+                }
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void temporalFilterOnMixedSourcesIsIndependentOfTheInsertTarget( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            String store = "temporal_mixed_store";
+            String hsqlSource = "temporal_mixed_source";
+            String hsqlTarget = "temporal_mixed_identity";
+            TestHelper.addHsqldb( store, sql );
+            try {
+                sql.executeUpdate( "CREATE TABLE " + hsqlSource + " (id INTEGER PRIMARY KEY) ON STORE " + store );
+                try {
+                    sql.executeUpdate( "CREATE TABLE " + hsqlTarget + " (id BIGSERIAL PRIMARY KEY, stamp TIMESTAMP(3)) ON STORE " + store );
+                    try {
+                        sql.executeUpdate( "INSERT INTO " + PLAIN + " (id) VALUES (1)" );
+                        sql.executeUpdate( "INSERT INTO " + hsqlSource + " VALUES (2)" );
+                        String source = """
+                                SELECT CAST(TIMESTAMP '2024-12-31 23:59:59.949' AS TIMESTAMP(2)) AS stamp
+                                FROM (SELECT id FROM %s UNION ALL SELECT id FROM %s) AS source_rows
+                                WHERE CAST(TIMESTAMP '2024-12-31 23:59:59.949' AS TIMESTAMP(2)) >= TIMESTAMP '2024-12-31 23:59:59.950'
+                                """.formatted( PLAIN, hsqlSource );
+                        List<Timestamp> expected = List.of();
+                        assertEquals( expected, readTimestamps( sql.executeQuery( source ), utc ) );
+                        for ( String target : List.of( hsqlTarget, IDENTITY ) ) {
+                            assertEquals( expected, readTimestamps( sql.executeQuery(
+                                    "INSERT INTO " + target + "(stamp) " + source + " RETURNING stamp" ), utc ), target );
+                            assertEquals( expected, readTimestamps( sql.executeQuery( "SELECT stamp FROM " + target ), utc ), target );
+                        }
+                    } finally {
+                        sql.executeUpdate( "DROP TABLE " + hsqlTarget );
+                    }
+                } finally {
+                    sql.executeUpdate( "DROP TABLE " + hsqlSource );
+                }
+            } finally {
+                TestHelper.dropAdapter( store, sql );
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void preparedTemporalProjectionDoesNotCastAnExcludedRow( boolean parameterize ) throws SQLException {
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            String source = "CAST(? AS TIMESTAMP(2)) FROM (SELECT 1 AS id) AS seed WHERE CAST(? AS INTEGER) = 0";
+            Timestamp valid = timestampWithMillis( "944" );
+            try ( PreparedStatement plain = connection.prepareStatement( "INSERT INTO " + PLAIN + " SELECT id, " + source );
+                    PreparedStatement projected = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(stamp) SELECT " + source + " RETURNING stamp" ) ) {
+                projected.setTimestamp( 1, Timestamp.from( Instant.parse( "+294277-01-01T00:00:00.949Z" ) ), utc );
+                projected.setInt( 2, 1 );
+                assertSelectedAndStoredTimestamps( sql, utc, projected.executeQuery(), List.of() );
+
+                plain.setTimestamp( 1, valid, utc );
+                plain.setInt( 2, 0 );
+                assertEquals( 1, plain.executeUpdate() );
+                List<Timestamp> expected = List.of( timestampWithMillis( "940" ) );
+                assertEquals( expected, readTimestamps( sql.executeQuery( "SELECT stamp FROM " + PLAIN ), utc ) );
+
+                projected.setTimestamp( 1, valid, utc );
+                projected.setInt( 2, 0 );
+                assertSelectedAndStoredTimestamps( sql, utc, projected.executeQuery(), expected );
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void nativeFilterStillRejectsAnOutOfRangeTimestamp( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            sql.executeUpdate( "INSERT INTO " + PLAIN + " VALUES (1, TIMESTAMP '2024-12-31 23:59:59.945')" );
+            String source = "SELECT stamp FROM " + PLAIN + " WHERE CAST(? AS TIMESTAMP(2)) >= TIMESTAMP '2024-12-31 23:59:59.945'";
+            try ( PreparedStatement insert = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(stamp) " + source + " RETURNING stamp" ) ) {
+                insert.setTimestamp( 1, Timestamp.from( Instant.parse( "+294277-01-01T00:00:00.949Z" ) ), utc );
+                assertEquals( "22008", assertThrows( SQLException.class, insert::executeQuery ).getSQLState() );
+                assertEquals( List.of(), readTimestamps( sql.executeQuery( "SELECT stamp FROM " + IDENTITY ), utc ) );
+
+                insert.setTimestamp( 1, timestampWithMillis( "949" ), utc );
+                assertSelectedAndStoredTimestamps( sql, utc, insert.executeQuery(), List.of( timestampWithMillis( "945" ) ) );
+            }
         } );
     }
 

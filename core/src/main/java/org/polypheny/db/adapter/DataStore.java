@@ -35,6 +35,7 @@ import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.catalogs.AdapterCatalog;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.logistic.IndexCategory;
+import org.polypheny.db.functions.TemporalFunctions;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.transaction.Transaction;
@@ -70,6 +71,17 @@ public abstract class DataStore<S extends AdapterCatalog> extends Adapter<S> imp
 
     public boolean supportsReadInsertSource() {
         return false;
+    }
+
+
+    /**
+     * Folds a same-type TIME or TIMESTAMP precision cast for a read on this store.
+     * This must be a pure operation. An ArithmeticException leaves the original
+     * expression in the source for normal query execution.
+     */
+    public PolyValue foldTemporalSourcePrecision( PolyValue value, int precision ) {
+        return value.isTime() ? TemporalFunctions.truncateTimePrecision( value.asTime(), precision )
+                : TemporalFunctions.truncateTimestampPrecision( value.asTimestamp(), precision );
     }
 
 

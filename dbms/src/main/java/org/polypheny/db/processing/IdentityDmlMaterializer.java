@@ -1046,7 +1046,7 @@ final class IdentityDmlMaterializer {
     }
 
 
-    static RexNode removeTemporalWidening( RexNode expression ) {
+    private static RexNode removeTemporalWidening( RexNode expression ) {
         // An outer widening CAST can cause JDBC stores to infer a parameter's type
         // from that CAST and skip the narrower source conversion.
         while ( expression instanceof RexCall outer && outer.isA( Kind.CAST )
@@ -1094,7 +1094,7 @@ final class IdentityDmlMaterializer {
     }
 
 
-    static AssignmentInput assignmentInput( RexNode expression, Map<Long, PolyValue> binding, boolean parameterizeLiterals ) {
+    private static AssignmentInput assignmentInput( RexNode expression, Map<Long, PolyValue> binding, boolean parameterizeLiterals ) {
         if ( !parameterizeLiterals ) {
             return new AssignmentInput( expression.getType(), expression, binding );
         }
@@ -1111,7 +1111,7 @@ final class IdentityDmlMaterializer {
     }
 
 
-    record AssignmentInput( AlgDataType type, RexNode expression, Map<Long, PolyValue> parameters ) {
+    private record AssignmentInput( AlgDataType type, RexNode expression, Map<Long, PolyValue> parameters ) {
     }
 
 

@@ -374,16 +374,18 @@ public class RexToLixTranslator {
                     }
                 }
                 break;
+            case TIME:
             case TIMESTAMP:
-                int targetScale = targetType.getScale();
-                if ( targetScale == AlgDataType.SCALE_NOT_SPECIFIED ) {
-                    targetScale = 0;
-                }
-                if ( targetScale < sourceType.getScale() ) {
-                    convert = Expressions.call(
-                            BuiltInMethod.ROUND_LONG.method,
-                            convert,
-                            Expressions.constant( (long) Math.pow( 10, 3 - targetScale ) ) );
+                int precision = targetType.getPrecision();
+                PolyType sourcePolyType = sourceType.getPolyType();
+                boolean parsedFromString = sourcePolyType == PolyType.CHAR || sourcePolyType == PolyType.VARCHAR;
+                boolean narrowed = sourcePolyType == targetType.getPolyType()
+                        && (sourceType.getPrecision() < 0 || sourceType.getPrecision() > precision);
+                if ( precision >= 0 && precision < PolyType.MAX_DATETIME_PRECISION && (parsedFromString || narrowed) ) {
+                    BuiltInMethod truncatePrecision = targetType.getPolyType() == PolyType.TIME
+                            ? BuiltInMethod.TRUNCATE_TIME_PRECISION : BuiltInMethod.TRUNCATE_TIMESTAMP_PRECISION;
+                    convert = Expressions.call( truncatePrecision.method,
+                            Expressions.convert_( convert, truncatePrecision.method.getParameterTypes()[0] ), Expressions.constant( precision ) );
                 }
                 break;
             case INTERVAL:

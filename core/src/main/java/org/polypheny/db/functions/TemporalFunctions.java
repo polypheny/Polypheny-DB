@@ -62,6 +62,36 @@ public class TemporalFunctions {
     }
 
 
+    public static PolyTime truncateTimePrecision( PolyTime value, int precision ) {
+        if ( value == null || value.ofDay == null ) {
+            return null;
+        }
+        int truncated = Math.toIntExact( truncateTemporalMillis( value.ofDay, precision ) );
+        return truncated == value.ofDay ? value : PolyTime.of( truncated );
+    }
+
+
+    public static PolyTimestamp truncateTimestampPrecision( PolyTimestamp value, int precision ) {
+        if ( value == null || value.millisSinceEpoch == null ) {
+            return null;
+        }
+        long truncated = truncateTemporalMillis( value.millisSinceEpoch, precision );
+        return truncated == value.millisSinceEpoch ? value : PolyTimestamp.of( truncated );
+    }
+
+
+    private static long truncateTemporalMillis( long millis, int precision ) {
+        int unit = switch ( precision ) {
+            case 0 -> 1_000;
+            case 1 -> 100;
+            case 2 -> 10;
+            default -> 1;
+        };
+        // Remove fractional digits relative to the second, also before the Unix epoch.
+        return Math.subtractExact( millis, Math.floorMod( millis, unit ) );
+    }
+
+
     @SuppressWarnings("unused")
     public static PolyString intervalYearMonthToString( PolyInterval interval, TimeUnitRange unit ) {
         return PolyString.of( DateTimeUtils.intervalYearMonthToString( interval.millis.intValue(), unit ) );
@@ -283,6 +313,16 @@ public class TemporalFunctions {
     @SuppressWarnings("unused")
     public static PolyDate timestampStringToUnixDate( PolyString v ) {
         return PolyDate.ofDays( (int) DateTimeUtils.timestampStringToUnixDate( v.value ) );
+    }
+
+
+    public static PolyTime stringToTime( PolyString value ) {
+        return PolyTime.of( DateTimeUtils.timeStringToUnixDate( value.value ) );
+    }
+
+
+    public static PolyTimestamp stringToTimestamp( PolyString value ) {
+        return PolyTimestamp.of( DateTimeUtils.timestampStringToUnixDate( value.value ) );
     }
 
 

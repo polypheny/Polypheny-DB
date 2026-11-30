@@ -28,28 +28,26 @@ import java.util.Optional;
 import java.util.Set;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataStore;
-import org.polypheny.db.adapter.DataStore.TemporalAssignment;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.catalog.entity.allocation.AllocationPlacement;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
-import org.polypheny.db.processing.IdentityDmlMaterializer.AssignmentInput;
+import org.polypheny.db.functions.TemporalFunctions;
 import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
 import org.polypheny.db.transaction.Statement;
-import org.polypheny.db.type.entity.PolyNull;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 
 
 /** Evaluates constant temporal casts before the routed source compares or orders their results. */
 final class InsertSourceTemporalCasts {
 
-    private final Statement statement;
     private final Map<Long, PolyValue> bindings;
     private final Optional<DataStore<?>> scalarStore;
     private final Map<Long, RexNode> sourceCasts = new HashMap<>();
@@ -59,7 +57,6 @@ final class InsertSourceTemporalCasts {
 
 
     InsertSourceTemporalCasts( Statement statement, LogicalTable target, Map<Long, PolyValue> bindings, int parameterCount ) {
-        this.statement = statement;
         this.bindings = bindings;
         nextPlaceholder = Math.max( parameterCount, bindings.keySet().stream().mapToLong( Long::longValue ).max().orElse( -1 ) + 1 );
         // A scanless SELECT produces one source result for the INSERT. Use the
@@ -86,13 +83,14 @@ final class InsertSourceTemporalCasts {
 
             @Override
             public RexNode visitLiteral( RexLiteral literal ) {
-                return IdentityDmlMaterializer.needsTemporalSourceEvaluation( literal, literal.getValue(), false ) ? placeholder( literal ) : literal;
+                return IdentityDmlMaterializer.needsTemporalSourceEvaluation( literal, literal.getValue(), false ) && hasTemporalOperand( literal )
+                        ? placeholder( literal ) : literal;
             }
 
 
             @Override
             public RexNode visitDynamicParam( RexDynamicParam parameter ) {
-                return IdentityDmlMaterializer.needsTemporalSourceEvaluation( parameter, bindings.get( parameter.getIndex() ), false )
+                return IdentityDmlMaterializer.needsTemporalSourceEvaluation( parameter, bindings.get( parameter.getIndex() ), false ) && hasTemporalOperand( parameter )
                         ? placeholder( parameter ) : parameter;
             }
         } );
@@ -100,12 +98,21 @@ final class InsertSourceTemporalCasts {
 
 
     private boolean hasTemporalOperand( RexNode expression ) {
+        PolyType type = expression.getType().getPolyType();
         while ( expression instanceof RexCall call && call.isA( Kind.CAST ) ) {
             expression = call.getOperands().get( 0 );
+            if ( expression.getType().getPolyType() != type ) {
+                return false;
+            }
         }
-        PolyValue value = expression instanceof RexLiteral literal ? literal.getValue()
+        PolyValue value = boundValue( expression );
+        return value != null && value.getType() == type && value.asTemporal().getMillisSinceEpoch() != null;
+    }
+
+
+    private PolyValue boundValue( RexNode expression ) {
+        return expression instanceof RexLiteral literal ? literal.getValue()
                 : expression instanceof RexDynamicParam parameter ? bindings.get( parameter.getIndex() ) : null;
-        return value != null && (value.isTime() || value.isTimestamp()) && value.asTemporal().getMillisSinceEpoch() != null;
     }
 
 
@@ -145,10 +152,12 @@ final class InsertSourceTemporalCasts {
 
     private AlgNode resolve( AlgNode node, Optional<DataStore<?>> enclosingStore ) {
         Set<Long> adapters = sourceAdapters.get( node );
-        // A scanless branch can also run on the store used by its enclosing query.
-        Optional<DataStore<?>> evaluationStore = adapters.size() == 1 ? store( adapters.iterator().next() ).or( () -> enclosingStore ) : enclosingStore;
+        // A scanless branch can inherit its enclosing query's store. An expression
+        // above multiple adapters is evaluated by the coordinator.
+        Optional<DataStore<?>> evaluationStore = adapters.isEmpty() ? enclosingStore
+                : adapters.size() == 1 ? store( adapters.iterator().next() ) : Optional.empty();
         List<AlgNode> inputs = node.getInputs().stream().map( input -> resolve( input, evaluationStore ) ).toList();
-        RexShuttle rewriter = rewriters.computeIfAbsent( evaluationStore, key -> new CastRewriter( key, node ) );
+        RexShuttle rewriter = rewriters.computeIfAbsent( evaluationStore, CastRewriter::new );
         return withInputs( node, inputs ).accept( rewriter );
     }
 
@@ -171,13 +180,11 @@ final class InsertSourceTemporalCasts {
     private class CastRewriter extends RexShuttle {
 
         private final Optional<DataStore<?>> store;
-        private final AlgNode source;
-        private final Map<RexNode, RexLiteral> evaluated = new HashMap<>();
+        private final Map<RexNode, RexNode> evaluated = new HashMap<>();
 
 
-        CastRewriter( Optional<DataStore<?>> store, AlgNode source ) {
+        CastRewriter( Optional<DataStore<?>> store ) {
             this.store = store;
-            this.source = source;
         }
 
 
@@ -187,19 +194,30 @@ final class InsertSourceTemporalCasts {
             if ( cast == null ) {
                 return parameter;
             }
-            return store.isEmpty() ? cast : evaluated.computeIfAbsent( cast, this::evaluate );
+            return evaluated.computeIfAbsent( cast, this::evaluate );
         }
 
 
-        private RexLiteral evaluate( RexNode cast ) {
-            RexNode expression = IdentityDmlMaterializer.removeTemporalWidening( cast );
-            // Bind the full payload even when DML literal parameterization is off.
-            // Rendering a narrowed RexLiteral inline can truncate it before CAST.
-            AssignmentInput input = IdentityDmlMaterializer.assignmentInput( expression, bindings, true );
-            TemporalAssignment assignment = new TemporalAssignment( PolyNull.NULL, input.expression(), input.parameters() );
-            PolyValue value = store.orElseThrow().castTemporalAssignments( statement.getTransaction(), source.getCluster(), input.type(),
-                    false, List.of( assignment ) ).get( 0 );
-            return new RexLiteral( value, cast.getType(), cast.getType().getPolyType(), true );
+        private RexNode evaluate( RexNode cast ) {
+            try {
+                PolyValue value = fold( cast );
+                return new RexLiteral( value, cast.getType(), cast.getType().getPolyType(), true );
+            } catch ( ArithmeticException e ) {
+                // Leave an unrepresentable conversion in the source expression,
+                // where it is evaluated only when needed.
+                return cast;
+            }
+        }
+
+
+        private PolyValue fold( RexNode expression ) {
+            PolyValue value = expression instanceof RexCall call ? fold( call.getOperands().get( 0 ) ) : boundValue( expression );
+            int precision = expression.getType().getPrecision();
+            if ( store.isPresent() ) {
+                return store.get().foldTemporalSourcePrecision( value, precision );
+            }
+            return value.isTime() ? TemporalFunctions.truncateTimePrecision( value.asTime(), precision )
+                    : TemporalFunctions.truncateTimestampPrecision( value.asTimestamp(), precision );
         }
 
     }
