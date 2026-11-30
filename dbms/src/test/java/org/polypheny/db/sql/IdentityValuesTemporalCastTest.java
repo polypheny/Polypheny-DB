@@ -17,6 +17,7 @@
 package org.polypheny.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
@@ -26,6 +27,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -89,12 +91,13 @@ class IdentityValuesTemporalCastTest {
     @ValueSource(booleans = { false, true })
     void insertSelectKeepsExplicitSourceCasts( boolean parameterize ) throws SQLException {
         withTables( parameterize, (connection, sql, utc) -> {
-            assertEquals( 1, sql.executeUpdate( "INSERT INTO " + PLAIN + " SELECT 1, " + RAW_CASTS ) );
+            // Bound control values reach the store with their original fractions.
+            insertPreparedTemporalControl( connection, utc, "SELECT 1, " + PREPARED_CASTS );
             assertProjectedAndStored( sql, sql.executeQuery(
                     "INSERT INTO " + IDENTITY + "(stamp, clock_val) SELECT " + RAW_CASTS + RETURNING ), utc, 1 );
             assertPreparedInsert( connection, sql, utc, "SELECT 2, " + PREPARED_CASTS, "SELECT " + PREPARED_CASTS );
 
-            assertEquals( 1, sql.executeUpdate( "INSERT INTO " + PLAIN + " SELECT 3, " + RAW_CASTS ) );
+            insertPreparedTemporalControl( connection, utc, "SELECT 3, " + PREPARED_CASTS );
             assertEquals( 1, sql.executeUpdate( "INSERT INTO " + PLAIN + " SELECT 4, " + RAW_VALUES ) );
             String castBranch = "SELECT 2, " + RAW_CASTS;
             String literalBranch = "SELECT 1, " + RAW_VALUES;
@@ -103,10 +106,112 @@ class IdentityValuesTemporalCastTest {
                     + ") AS source_rows (source_order, stamp, clock_val) ORDER BY source_order DESC FETCH NEXT 2 ROWS ONLY" + RETURNING ), utc, 2 );
 
             String from = " FROM " + PLAIN + " WHERE id = 1";
-            assertEquals( 1, sql.executeUpdate( "INSERT INTO " + PLAIN + " SELECT 5, " + RAW_CASTS + from ) );
+            insertPreparedTemporalControl( connection, utc, "SELECT 5, " + PREPARED_CASTS + from );
             assertProjectedAndStored( sql, sql.executeQuery(
                     "INSERT INTO " + IDENTITY + "(stamp, clock_val) SELECT " + RAW_CASTS + from + RETURNING ), utc, 1 );
         } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void insertSelectOrdersByTheCastResultBeforeLimitingRows( boolean parameterize ) throws SQLException {
+        assumeTrue( "hsqldb".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            String source = """
+                    SELECT stamp FROM (
+                        SELECT CAST(TIMESTAMP '2024-12-31 23:59:59.949' AS TIMESTAMP(2)) AS stamp
+                        UNION ALL
+                        SELECT TIMESTAMP '2024-12-31 23:59:59.945' AS stamp
+                    ) AS source_rows ORDER BY stamp DESC
+                    """;
+            Timestamp converted = timestampWithMillis( "940" );
+            Timestamp plain = timestampWithMillis( "945" );
+            assertInsertedTimestamps( sql, utc, source + "LIMIT 2", List.of( plain, converted ) );
+            assertInsertedTimestamps( sql, utc, source + "LIMIT 1", List.of( plain ) );
+            assertInsertedTimestamps( sql, utc, source + "LIMIT 1 OFFSET 1", List.of( converted ) );
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void insertSelectAppliesTemporalCastsBeforeUnionDistinct( boolean parameterize ) throws SQLException {
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            String source = """
+                    SELECT stamp FROM (
+                        SELECT CAST(TIMESTAMP '2024-12-31 23:59:59.944' AS TIMESTAMP(2)) AS stamp
+                        UNION DISTINCT
+                        SELECT TIMESTAMP '2024-12-31 23:59:59.%s' AS stamp
+                    ) AS source_rows ORDER BY stamp FETCH NEXT 2 ROWS ONLY
+                    """;
+            Timestamp converted = timestampWithMillis( "940" );
+            Timestamp unconverted = timestampWithMillis( "944" );
+            assertInsertedTimestamps( sql, utc, source.formatted( "944" ), List.of( converted, unconverted ) );
+            assertInsertedTimestamps( sql, utc, source.formatted( "940" ), List.of( converted ) );
+            sql.executeUpdate( "DELETE FROM " + IDENTITY );
+            String prepared = source.replace( "CAST(TIMESTAMP '2024-12-31 23:59:59.944' AS TIMESTAMP(2))", "CAST(? AS TIMESTAMP(2))" );
+            try ( PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO " + IDENTITY + "(stamp) " + prepared.formatted( "944" ) + " RETURNING stamp" ) ) {
+                insert.setTimestamp( 1, unconverted, utc );
+                assertSelectedAndStoredTimestamps( sql, utc, insert.executeQuery(), List.of( converted, unconverted ) );
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void orderedUnionAllKeepsThePostgresqlSourceCast( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {
+            sql.executeUpdate( "INSERT INTO " + PLAIN + " VALUES (1, TIMESTAMP '2024-12-31 23:59:59.949')" );
+            String source = """
+                    SELECT stamp FROM (
+                        SELECT CAST(TIMESTAMP '2024-12-31 23:59:59.949' AS TIMESTAMP(2)) AS stamp, 1 AS source_order FROM %1$s
+                        UNION ALL
+                        SELECT TIMESTAMP '2024-12-31 23:59:59.949' AS stamp, 2 AS source_order FROM %1$s
+                    ) AS source_rows ORDER BY stamp DESC, source_order DESC
+                    """.formatted( PLAIN );
+            Timestamp converted = timestampWithMillis( "950" );
+            Timestamp unconverted = timestampWithMillis( "949" );
+            List<Timestamp> expected = List.of( converted, unconverted );
+            assertEquals( expected, readTimestamps( sql.executeQuery( source ), utc ) );
+            assertInsertedTimestamps( sql, utc, source + "LIMIT 2", expected );
+            assertInsertedTimestamps( sql, utc, source + "LIMIT 1", List.of( converted ) );
+        } );
+    }
+
+
+    @Test
+    void emptyTemporalSourceDoesNotWriteToReplicas() throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        String table = "temporal_empty_identity";
+        String replica = "temporal_empty_replica";
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            TestHelper.addHsqldb( replica, sql );
+            try {
+                sql.executeUpdate( "CREATE TABLE " + table + " (id BIGSERIAL PRIMARY KEY, stamp TIMESTAMP(3)) ON STORE hsqldb" );
+                try {
+                    sql.executeUpdate( "ALTER TABLE " + table + " ADD PLACEMENT ON STORE " + replica );
+                    try ( PreparedStatement insert = jdbc.getConnection().prepareStatement( "INSERT INTO " + table + "(stamp)"
+                            + " SELECT CAST(TIMESTAMP '2024-12-31 23:59:59.949' AS TIMESTAMP(2)) FROM (SELECT 1) AS seed"
+                            + " WHERE CAST(? AS INTEGER) = 0 RETURNING stamp" ) ) {
+                        insert.setInt( 1, 1 );
+                        try ( ResultSet rows = insert.executeQuery() ) {
+                            assertFalse( rows.next() );
+                        }
+                    }
+                    try ( ResultSet rows = sql.executeQuery( "SELECT id FROM " + table ) ) {
+                        assertFalse( rows.next() );
+                    }
+                } finally {
+                    sql.executeUpdate( "DROP TABLE " + table );
+                }
+            } finally {
+                TestHelper.dropAdapter( replica, sql );
+            }
+        }
     }
 
 
@@ -147,17 +252,56 @@ class IdentityValuesTemporalCastTest {
     }
 
 
-    private static void assertPreparedInsert( Connection connection, Statement sql, Calendar utc, String plainSource, String identitySource ) throws SQLException {
-        try ( PreparedStatement plain = connection.prepareStatement( "INSERT INTO " + PLAIN + " " + plainSource );
-                PreparedStatement projected = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(stamp, clock_val) "
-                        + identitySource + RETURNING ) ) {
-            for ( PreparedStatement insert : List.of( plain, projected ) ) {
-                insert.setTimestamp( 1, Timestamp.valueOf( "2024-12-31 23:59:59.995" ), utc );
-                insert.setTime( 2, new Time( LocalTime.parse( "12:34:56.789" ).toNanoOfDay() / 1_000_000L ), utc );
+    private static Timestamp timestampWithMillis( String millis ) {
+        return Timestamp.from( Instant.parse( "2024-12-31T23:59:59." + millis + "Z" ) );
+    }
+
+
+    private static void assertInsertedTimestamps( Statement sql, Calendar utc, String source, List<Timestamp> expected ) throws SQLException {
+        sql.executeUpdate( "DELETE FROM " + IDENTITY );
+        assertSelectedAndStoredTimestamps( sql, utc,
+                sql.executeQuery( "INSERT INTO " + IDENTITY + "(stamp) " + source + " RETURNING stamp" ), expected );
+    }
+
+
+    private static void assertSelectedAndStoredTimestamps( Statement sql, Calendar utc, ResultSet projected, List<Timestamp> expected ) throws SQLException {
+        assertEquals( expected, readTimestamps( projected, utc ) );
+        assertEquals( expected, readTimestamps( sql.executeQuery( "SELECT stamp FROM " + IDENTITY + " ORDER BY id" ), utc ) );
+    }
+
+
+    private static List<Timestamp> readTimestamps( ResultSet rows, Calendar utc ) throws SQLException {
+        List<Timestamp> values = new ArrayList<>();
+        try ( rows ) {
+            while ( rows.next() ) {
+                values.add( rows.getTimestamp( 1, utc ) );
             }
-            assertEquals( 1, plain.executeUpdate() );
+        }
+        return values;
+    }
+
+
+    private static void assertPreparedInsert( Connection connection, Statement sql, Calendar utc, String plainSource, String identitySource ) throws SQLException {
+        insertPreparedTemporalControl( connection, utc, plainSource );
+        try ( PreparedStatement projected = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(stamp, clock_val) "
+                        + identitySource + RETURNING ) ) {
+            bindTimeAndTimestamp( projected, utc );
             assertProjectedAndStored( sql, projected.executeQuery(), utc, 1 );
         }
+    }
+
+
+    private static void insertPreparedTemporalControl( Connection connection, Calendar utc, String source ) throws SQLException {
+        try ( PreparedStatement plain = connection.prepareStatement( "INSERT INTO " + PLAIN + " " + source ) ) {
+            bindTimeAndTimestamp( plain, utc );
+            assertEquals( 1, plain.executeUpdate() );
+        }
+    }
+
+
+    private static void bindTimeAndTimestamp( PreparedStatement insert, Calendar utc ) throws SQLException {
+        insert.setTimestamp( 1, timestampWithMillis( "995" ), utc );
+        insert.setTime( 2, new Time( LocalTime.parse( "12:34:56.789" ).toNanoOfDay() / 1_000_000L ), utc );
     }
 
 

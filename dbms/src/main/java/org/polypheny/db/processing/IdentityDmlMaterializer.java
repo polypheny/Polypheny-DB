@@ -40,15 +40,8 @@ import org.polypheny.db.adapter.index.Index;
 import org.polypheny.db.adapter.index.IndexManager;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
-import org.polypheny.db.algebra.InsertSourceOrdinals;
 import org.polypheny.db.algebra.constant.Kind;
-import org.polypheny.db.algebra.core.Calc;
-import org.polypheny.db.algebra.core.Filter;
-import org.polypheny.db.algebra.core.Project;
-import org.polypheny.db.algebra.core.Sort;
-import org.polypheny.db.algebra.core.Union;
 import org.polypheny.db.algebra.core.common.Modify.Operation;
-import org.polypheny.db.algebra.enumerable.EnumerableLimit;
 import org.polypheny.db.algebra.exceptions.ConstraintViolationException;
 import org.polypheny.db.algebra.logical.common.LogicalConditionalExecute;
 import org.polypheny.db.algebra.logical.relational.LogicalModifyCollect;
@@ -199,7 +192,7 @@ final class IdentityDmlMaterializer {
                 && statement.getQueryProcessor() instanceof AbstractQueryProcessor processor ) {
             nativeRows = processor.readNativeInsertSource( modify, table, parameterRowType, nativeTemporalFields );
         }
-        List<List<PolyValue>> sourceRows = nativeRows.orElseGet( () -> readRows( source, statement, parameterRowType, assignmentInputs ) );
+        List<List<PolyValue>> sourceRows = nativeRows.orElseGet( () -> readRows( source, statement, parameterRowType, assignmentInputs, table ) );
         for ( IdentityField identity : identities ) {
             int count = (int) sourceRows.stream().filter( row -> row.get( identity.flagIndex() ).asBoolean().value ).count();
             if ( count == 0 ) {
@@ -623,7 +616,7 @@ final class IdentityDmlMaterializer {
         context.resetParameterValues();
         try {
             List<List<PolyValue>> stored = new ArrayList<>();
-            readRows( projected, statement, parameterRowType, Map.of(), stored, null );
+        readRows( projected, statement, parameterRowType, Map.of(), stored, null, null );
             return stored;
         } finally {
             context.setParameterTypes( originalTypes );
@@ -912,21 +905,21 @@ final class IdentityDmlMaterializer {
 
 
     private static List<List<PolyValue>> readRows( AlgNode source, Statement statement, AlgDataType parameterRowType ) {
-        return readRows( source, statement, parameterRowType, null );
+        return readRows( source, statement, parameterRowType, null, null );
     }
 
 
     private static List<List<PolyValue>> readRows( AlgNode source, Statement statement, AlgDataType parameterRowType,
-            List<List<AssignmentInput>> assignmentInputs ) {
+            List<List<AssignmentInput>> assignmentInputs, LogicalTable insertTarget ) {
         DataContext dataContext = statement.getDataContext();
         List<Map<Long, PolyValue>> parameters = dataContext.getParameterValues();
         List<List<PolyValue>> rows = new ArrayList<>();
         if ( parameters.isEmpty() ) {
-            readRows( source, statement, parameterRowType, Map.of(), rows, assignmentInputs );
+            readRows( source, statement, parameterRowType, Map.of(), rows, assignmentInputs, insertTarget );
             return rows;
         }
         for ( Map<Long, PolyValue> binding : parameters ) {
-            readRows( source, statement, parameterRowType, binding, rows, assignmentInputs );
+            readRows( source, statement, parameterRowType, binding, rows, assignmentInputs, insertTarget );
         }
         return rows;
     }
@@ -934,19 +927,19 @@ final class IdentityDmlMaterializer {
 
     private static void readRows(
             AlgNode source, Statement statement, AlgDataType parameterRowType, Map<Long, PolyValue> binding,
-            List<List<PolyValue>> rows, List<List<AssignmentInput>> assignmentInputs ) {
+            List<List<PolyValue>> rows, List<List<AssignmentInput>> assignmentInputs, LogicalTable insertTarget ) {
         boolean parameterizeLiterals = assignmentInputs != null && RuntimeConfig.PARAMETERIZE_DML.getBoolean()
                 && statement.getDataContext().getParameterValues().isEmpty();
         if ( source instanceof LogicalRelUnion union && union.all ) {
             for ( AlgNode input : union.getInputs() ) {
-                readRows( input, statement, parameterRowType, binding, rows, assignmentInputs );
+                readRows( input, statement, parameterRowType, binding, rows, assignmentInputs, insertTarget );
             }
             return;
         }
         if ( source instanceof LogicalRelValues values ) {
             for ( ImmutableList<RexLiteral> tuple : values.getTuples() ) {
-                addSourceRow( rows, assignmentInputs, source, tuple, tuple,
-                        new ArrayList<>( tuple.stream().map( RexLiteral::getValue ).toList() ), binding, parameterizeLiterals );
+                addSourceRow( rows, assignmentInputs, source, tuple,
+                        new ArrayList<>( tuple.stream().map( RexLiteral::getValue ).toList() ), binding, parameterizeLiterals, true );
             }
             return;
         }
@@ -957,7 +950,7 @@ final class IdentityDmlMaterializer {
             for ( RexNode expression : project.getProjects() ) {
                 row.add( expression instanceof RexLiteral literal ? literal.getValue() : binding.get( ((RexDynamicParam) expression).getIndex() ) );
             }
-            addSourceRow( rows, assignmentInputs, source, project.getProjects(), project.getProjects(), row, binding, parameterizeLiterals );
+            addSourceRow( rows, assignmentInputs, source, project.getProjects(), row, binding, parameterizeLiterals, true );
             return;
         }
 
@@ -969,20 +962,15 @@ final class IdentityDmlMaterializer {
         try {
             context.setParameterValues( binding.isEmpty() ? List.of() : List.of( binding ) );
             List<? extends RexNode> expressions = source instanceof LogicalRelProject project ? project.getProjects() : List.of();
-            List<List<? extends RexNode>> branches = assignmentInputs != null && source instanceof LogicalRelProject project
-                    ? temporalSourceBranches( project.getInput(), expressions ) : List.of( expressions );
-            boolean marked = branches.size() > 1 && branches.stream().flatMap( List::stream ).anyMatch( expression ->
-                    needsTemporalSourceEvaluation( expression, expression instanceof RexDynamicParam param ? binding.get( param.getIndex() ) : null,
-                            parameterizeLiterals ) );
-            // Keep the normal UNION's common types. An extra read-only field identifies the
-            // source expression for each row without splitting or reordering the source query.
-            AlgNode readSource = marked ? InsertSourceOrdinals.add( source, 0, List.of(), LogicalRelProject::create,
-                    (input, ordinal) -> Optional.empty() ).plan() : source;
-            AlgRoot query = AlgRoot.of( readSource, Kind.SELECT );
-            PolyImplementation implementation = statement.getQueryProcessor().prepareQuery( query, parameterRowType, false, true, false );
+            AlgRoot query = AlgRoot.of( source, Kind.SELECT );
+            AbstractQueryProcessor processor = insertTarget != null && !isScalarInsertSource( source )
+                    && statement.getQueryProcessor() instanceof AbstractQueryProcessor candidate ? candidate : null;
+            boolean rewriteSource = processor != null;
+            PolyImplementation implementation = rewriteSource
+                    ? processor.prepareMaterializedInsertSource( query, parameterRowType, insertTarget, binding )
+                    : statement.getQueryProcessor().prepareQuery( query, parameterRowType, false, true, false );
             for ( List<PolyValue> row : implementation.execute( statement, -1 ).getAllRowsAndClose() ) {
-                int branch = marked ? row.remove( row.size() - 1 ).asNumber().intValue() : 0;
-                addSourceRow( rows, assignmentInputs, source, expressions, branches.get( branch ), row, binding, parameterizeLiterals );
+                addSourceRow( rows, assignmentInputs, source, expressions, row, binding, parameterizeLiterals, !rewriteSource );
             }
         } finally {
             context.setParameterTypes( originalTypes );
@@ -992,8 +980,8 @@ final class IdentityDmlMaterializer {
 
 
     private static void addSourceRow( List<List<PolyValue>> rows, List<List<AssignmentInput>> assignmentInputs,
-            AlgNode source, List<? extends RexNode> expressions, List<? extends RexNode> temporalExpressions,
-            List<PolyValue> row, Map<Long, PolyValue> binding, boolean parameterizeLiterals ) {
+            AlgNode source, List<? extends RexNode> expressions, List<PolyValue> row, Map<Long, PolyValue> binding,
+            boolean parameterizeLiterals, boolean evaluateTemporalCast ) {
         rows.add( row );
         if ( assignmentInputs == null ) {
             return;
@@ -1011,9 +999,8 @@ final class IdentityDmlMaterializer {
                 inputs.add( assignmentInput( expression, binding, parameterizeLiterals ) );
                 continue;
             }
-            RexNode temporal = i < temporalExpressions.size() ? temporalExpressions.get( i ) : null;
-            if ( needsTemporalSourceEvaluation( temporal, value, parameterizeLiterals ) ) {
-                inputs.add( assignmentInput( removeTemporalWidening( temporal ), binding, parameterizeLiterals ) );
+            if ( evaluateTemporalCast && needsTemporalSourceEvaluation( expression, value, parameterizeLiterals ) ) {
+                inputs.add( assignmentInput( removeTemporalWidening( expression ), binding, parameterizeLiterals ) );
                 continue;
             }
             if ( value == null || value.isNull() || !value.isNumber() ) {
@@ -1059,28 +1046,7 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private static List<List<? extends RexNode>> temporalSourceBranches( AlgNode source, List<? extends RexNode> expressions ) {
-        // Follow INSERT's projection to constants in each branch of its source query.
-        if ( source instanceof Project project ) {
-            return temporalSourceBranches( project.getInput(), expressions.stream()
-                    .map( expression -> expression instanceof RexIndexRef ref ? project.getProjects().get( ref.getIndex() ) : expression ).toList() );
-        }
-        if ( source instanceof Calc calc ) {
-            return temporalSourceBranches( calc.getInput(), expressions.stream()
-                    .map( expression -> expression instanceof RexIndexRef ref
-                            ? calc.getProgram().expandLocalRef( calc.getProgram().getProjectList().get( ref.getIndex() ) ) : expression ).toList() );
-        }
-        if ( source instanceof Filter || source instanceof Sort || source instanceof EnumerableLimit ) {
-            return temporalSourceBranches( source.getInput( 0 ), expressions );
-        }
-        if ( source instanceof Union union && union.all ) {
-            return union.getInputs().stream().flatMap( input -> temporalSourceBranches( input, expressions ).stream() ).toList();
-        }
-        return List.of( expressions );
-    }
-
-
-    private static RexNode removeTemporalWidening( RexNode expression ) {
+    static RexNode removeTemporalWidening( RexNode expression ) {
         // An outer widening CAST can cause JDBC stores to infer a parameter's type
         // from that CAST and skip the narrower source conversion.
         while ( expression instanceof RexCall outer && outer.isA( Kind.CAST )
@@ -1093,13 +1059,12 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private static boolean needsTemporalSourceEvaluation( RexNode expression, PolyValue value, boolean parameterizeLiterals ) {
+    static boolean needsTemporalSourceEvaluation( RexNode expression, PolyValue value, boolean parameterizeLiterals ) {
         if ( expression == null || !isTimeType( expression.getType().getPolyType() ) ) {
             return false;
         }
         if ( expression instanceof RexCall ) {
-            return expression.isA( Kind.CAST ) && hasNarrowTemporalPrecision( expression )
-                    && RexUtil.isConstant( expression ) && !AbstractQueryProcessor.isVolatileInsertExpression( expression );
+            return isConstantTemporalCast( expression );
         }
         // An inline source literal may still carry milliseconds that its declared
         // precision trims. For a parameterized read, keep casts already applied by
@@ -1109,7 +1074,14 @@ final class IdentityDmlMaterializer {
         }
         return (expression instanceof RexLiteral || expression instanceof RexDynamicParam)
                 && value != null && !value.isNull() && isTimeType( value.getType() )
+                && value.asTemporal().getMillisSinceEpoch() != null
                 && value.asTemporal().getMillisSinceEpoch() % millisPerTimeUnit( expression.getType().getPrecision() ) != 0;
+    }
+
+
+    private static boolean isConstantTemporalCast( RexNode expression ) {
+        return expression.isA( Kind.CAST ) && hasNarrowTemporalPrecision( expression )
+                && RexUtil.isConstant( expression ) && !AbstractQueryProcessor.isVolatileInsertExpression( expression );
     }
 
 
@@ -1122,14 +1094,15 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private static AssignmentInput assignmentInput( RexNode expression, Map<Long, PolyValue> binding, boolean parameterizeLiterals ) {
+    static AssignmentInput assignmentInput( RexNode expression, Map<Long, PolyValue> binding, boolean parameterizeLiterals ) {
         if ( !parameterizeLiterals ) {
             return new AssignmentInput( expression.getType(), expression, binding );
         }
         // Rewrite literals exactly as for ordinary INSERT, before rendering on the store.
-        QueryParameterizer parameterizer = new QueryParameterizer( 0, List.of(), false );
+        int firstIndex = Math.toIntExact( binding.keySet().stream().mapToLong( Long::longValue ).max().orElse( -1 ) + 1 );
+        QueryParameterizer parameterizer = new QueryParameterizer( firstIndex, List.of(), false );
         RexNode parameterized = expression.accept( parameterizer );
-        Map<Long, PolyValue> values = new HashMap<>();
+        Map<Long, PolyValue> values = new HashMap<>( binding );
         parameterizer.getValues().values().forEach( parameters -> {
             DataContext.ParameterValue parameter = parameters.get( 0 );
             values.put( parameter.index(), parameter.value() );
@@ -1138,7 +1111,7 @@ final class IdentityDmlMaterializer {
     }
 
 
-    private record AssignmentInput( AlgDataType type, RexNode expression, Map<Long, PolyValue> parameters ) {
+    record AssignmentInput( AlgDataType type, RexNode expression, Map<Long, PolyValue> parameters ) {
     }
 
 

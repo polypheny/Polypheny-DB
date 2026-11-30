@@ -245,6 +245,20 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
     @Override
     public PolyImplementation prepareQuery( AlgRoot root, AlgDataType parameterRowType, boolean isRouted, boolean isPhysical, boolean isSubquery, boolean withMonitoring ) {
+        return prepareQuery( root, parameterRowType, isRouted, isPhysical, isSubquery, withMonitoring, null );
+    }
+
+
+    PolyImplementation prepareMaterializedInsertSource( AlgRoot source, AlgDataType parameterRowType, LogicalTable target,
+            Map<Long, PolyValue> bindings ) {
+        InsertSourceTemporalCasts casts = new InsertSourceTemporalCasts( statement, target, bindings, parameterRowType.getFieldCount() );
+        AlgNode marked = casts.mark( source.alg );
+        return prepareQuery( source.withAlg( marked ), parameterRowType, false, false, true, false, marked == source.alg ? null : casts );
+    }
+
+
+    private PolyImplementation prepareQuery( AlgRoot root, AlgDataType parameterRowType, boolean isRouted, boolean isPhysical,
+            boolean isSubquery, boolean withMonitoring, InsertSourceTemporalCasts casts ) {
         if ( !isSubquery && root.kind.belongsTo( Kind.DML ) ) {
             statement.setMaterializedDmlRowCount( null );
         }
@@ -258,7 +272,7 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
         if ( statement.isAnalyze() ) {
             statement.getOverviewDuration().start( "Processing" );
         }
-        final ProposedImplementations proposedImplementations = prepareQueries( root, parameterRowType, isRouted, isSubquery );
+        final ProposedImplementations proposedImplementations = prepareQueries( root, parameterRowType, isRouted, isSubquery, casts );
 
         if ( statement.isAnalyze() ) {
             statement.getOverviewDuration().stop( "Processing" );
@@ -317,7 +331,8 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
     }
 
 
-    private ProposedImplementations prepareQueries( AlgRoot logicalRoot, AlgDataType parameterRowType, boolean isRouted, boolean isSubQuery ) {
+    private ProposedImplementations prepareQueries( AlgRoot logicalRoot, AlgDataType parameterRowType, boolean isRouted,
+            boolean isSubQuery, InsertSourceTemporalCasts casts ) {
         boolean isAnalyze = statement.isAnalyze() && !isSubQuery;
         boolean lock = !isSubQuery;
 
@@ -464,6 +479,9 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
         // Index of routedRoot, parameterizedRootList and results correspond!
         for ( Plan plan : plans ) {
             AlgRoot routedRoot = plan.proposedRoutingPlan().getRoutedRoot();
+            if ( casts != null ) {
+                routedRoot = routedRoot.withAlg( casts.resolve( routedRoot.alg ) );
+            }
             AlgRoot parameterizedRoot;
             if ( statement.getDataContext().getParameterValues().isEmpty()
                     && (RuntimeConfig.PARAMETERIZE_DML.getBoolean() || !routedRoot.kind.belongsTo( Kind.DML )
