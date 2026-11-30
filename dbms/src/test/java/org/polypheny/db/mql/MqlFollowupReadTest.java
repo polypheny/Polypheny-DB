@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
@@ -130,6 +131,45 @@ class MqlFollowupReadTest {
         assertEquals( 4, result.get( "sumArray" ).getAsInt() );
         assertEquals( 6, result.get( "sumOperands" ).getAsInt() );
         assertEquals( 4, result.get( "sumDoesNotTraverseNestedArray" ).getAsInt() );
+    }
+
+
+    @Test
+    void sumTraversesArraysResolvedByExactlyOneArgument() {
+        execute( "db.sumarity.insertOne({_id:'one',scores:[2,3]})" );
+        JsonObject result = oneRow( """
+                db.sumarity.aggregate([{$project:{_id:0,direct:{$sum:'$scores'},
+                    singleton:{$sum:['$scores']}, multi:{$sum:['$scores',4]},
+                    literal:{$sum:[[2,3]]}, nested:{$sum:[[[2,3]]]}
+                }}])
+                """ );
+
+        assertEquals( 5, result.get( "direct" ).getAsInt() );
+        assertEquals( 5, result.get( "singleton" ).getAsInt() );
+        assertEquals( 4, result.get( "multi" ).getAsInt() );
+        assertEquals( 5, result.get( "literal" ).getAsInt() );
+        assertEquals( 0, result.get( "nested" ).getAsInt() );
+    }
+
+
+    @Test
+    void decimalAddKeepsTheRepresentedDoubleValue() {
+        execute( """
+                db.decimaladd.insertOne({_id:'one',x:0.1,zero:{$numberDecimal:'0'},
+                    inverse:{$numberDecimal:'-0.1000000000000000055511151231257827'}})
+                """ );
+        JsonObject result = oneRow( """
+                db.decimaladd.aggregate([{$project:{_id:0,
+                    addLeft:{$add:['$x','$zero']}, addRight:{$add:['$zero','$x']},
+                    cancel:{$add:['$x','$inverse']}, subtract:{$subtract:['$x','$zero']}
+                }}])
+                """ );
+
+        BigDecimal expected = new BigDecimal( "0.1000000000000000055511151231257827" );
+        assertEquals( 0, expected.compareTo( result.get( "addLeft" ).getAsBigDecimal() ) );
+        assertEquals( 0, expected.compareTo( result.get( "addRight" ).getAsBigDecimal() ) );
+        assertEquals( 0, BigDecimal.ZERO.compareTo( result.get( "cancel" ).getAsBigDecimal() ) );
+        assertEquals( 0, new BigDecimal( "0.1" ).compareTo( result.get( "subtract" ).getAsBigDecimal() ) );
     }
 
 

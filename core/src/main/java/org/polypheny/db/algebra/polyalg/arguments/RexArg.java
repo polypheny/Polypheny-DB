@@ -22,11 +22,11 @@ import java.util.List;
 import lombok.Getter;
 import lombok.NonNull;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.core.document.DocumentProject;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
-import org.polypheny.db.type.entity.PolyString;
 
 public class RexArg implements PolyAlgArg {
 
@@ -92,27 +92,28 @@ public class RexArg implements PolyAlgArg {
 
     @Override
     public String toPolyAlg( AlgNode context, @NonNull List<String> inputFieldNames ) {
-        return PolyAlgUtils.appendAlias( rexAsString( inputFieldNames ), alias );
+        return PolyAlgUtils.appendAlias( rexAsString( context, inputFieldNames ), alias );
     }
 
 
-    private String rexAsString( @NonNull List<String> inputFieldNames ) {
-        String str = node == null ? "" : node.toString();
+    private String rexAsString( AlgNode context, @NonNull List<String> inputFieldNames ) {
         if ( node == null ) {
-            return str;
+            return "";
         }
         if ( documentSortTarget && node instanceof RexNameRef ref && !ref.isScoped() ) {
-            String index = ref.getIndex().map( i -> ", " + i ).orElse( "" );
-            return FIELD_PATH + "(" + PolyString.of( ref.getName() ).toQuotedJson() + index + ")";
+            return PolyAlgUtils.documentFieldPath( ref );
         }
-        return PolyAlgUtils.digestWithNames( node, this.inputFieldNames == null ? inputFieldNames : this.inputFieldNames );
+        List<String> names = this.inputFieldNames == null ? inputFieldNames : this.inputFieldNames;
+        return context instanceof DocumentProject
+                ? PolyAlgUtils.digestWithDocumentFieldPaths( node, names )
+                : PolyAlgUtils.digestWithNames( node, names );
     }
 
 
     @Override
     public ObjectNode serialize( AlgNode context, @NonNull List<String> inputFieldNames, ObjectMapper mapper ) {
         ObjectNode node = mapper.createObjectNode();
-        node.put( "rex", rexAsString( inputFieldNames ) );
+        node.put( "rex", rexAsString( context, inputFieldNames ) );
         if ( alias != null ) {
             node.put( "alias", alias );
         }

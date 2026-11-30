@@ -251,6 +251,17 @@ public class PolyAlgUtils {
     }
 
 
+    public static String digestWithDocumentFieldPaths( RexNode expr, List<String> inputFieldNames ) {
+        return expr.accept( new NameReplacer( inputFieldNames, true ) );
+    }
+
+
+    public static String documentFieldPath( RexNameRef field ) {
+        String index = field.getIndex().map( i -> ", " + i ).orElse( "" );
+        return RexArg.FIELD_PATH + "(" + PolyString.of( field.getName() ).toQuotedJson() + index + ")";
+    }
+
+
     public static ObjectNode wrapInRename( AlgNode child, ListArg<RexArg> projections, AlgNode context, List<String> inputFieldNames, ObjectMapper mapper, GlobalStats gs ) {
         ObjectNode node = mapper.createObjectNode();
         PolyAlgDeclaration decl = PolyAlgRegistry.getDeclaration( LogicalRelProject.class );
@@ -284,10 +295,17 @@ public class PolyAlgUtils {
     public static class NameReplacer implements RexVisitor<String> {
 
         private final List<String> names;
+        private final boolean documentFieldPaths;
 
 
         public NameReplacer( List<String> names ) {
+            this( names, false );
+        }
+
+
+        private NameReplacer( List<String> names, boolean documentFieldPaths ) {
             this.names = names;
+            this.documentFieldPaths = documentFieldPaths;
         }
 
 
@@ -417,6 +435,9 @@ public class PolyAlgUtils {
 
         @Override
         public String visitNameRef( RexNameRef nameRef ) {
+            if ( documentFieldPaths && !nameRef.isScoped() ) {
+                return documentFieldPath( nameRef );
+            }
             String names = String.join( ".", nameRef.getNames() );
             if ( nameRef.getIndex().isPresent() ) {
                 return names + "@" + nameRef.getIndex().get();

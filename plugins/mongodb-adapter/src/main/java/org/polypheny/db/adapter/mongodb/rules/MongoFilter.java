@@ -1102,15 +1102,7 @@ public class MongoFilter extends Filter implements MongoAlg {
 
 
         private BsonDocument exprComparison( RexCall call ) {
-            String op = switch ( call.getKind() ) {
-                case EQUALS -> "$eq";
-                case NOT_EQUALS -> "$ne";
-                case LESS_THAN -> "$lt";
-                case LESS_THAN_OR_EQUAL -> "$lte";
-                case GREATER_THAN -> "$gt";
-                case GREATER_THAN_OR_EQUAL -> "$gte";
-                default -> throw new IllegalArgumentException( "Not an expression comparison: " + call );
-            };
+            String op = RexToMongoTranslator.expressionComparisonOperator( call.getKind() );
             return new BsonDocument( op, new BsonArray( call.operands.stream().map( this::translateExprOperand ).toList() ) );
         }
 

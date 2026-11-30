@@ -116,6 +116,16 @@ class MqlParitySortAggregateTest {
 
 
     @Test
+    void positionalSortKeepsTheSelectedArrayIntact() {
+        MqlTestTemplate.createCollection( "positionalsort", NAMESPACE );
+        execute( "db.positionalsort.insertMany([{_id:'A',a:[[9,1]]},{_id:'B',a:[[5,4]]}])" );
+
+        assertIds( List.of( "B", "A" ), "db.positionalsort.aggregate([{$sort:{'a.0':1,_id:1}}])" );
+        assertIds( List.of( "A", "B" ), "db.positionalsort.aggregate([{$sort:{'a.0':-1,_id:1}}])" );
+    }
+
+
+    @Test
     void correlatesCompoundSortKeysFromTheSameArrayElement() {
         MqlTestTemplate.createCollection( "correlated", NAMESPACE );
         execute( """

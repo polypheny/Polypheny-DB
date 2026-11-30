@@ -719,8 +719,10 @@ MqlNode Find_Statement(String collection, String namespace):
             return new MqlFind( getPos(), collection, namespace, docs.get(0), docs.get(1), onlyOne );
         }else if ( docs.size() == 1 ){
             return new MqlFind( getPos(), collection, namespace, docs.get(0), null, onlyOne );
-        }else {
+        }else if ( docs.isEmpty() ){
             return new MqlFind( getPos(), collection, namespace, null, null, onlyOne );
+        }else {
+            throw new RuntimeException("find and findOne accept only a filter and a projection");
         }
 
     }

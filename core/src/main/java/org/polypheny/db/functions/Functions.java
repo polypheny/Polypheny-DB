@@ -578,7 +578,7 @@ public class Functions {
 
 
     @SuppressWarnings("unused")
-    public static <T> Enumerable<T> skipAndTakeGraphRows( Enumerable<T> source, long skip, long limit ) {
+    public static <T> Enumerable<T> skipAndTakeRows( Enumerable<T> source, long skip, long limit ) {
         return new AbstractEnumerable<>() {
             @Override
             public Enumerator<T> enumerator() {

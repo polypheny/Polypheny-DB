@@ -343,6 +343,9 @@ public class PolyAlgToAlgConverter {
 
 
     private RexNode convertRexCall( PolyAlgExpression exp, Context ctx ) {
+        if ( ctx.getNonNullDataModel() == DataModel.DOCUMENT && exp.getLiteralsAsString().equalsIgnoreCase( RexArg.FIELD_PATH ) ) {
+            return convertDocumentFieldPath( exp );
+        }
         Operator operator = exp.getOperator( ctx.getNonNullDataModel() );
         if ( operator.getOperatorName() == OperatorName.CAST ) {
             RexNode child = convertRexNode( exp.getOnlyChild(), ctx );

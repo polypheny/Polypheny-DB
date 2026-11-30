@@ -114,7 +114,11 @@ public class MqlFunctions {
 
 
     @SuppressWarnings("unused")
-    public static PolyNumber docExprSum( PolyValue value ) {
+    public static PolyNumber docExprSum( PolyValue value, PolyBoolean singletonArgumentList ) {
+        // A single argument can resolve to an array, regardless of how it was written.
+        if ( singletonArgumentList.value && value instanceof PolyList<?> arguments && arguments.size() == 1 ) {
+            value = arguments.get( 0 );
+        }
         MqlNumericAccumulator accumulator = new MqlNumericAccumulator();
         if ( value instanceof PolyList<?> list && list.value != null ) {
             list.forEach( accumulator::add );
@@ -464,6 +468,28 @@ public class MqlFunctions {
     }
 
 
+    @SuppressWarnings("unused")
+    public static PolyValue docUpdateMul( PolyValue input, PolyValue multiplier ) {
+        if ( input == null || isUnsetValue( input ) ) {
+            return switch ( multiplier.getType() ) {
+                case DECIMAL -> PolyBigDecimal.of( BigDecimal.ZERO );
+                case DOUBLE, FLOAT, REAL -> PolyDouble.of( 0 );
+                case BIGINT -> PolyLong.of( 0 );
+                default -> PolyInteger.of( 0 );
+            };
+        }
+        if ( !(input instanceof PolyNumber) || input.isNull() ) {
+            throw new GenericRuntimeException( "$mul requires a numeric field" );
+        }
+        PolyNumber result = multiply( input, multiplier );
+        if ( result instanceof PolyDouble && (input instanceof PolyInteger || input instanceof PolyLong)
+                && (multiplier instanceof PolyInteger || multiplier instanceof PolyLong) ) {
+            return PolyBigDecimal.of( input.asNumber().bigDecimalValue().multiply( multiplier.asNumber().bigDecimalValue(), MathContext.DECIMAL128 ) );
+        }
+        return result;
+    }
+
+
     /**
      * Update method, which deletes the provided name
      *
@@ -490,7 +516,7 @@ public class MqlFunctions {
         if ( parent instanceof PolyDocument document ) {
             return document.remove( name );
         }
-        int index = matchArrayIndex( name.value );
+        int index = DocumentUtil.updateArrayPosition( name.value );
         if ( allowArray && parent instanceof PolyList<?> list && index >= 0 && index < list.size() ) {
             return list.<PolyValue>asList().set( index, PolyNull.NULL );
         }
@@ -502,7 +528,7 @@ public class MqlFunctions {
         if ( parent instanceof PolyDocument document ) {
             return document.get( field );
         }
-        int index = matchArrayIndex( field.value );
+        int index = DocumentUtil.updateArrayPosition( field.value );
         if ( allowArray && parent instanceof PolyList<?> list && index >= 0 && index < list.size() ) {
             return list.get( index );
         }
@@ -535,7 +561,7 @@ public class MqlFunctions {
                 }
                 continue;
             }
-            int index = matchArrayIndex( name.value );
+            int index = DocumentUtil.updateArrayPosition( name.value );
             if ( !allowArray || !(parent instanceof PolyList<?> array) || index < 0 || index > 1_500_000 ) {
                 throw new GenericRuntimeException( "Cannot update a field of a non-document value: " + name.value );
             }
@@ -553,6 +579,36 @@ public class MqlFunctions {
                 parent = list.get( index );
             }
         }
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue projectExcludes( PolyValue input, List<List<PolyString>> paths ) {
+        for ( List<PolyString> path : paths ) {
+            input = excludeProjectionField( input, path, 0 );
+        }
+        return input;
+    }
+
+
+    private static PolyValue excludeProjectionField( PolyValue input, List<PolyString> path, int offset ) {
+        if ( input instanceof PolyList<?> list && list.value != null ) {
+            return PolyList.of( list.stream().map( element -> excludeProjectionField( element, path, offset ) ).toList() );
+        }
+        if ( !(input instanceof PolyDocument document) ) {
+            return input;
+        }
+        PolyString field = path.get( offset );
+        if ( !document.containsKey( field ) ) {
+            return input;
+        }
+        PolyDocument projected = new PolyDocument( document );
+        if ( offset + 1 == path.size() ) {
+            projected.remove( field );
+        } else {
+            projected.put( field, excludeProjectionField( document.get( field ), path, offset + 1 ) );
+        }
+        return projected;
     }
 
 
@@ -1250,6 +1306,9 @@ public class MqlFunctions {
                         break;
                     }
                     current = index < list.size() ? list.get( index ) : null;
+                    if ( next + 1 == path.size() && current instanceof PolyList<?> ) {
+                        return new SortKeyPath( null, path, next + 1, new BsonSortKey( current, false ) );
+                    }
                 } else {
                     break;
                 }
@@ -1546,23 +1605,34 @@ public class MqlFunctions {
 
     @SuppressWarnings("UnusedDeclaration")
     public static PolyNumber plus( PolyValue a, PolyValue b ) {
-        return arithmetic( "$add", a, b, Math::addExact, Double::sum, BigDecimal::add );
+        return arithmetic( "$add", a, b, Math::addExact, Double::sum, BigDecimal::add, MqlFunctions::decimal128AddOperand );
     }
 
 
     @SuppressWarnings("UnusedDeclaration")
     public static PolyNumber minus( PolyValue a, PolyValue b ) {
-        return arithmetic( "$subtract", a, b, Math::subtractExact, ( left, right ) -> left - right, BigDecimal::subtract );
+        return arithmetic( "$subtract", a, b, Math::subtractExact, ( left, right ) -> left - right,
+                BigDecimal::subtract, MqlFunctions::decimal128Operand );
     }
 
 
     @SuppressWarnings("unused")
     public static PolyNumber multiply( PolyValue a, PolyValue b ) {
-        return arithmetic( "$multiply", a, b, Math::multiplyExact, ( left, right ) -> left * right, BigDecimal::multiply );
+        return arithmetic( "$multiply", a, b, Math::multiplyExact, ( left, right ) -> left * right,
+                BigDecimal::multiply, MqlFunctions::decimal128Operand );
     }
 
 
-    private static PolyNumber arithmetic( String operator, PolyValue a, PolyValue b, LongBinaryOperator integers, DoubleBinaryOperator doubles, BinaryOperator<BigDecimal> decimals ) {
+    private static BigDecimal decimal128AddOperand( PolyNumber number ) {
+        // $add accumulates binary inputs before converting the subtotal to Decimal128.
+        return number instanceof PolyDouble || number instanceof PolyFloat
+                ? new BigDecimal( number.doubleValue(), MathContext.DECIMAL128 )
+                : number.bigDecimalValue();
+    }
+
+
+    private static PolyNumber arithmetic( String operator, PolyValue a, PolyValue b, LongBinaryOperator integers,
+            DoubleBinaryOperator doubles, BinaryOperator<BigDecimal> decimals, Function<PolyNumber, BigDecimal> decimalOperand ) {
         if ( a == null || a.isNull() || isUnsetValue( a ) || b == null || b.isNull() || isUnsetValue( b ) ) {
             return null;
         }
@@ -1570,7 +1640,7 @@ public class MqlFunctions {
             throw new GenericRuntimeException( operator + " requires numeric operands" );
         }
         if ( left instanceof PolyBigDecimal || right instanceof PolyBigDecimal ) {
-            return PolyBigDecimal.of( decimals.apply( decimal128Operand( left ), decimal128Operand( right ) ).round( MathContext.DECIMAL128 ) );
+            return PolyBigDecimal.of( decimals.apply( decimalOperand.apply( left ), decimalOperand.apply( right ) ).round( MathContext.DECIMAL128 ) );
         }
         if ( left instanceof PolyDouble || left instanceof PolyFloat || right instanceof PolyDouble || right instanceof PolyFloat ) {
             return PolyDouble.of( doubles.applyAsDouble( left.doubleValue(), right.doubleValue() ) );

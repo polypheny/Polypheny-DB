@@ -155,6 +155,11 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
     @Override
     public String visitCall( RexCall call ) {
+        OperatorName operator = call.getOperator().getOperatorName();
+        if ( operator != null && OperatorName.MQL_EXPR_COMPARISONS.contains( operator ) ) {
+            return "{\"" + expressionComparisonOperator( call.getKind() ) + "\":[" + call.operands.stream()
+                    .map( this::serializeExpressionOperand ).collect( Collectors.joining( ", " ) ) + "]}";
+        }
         if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_SUM ) {
             return "{\"$sum\":" + serializeExpressionOperand( call.operands.get( 0 ) ) + "}";
         }
@@ -282,6 +287,19 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
         throw new IllegalArgumentException( "Translation of " + call + " is not supported by MongoProject" );
 
+    }
+
+
+    public static String expressionComparisonOperator( Kind kind ) {
+        return switch ( kind ) {
+            case EQUALS -> "$eq";
+            case NOT_EQUALS -> "$ne";
+            case LESS_THAN -> "$lt";
+            case LESS_THAN_OR_EQUAL -> "$lte";
+            case GREATER_THAN -> "$gt";
+            case GREATER_THAN_OR_EQUAL -> "$gte";
+            default -> throw new IllegalArgumentException( "Not an MQL expression comparison: " + kind );
+        };
     }
 
 

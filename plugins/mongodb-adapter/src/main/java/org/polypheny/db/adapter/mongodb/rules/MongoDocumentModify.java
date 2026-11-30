@@ -41,7 +41,9 @@ import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexDynamicParam;
+import org.polypheny.db.rex.RexFieldAccess;
 import org.polypheny.db.rex.RexLiteral;
+import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.schema.document.DocumentUtil;
 import org.polypheny.db.type.PolyType;
@@ -194,7 +196,7 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
         String[] targetPath = target.split( "\\.", -1 );
         BsonString root = new BsonString( "$$ROOT" );
         BsonString sourceValue = new BsonString( "$$sourceValue" );
-        BsonValue read = readAtPath( root, sourcePath, 0 );
+        BsonValue read = readAtPath( root, sourcePath, 0, false );
         BsonValue remove = removeAtPath( root.getValue(), sourcePath, 0, false );
         BsonValue write = setAtPath( "$$withoutSource", targetPath, 0, sourceValue, false );
         BsonValue rename = let( "withoutSource", remove, write );
@@ -203,12 +205,20 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
     }
 
 
-    private static BsonValue readAtPath( BsonString parent, String[] path, int offset ) {
-        BsonString field = new BsonString( parent.getValue() + "." + path[offset] );
+    private static BsonValue readAtPath( BsonString parent, String[] path, int offset, boolean allowArrays ) {
+        String name = path[offset];
+        BsonValue missing = new BsonString( "$$REMOVE" );
+        BsonValue field = new BsonString( parent.getValue() + "." + name );
+        int position = allowArrays ? DocumentUtil.updateArrayPosition( name ) : -1;
+        BsonValue other = position < 0
+                ? missing
+                : arguments( "$cond", hasType( parent, "array" ), arguments( "$arrayElemAt", parent, new BsonInt32( position ) ), missing );
+        BsonValue value = arguments( "$cond", hasType( parent, "object" ), field, other );
         if ( offset == path.length - 1 ) {
-            return field;
+            return value;
         }
-        return arguments( "$cond", hasType( field, "object" ), readAtPath( field, path, offset + 1 ), new BsonString( "$$REMOVE" ) );
+        String child = "readChild" + offset;
+        return let( child, value, readAtPath( new BsonString( "$$" + child ), path, offset + 1, allowArrays ) );
     }
 
 
@@ -228,7 +238,7 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
             objectResult = mergeField( document, name, removeAtPath( child, path, offset + 1, allowArrays ) );
         }
         BsonValue other = document;
-        int position = allowArrays ? arrayPosition( name ) : -1;
+        int position = allowArrays ? DocumentUtil.updateArrayPosition( name ) : -1;
         if ( position >= 0 ) {
             BsonInt32 index = new BsonInt32( position );
             BsonValue arrayResult = last
@@ -244,7 +254,7 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
     private static BsonDocument setAtPath( String parent, String[] path, int offset, BsonValue value, boolean allowArrays ) {
         String name = path[offset];
         BsonString container = new BsonString( parent );
-        int position = allowArrays ? arrayPosition( name ) : -1;
+        int position = allowArrays ? DocumentUtil.updateArrayPosition( name ) : -1;
         BsonInt32 index = new BsonInt32( position );
         BsonValue isArray = position < 0 ? BsonBoolean.FALSE : hasType( container, "array" );
         String updatedValue = "updatedChild" + offset;
@@ -285,16 +295,6 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
     }
 
 
-    private static int arrayPosition( String path ) {
-        try {
-            int position = Integer.parseInt( path );
-            return position >= 0 && position < Integer.MAX_VALUE && path.chars().allMatch( c -> c >= '0' && c <= '9' ) ? position : -1;
-        } catch ( NumberFormatException ex ) {
-            return -1;
-        }
-    }
-
-
     private static BsonDocument mergeField( BsonString document, String field, BsonValue value ) {
         return arguments( "$mergeObjects", document, new BsonDocument( field, value ) );
     }
@@ -332,20 +332,29 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
     }
 
 
+    private static BsonValue translateModifierOperand( RexNode operand, RexToMongoTranslator translator ) {
+        String path = operand instanceof RexFieldAccess fieldAccess ? fieldAccess.getField().getName()
+                : operand instanceof RexNameRef nameRef ? nameRef.getName() : null;
+        if ( path == null || !path.contains( "." ) ) {
+            return translator.translate( operand );
+        }
+        // Aggregation dotted paths traverse arrays without interpreting numeric segments as positions.
+        return readAtPath( new BsonString( "$$ROOT" ), path.split( "\\.", -1 ), 0, true );
+    }
+
+
     private static BsonValue translateUpdateExpression( RexNode value, RexToMongoTranslator translator ) {
         if ( !(value instanceof RexCall call) || call.operands.size() != 2 ) {
             return translator.translate( value );
         }
         OperatorName operatorName = call.getOperator().getOperatorName();
         boolean increment = operatorName == OperatorName.MQL_UPDATE_INC;
-        if ( increment || (call.getKind() == Kind.PLUS || call.getKind() == Kind.TIMES)
+        boolean multiply = operatorName == OperatorName.MQL_UPDATE_MUL;
+        if ( increment || multiply || (call.getKind() == Kind.PLUS || call.getKind() == Kind.TIMES)
                 && call.operands.get( 1 ) instanceof RexCall cast && cast.getKind() == Kind.CAST
                 && cast.getType().getPolyType() == PolyType.DECIMAL ) {
-            String operator = call.getKind() == Kind.PLUS ? "$add" : "$multiply";
-            if ( increment ) {
-                operator = "$add";
-            }
-            BsonValue left = translator.translate( call.operands.get( 0 ) );
+            String operator = increment || call.getKind() == Kind.PLUS ? "$add" : "$multiply";
+            BsonValue left = translateModifierOperand( call.operands.get( 0 ), translator );
             RexNode operand = call.operands.get( 1 );
             BsonValue right = translator.translate( operand instanceof RexCall cast && cast.getKind() == Kind.CAST ? cast.operands.get( 0 ) : operand );
             BsonString result = new BsonString( "$$numericResult" );
@@ -359,21 +368,24 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
                     new BsonDocument( "$in", new BsonArray( List.of( new BsonDocument( "$type", right ), integerTypes ) ) ) ) ) );
             BsonDocument resultOrOverflow = new BsonDocument( "$let", new BsonDocument( "vars", new BsonDocument( "numericResult", nativeResult ) )
                     .append( "in", new BsonDocument( "$cond", new BsonArray( List.of( overflow, exactResult, result ) ) ) ) );
-            if ( !increment ) {
+            if ( !increment && !multiply ) {
                 return resultOrOverflow;
             }
             BsonDocument invalid = new BsonDocument( "$toInt", new BsonDocument( "$type", left ) );
-            return arguments( "$cond", hasType( left, "missing" ), right,
+            BsonValue initial = multiply
+                    ? new BsonDocument( "$convert", new BsonDocument( "input", new BsonInt32( 0 ) ).append( "to", new BsonDocument( "$type", right ) ) )
+                    : right;
+            return arguments( "$cond", hasType( left, "missing" ), initial,
                     arguments( "$cond", new BsonDocument( "$isNumber", left ), resultOrOverflow, invalid ) );
         }
         if ( operatorName == OperatorName.MQL_UPDATE_MIN || operatorName == OperatorName.MQL_UPDATE_MAX ) {
-            BsonValue previous = translator.translate( call.operands.get( 0 ) );
+            BsonValue previous = translateModifierOperand( call.operands.get( 0 ), translator );
             BsonValue candidate = translator.translate( call.operands.get( 1 ) );
             String comparison = operatorName == OperatorName.MQL_UPDATE_MIN ? "$lt" : "$gt";
             return arguments( "$cond", arguments( "$or", hasType( previous, "missing" ), arguments( comparison, candidate, previous ) ), candidate, previous );
         }
         if ( isAddToSet( value ) ) {
-            BsonValue array = translator.translate( call.operands.get( 0 ) );
+            BsonValue array = translateModifierOperand( call.operands.get( 0 ), translator );
             BsonValue items = translator.translate( call.operands.get( 1 ) );
             BsonDocument missing = new BsonDocument( "$eq", new BsonArray( List.of( new BsonDocument( "$type", array ), new BsonString( "missing" ) ) ) );
             BsonDocument base = new BsonDocument( "$cond", new BsonArray( List.of( missing, new BsonArray(), array ) ) );

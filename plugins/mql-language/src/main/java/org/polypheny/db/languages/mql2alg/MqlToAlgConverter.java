@@ -42,6 +42,7 @@ import org.bson.BsonBoolean;
 import org.bson.BsonDocument;
 import org.bson.BsonDouble;
 import org.bson.BsonInt32;
+import org.bson.BsonInt64;
 import org.bson.BsonNumber;
 import org.bson.BsonRegularExpression;
 import org.bson.BsonString;
@@ -434,19 +435,19 @@ public class MqlToAlgConverter {
                     updateOp = UpdateOperation.REPLACE;
                     break;
                 case "$inc":
-                    temp = translateInc( entry.getValue().asDocument(), rowType );
+                    temp = translateNumericUpdate( entry.getValue().asDocument(), rowType, OperatorName.MQL_UPDATE_INC, op );
                     updateOp = UpdateOperation.REPLACE;
                     break;
                 case "$min":
-                    temp = translateMinMaxMul( entry.getValue().asDocument(), rowType, OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_UPDATE_MIN ) );
+                    temp = translateMinMax( entry.getValue().asDocument(), rowType, OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_UPDATE_MIN ) );
                     updateOp = UpdateOperation.REPLACE;
                     break;
                 case "$max":
-                    temp = translateMinMaxMul( entry.getValue().asDocument(), rowType, OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_UPDATE_MAX ) );
+                    temp = translateMinMax( entry.getValue().asDocument(), rowType, OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_UPDATE_MAX ) );
                     updateOp = UpdateOperation.REPLACE;
                     break;
                 case "$mul":
-                    temp = translateMinMaxMul( entry.getValue().asDocument(), rowType, OperatorRegistry.get( OperatorName.MULTIPLY ) );
+                    temp = translateNumericUpdate( entry.getValue().asDocument(), rowType, OperatorName.MQL_UPDATE_MUL, op );
                     updateOp = UpdateOperation.REPLACE;
                     break;
                 case "$rename":
@@ -609,11 +610,11 @@ public class MqlToAlgConverter {
      * Start translation of db.collection.update({$min: {"key": 3}}) or db.collection.update({$max: {"key": 3}})
      * this compares the key with the value and replaces it if it matches
      */
-    private Map<String, RexNode> translateMinMaxMul( BsonDocument doc, AlgDataType rowType, Operator operator ) {
+    private Map<String, RexNode> translateMinMax( BsonDocument doc, AlgDataType rowType, Operator operator ) {
         Map<String, RexNode> updates = new HashMap<>();
         for ( Entry<String, BsonValue> entry : doc.entrySet() ) {
             RexNode id = getIdentifier( entry.getKey(), rowType, true );
-            RexNode literal = operator.getOperatorName() == OperatorName.MULTIPLY ? convertUpdateNumber( entry.getValue() ) : convertLiteral( entry.getValue() );
+            RexNode literal = convertLiteral( entry.getValue() );
             updates.put( entry.getKey(), new RexCall( any, operator, Arrays.asList( id, literal ) ) );
         }
         return updates;
@@ -621,27 +622,20 @@ public class MqlToAlgConverter {
 
 
     /**
-     * Start translation of db.collection.update({$inc: {"key": 3}})
-     * this increases the value of the given key with the provided amount
+     * Translates a numeric update modifier.
      */
-    private Map<String, RexNode> translateInc( BsonDocument doc, AlgDataType rowType ) {
+    private Map<String, RexNode> translateNumericUpdate( BsonDocument doc, AlgDataType rowType, OperatorName operatorName, String modifier ) {
         Map<String, RexNode> updates = new HashMap<>();
+        Operator operator = OperatorRegistry.get( QueryLanguage.from( MONGO ), operatorName );
         for ( Entry<String, BsonValue> entry : doc.entrySet() ) {
             RexNode id = getIdentifier( entry.getKey(), rowType, true );
             if ( !entry.getValue().isNumber() ) {
-                throw new GenericRuntimeException( "$inc requires a numeric increment." );
+                throw new GenericRuntimeException( modifier + " requires a numeric operand." );
             }
             RexNode literal = convertLiteral( entry.getValue() );
-            updates.put( entry.getKey(), builder.makeCall( DocumentType.ofDoc(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_UPDATE_INC ), id, literal ) );
+            updates.put( entry.getKey(), builder.makeCall( DocumentType.ofDoc(), operator, id, literal ) );
         }
         return updates;
-    }
-
-
-    private RexNode convertUpdateNumber( BsonValue value ) {
-        RexLiteral literal = new RexLiteral( BsonUtil.toPolyValue( value.asNumber() ), new DocumentType(), PolyType.DOCUMENT );
-        // Preserve precision for exact arithmetic on numeric document fields.
-        return value.isDecimal128() ? literal : builder.makeAbstractCast( cluster.getTypeFactory().createPolyType( PolyType.DECIMAL ), literal );
     }
 
 
@@ -680,10 +674,7 @@ public class MqlToAlgConverter {
             String name = stage.getFirstKey();
             BsonValue specification = stage.get( name );
             switch ( name ) {
-                case "$addFields", "$set" -> {
-                    validateUpdatePaths( stage );
-                    node = combineProjection( specification, node, rowType, true, false );
-                }
+                case "$addFields", "$set" -> node = combineAddFields( specification, node, rowType, true );
                 case "$unset" -> {
                     Set<String> paths = new HashSet<>();
                     List<BsonValue> fields = specification.isArray() ? specification.asArray().getValues() : List.of( specification );
@@ -804,11 +795,7 @@ public class MqlToAlgConverter {
                 node = combineSkip( options.get( "skip" ), node );
             }
             if ( options.containsKey( "limit" ) ) {
-                BsonValue limit = options.get( "limit" );
-                if ( !limit.isNumber() || limit.asNumber().longValue() <= 0 ) {
-                    throw new GenericRuntimeException( "count requires a positive limit." );
-                }
-                node = combineLimit( limit, node );
+                node = combineLimit( options.get( "limit" ), node );
             }
         }
 
@@ -1162,7 +1149,7 @@ public class MqlToAlgConverter {
     /**
      * Translates a $skip stage of the aggregation pipeline
      * {@code <pre>
-     *     { $skip: <positive 64-bit integer> }
+     *     { $skip: <nonnegative 64-bit integer> }
      * </pre>}
      *
      * @param value the untransformed BSON value
@@ -1170,16 +1157,17 @@ public class MqlToAlgConverter {
      * @return the provided node with the applied skip stage
      */
     private AlgNode combineSkip( BsonValue value, AlgNode node ) {
-        if ( !value.isNumber() || value.asNumber().intValue() < 0 ) {
-            throw new GenericRuntimeException( "$skip pipeline stage needs a positive number after" );
+        long offset = requireWholeNumber( value, "$skip requires a nonnegative 64-bit integer." );
+        if ( offset < 0 ) {
+            throw new GenericRuntimeException( "$skip requires a nonnegative 64-bit integer." );
         }
 
-        return LogicalDocumentSort.create( node, AlgCollations.of(), List.of(), convertLiteral( value ), null );
+        return offset == 0 ? node : LogicalDocumentSort.create( node, AlgCollations.of(), List.of(), convertLiteral( new BsonInt64( offset ) ), null );
     }
 
 
     /**
-     * Translates a $skip stage of the aggregation pipeline
+     * Translates a $limit stage of the aggregation pipeline
      * {@code <pre>
      *     { $limit: <positive 64-bit integer> }
      * </pre>}
@@ -1189,11 +1177,24 @@ public class MqlToAlgConverter {
      * @return the provided node with the applied limit stage
      */
     private AlgNode combineLimit( BsonValue value, AlgNode node ) {
-        if ( !value.isNumber() || value.asNumber().intValue() < 0 ) {
-            throw new GenericRuntimeException( "$limit pipeline stage needs a positive number after" );
+        long limit = requireWholeNumber( value, "$limit requires a positive 64-bit integer." );
+        if ( limit <= 0 ) {
+            throw new GenericRuntimeException( "$limit requires a positive 64-bit integer." );
         }
 
-        return LogicalDocumentSort.create( node, AlgCollations.of(), List.of(), null, convertLiteral( value ) );
+        return LogicalDocumentSort.create( node, AlgCollations.of(), List.of(), null, convertLiteral( new BsonInt64( limit ) ) );
+    }
+
+
+    private static long requireWholeNumber( BsonValue value, String error ) {
+        if ( !value.isNumber() ) {
+            throw new GenericRuntimeException( error );
+        }
+        try {
+            return BsonUtil.toPolyValue( value ).asNumber().bigDecimalValue().longValueExact();
+        } catch ( ArithmeticException | NumberFormatException ex ) {
+            throw new GenericRuntimeException( error, ex );
+        }
     }
 
 
@@ -1209,8 +1210,8 @@ public class MqlToAlgConverter {
      * @return the provided node with the applied sort stage
      */
     private AlgNode combineSort( BsonValue value, AlgNode node, AlgDataType rowType ) {
-        if ( !value.isDocument() ) {
-            throw new GenericRuntimeException( "$sort pipeline stage needs a document after" );
+        if ( !value.isDocument() || value.asDocument().isEmpty() ) {
+            throw new GenericRuntimeException( "$sort requires a nonempty document." );
         }
 
         List<String> names = new ArrayList<>();
@@ -1218,11 +1219,11 @@ public class MqlToAlgConverter {
 
         for ( Entry<String, BsonValue> entry : value.asDocument().entrySet() ) {
             names.add( entry.getKey() );
-            if ( entry.getValue().asNumber().intValue() == 1 ) {
-                dirs.add( Direction.ASCENDING );
-            } else {
-                dirs.add( Direction.DESCENDING );
+            long direction = requireWholeNumber( entry.getValue(), "A sort direction must be 1 or -1." );
+            if ( direction != 1 && direction != -1 ) {
+                throw new GenericRuntimeException( "A sort direction must be 1 or -1." );
             }
+            dirs.add( direction == 1 ? Direction.ASCENDING : Direction.DESCENDING );
         }
 
         return conditionalWrap(
@@ -1723,7 +1724,11 @@ public class MqlToAlgConverter {
             return convertLiteral( bsonValue );
         }
         if ( key.equals( "$sum" ) ) {
-            return new RexCall( DocumentType.ofDoc(), mathOperators.get( key ), List.of( convertExpressionValue( bsonValue, rowType ) ) );
+            RexNode input = convertExpressionValue( bsonValue, rowType );
+            List<RexNode> arguments = bsonValue instanceof BsonArray array && array.size() == 1
+                    ? List.of( input, cluster.getRexBuilder().makeLiteral( true ) )
+                    : List.of( input );
+            return new RexCall( DocumentType.ofDoc(), mathOperators.get( key ), arguments );
         }
         String errorMsg = "After a " + String.join( ",", mathOperators.keySet() ) + " a list of literals or documents is needed.";
         if ( !bsonValue.isArray() ) {
@@ -2800,7 +2805,7 @@ public class MqlToAlgConverter {
      */
     private AlgNode combineProjection( BsonValue projectionValue, AlgNode node, AlgDataType rowType, boolean isAddFields, boolean isUnset ) {
         if ( isAddFields ) {
-            return combineAddFields( projectionValue, node, rowType );
+            return combineAddFields( projectionValue, node, rowType, false );
         }
         Map<String, RexNode> includes = new HashMap<>();
         List<String> excludes = new ArrayList<>();
@@ -2852,7 +2857,7 @@ public class MqlToAlgConverter {
     }
 
 
-    private AlgNode combineAddFields( BsonValue value, AlgNode node, AlgDataType rowType ) {
+    private AlgNode combineAddFields( BsonValue value, AlgNode node, AlgDataType rowType, boolean updating ) {
         if ( !(value instanceof BsonDocument fields) ) {
             throw new GenericRuntimeException( "$addFields requires a document" );
         }
@@ -2860,21 +2865,45 @@ public class MqlToAlgConverter {
             return node;
         }
         Map<String, RexNode> additions = new LinkedHashMap<>();
-        fields.forEach( ( name, expression ) -> {
-            if ( List.of( name.split( "\\.", -1 ) ).contains( "" ) ) {
-                throw new GenericRuntimeException( "Empty component in $addFields path: " + name );
+        fields.forEach( ( name, expression ) -> addProjectionAssignments( name, expression, rowType, additions ) );
+        for ( String name : additions.keySet() ) {
+            if ( updating && (name.equals( DocumentType.DOCUMENT_ID ) || name.startsWith( DocumentType.DOCUMENT_ID + "." )) ) {
+                throw new GenericRuntimeException( "The _id field is immutable." );
             }
             for ( int end = name.indexOf( '.' ); end >= 0; end = name.indexOf( '.', end + 1 ) ) {
-                if ( fields.containsKey( name.substring( 0, end ) ) ) {
+                if ( additions.containsKey( name.substring( 0, end ) ) ) {
                     throw new GenericRuntimeException( "Conflicting $addFields paths: " + name );
                 }
             }
-            RexNode fieldValue = expression.isString() && expression.asString().getValue().equals( "$$REMOVE" )
-                    ? getIdentifier( "$REMOVE", rowType )
-                    : convertExpressionValue( expression, rowType );
-            additions.put( name, fieldValue );
-        } );
+        }
         return LogicalDocumentProject.create( node, Map.of(), List.of(), additions );
+    }
+
+
+    private void addProjectionAssignments( String name, BsonValue expression, AlgDataType rowType, Map<String, RexNode> additions ) {
+        if ( List.of( name.split( "\\.", -1 ) ).contains( "" ) ) {
+            throw new GenericRuntimeException( "Empty component in $addFields path: " + name );
+        }
+        if ( expression instanceof BsonDocument nested ) {
+            if ( nested.isEmpty() ) {
+                throw new GenericRuntimeException( "$addFields requires $literal for an empty object value: " + name );
+            }
+            if ( !nested.getFirstKey().startsWith( "$" ) ) {
+                nested.forEach( ( key, value ) -> {
+                    if ( key.contains( "." ) || key.startsWith( "$" ) ) {
+                        throw new GenericRuntimeException( "Invalid field name in a nested $addFields specification: " + key );
+                    }
+                    addProjectionAssignments( name + "." + key, value, rowType, additions );
+                } );
+                return;
+            }
+        }
+        RexNode fieldValue = expression.isString() && expression.asString().getValue().equals( "$$REMOVE" )
+                ? getIdentifier( "$REMOVE", rowType )
+                : convertExpressionValue( expression, rowType );
+        if ( additions.putIfAbsent( name, fieldValue ) != null ) {
+            throw new GenericRuntimeException( "Conflicting $addFields paths: " + name );
+        }
     }
 
 
@@ -2890,11 +2919,11 @@ public class MqlToAlgConverter {
     private void translateProjection( AlgDataType rowType, boolean isUnset, Map<String, RexNode> includes, List<String> excludes, BsonDocument projection ) {
         for ( Entry<String, BsonValue> entry : projection.entrySet() ) {
             BsonValue value = entry.getValue();
-            if ( value.isNumber() ) {
-                // we have a simple projection; [name]: 1 (include) or [name]:0 (exclude)
-                if ( value.asNumber().intValue() == 1 ) {
+            if ( value.isNumber() || value.isBoolean() ) {
+                boolean include = value.isBoolean() ? value.asBoolean().getValue() : value.asNumber().doubleValue() != 0;
+                if ( include ) {
                     includes.put( entry.getKey(), getIdentifier( entry.getKey(), rowType ) );
-                } else if ( value.asNumber().intValue() == 0 ) {
+                } else {
                     excludes.add( entry.getKey() );
                 }
 
@@ -2905,18 +2934,10 @@ public class MqlToAlgConverter {
                         : convertExpressionReference( reference ) );
             } else if ( value.isDocument() && value.asDocument().size() == 1 && value.asDocument().getFirstKey().startsWith( "$" ) ) {
                 String func = value.asDocument().getFirstKey();
-                if ( mathOperators.containsKey( func ) ) {
-                    includes.put( entry.getKey(), convertMath( func, value.asDocument().get( func ), rowType ) );
-                } else if ( func.equals( "$arrayElemAt" ) ) {
-                    includes.put( entry.getKey(), convertArrayAt( value.asDocument().get( func ), rowType ) );
-                } else if ( func.equals( "$slice" ) ) {
+                if ( func.equals( "$slice" ) ) {
                     includes.put( entry.getKey(), convertSlice( entry.getKey(), value.asDocument().get( func ), rowType ) );
-                } else if ( func.equals( "$literal" ) ) {
-                    if ( value.asDocument().get( func ).isInt32() && value.asDocument().get( func ).asInt32().getValue() == 0 ) {
-                        excludes.add( entry.getKey() );
-                    } else {
-                        includes.put( entry.getKey(), getIdentifier( entry.getKey(), rowType ) );
-                    }
+                } else {
+                    includes.put( entry.getKey(), convertExpressionCall( value.asDocument(), rowType ) );
                 }
             } else if ( isUnset && value.isArray() ) {
                 for ( BsonValue bsonValue : value.asArray() ) {

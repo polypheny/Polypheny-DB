@@ -1652,6 +1652,8 @@ public enum OperatorName {
 
     MQL_UPDATE_INC( LangFunctionOperator.class ),
 
+    MQL_UPDATE_MUL( LangFunctionOperator.class ),
+
     MQL_UPDATE_MAX( LangFunctionOperator.class ),
 
     MQL_UPDATE_ADD_TO_SET( LangFunctionOperator.class ),
@@ -1683,6 +1685,7 @@ public enum OperatorName {
     MQL_MERGE_ADD( LangFunctionOperator.class ),
 
     MQL_PROJECT_INCLUDES( LangFunctionOperator.class ),
+    MQL_PROJECT_EXCLUDES( LangFunctionOperator.class ),
     MQL_PROJECT_FIELDS( LangFunctionOperator.class ),
 
     MQL_REPLACE_ROOT( LangFunctionOperator.class ),

@@ -28,6 +28,7 @@ import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.algebra.operators.OperatorName;
+import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.QueryLanguage;
@@ -87,7 +88,9 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
 
     public RexNode asSingleProject() {
         RexBuilder builder = getCluster().getRexBuilder();
-        RexNode doc = RexIndexRef.of( 0, DocumentType.ofId() );
+        // The Enumerable projection emits one BSON document, including when it has one named field.
+        AlgDataType documentType = DocumentType.ofId();
+        RexNode doc = RexIndexRef.of( 0, documentType );
         List<RexNode> nodes = new ArrayList<>();
         nodes.add( doc );
         // A null key replaces the root rather than projecting named fields.
@@ -106,11 +109,11 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
             } );
             nodes.add( projectionPaths( builder, retained ) );
             if ( computed.isEmpty() ) {
-                return builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_INCLUDES ), nodes );
+                return builder.makeCall( documentType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_INCLUDES ), nodes );
             }
             nodes.add( projectionPaths( builder, computed ) );
             nodes.addAll( expressions );
-            return builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_FIELDS ), nodes );
+            return builder.makeCall( documentType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_FIELDS ), nodes );
         }
 
         nodes.add( projectionPaths( builder, includes.keySet().stream().filter( Objects::nonNull ).toList() ) );
@@ -126,29 +129,25 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
                             builder.getTypeFactory().createArrayType( builder.getTypeFactory().createPolyType( PolyType.CHAR, 255 ), -1 ), PolyType.ARRAY ) );
             nodes.addAll( adds.entrySet().stream().filter( o -> Objects.nonNull( o.getKey() ) ).map( Entry::getValue ).toList() );
 
-            doc = builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_MERGE_ADD ), nodes );
+            doc = builder.makeCall( documentType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_MERGE_ADD ), nodes );
             return doc;
         }
 
         if ( !includes.isEmpty() ) {
-            doc = builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_MERGE ), nodes );
+            doc = builder.makeCall( documentType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_MERGE ), nodes );
 
             List<Entry<String, ? extends RexNode>> root = includes.entrySet().stream().filter( obj -> Objects.isNull( obj.getKey() ) ).collect( Collectors.toList() );
             if ( !root.isEmpty() ) {
-                return builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_REPLACE_ROOT ), root.get( 0 ).getValue() );
+                return builder.makeCall( documentType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_REPLACE_ROOT ), root.get( 0 ).getValue() );
             }
         }
 
         if ( !excludes.isEmpty() ) {
             doc = builder.makeCall(
-                    getTupleType(),
-                    OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_REMOVE ),
+                    documentType,
+                    OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_EXCLUDES ),
                     doc,
-                    builder.makeArray(
-                            builder.getTypeFactory().createArrayType(
-                                    builder.getTypeFactory().createArrayType( builder.getTypeFactory().createPolyType( PolyType.CHAR, 255 ), -1 ),
-                                    -1 ),
-                            excludes.stream().map( value -> PolyList.of( Arrays.stream( value.split( "\\." ) ).map( PolyString::of ).toList() ) ).collect( Collectors.toList() ) ) );
+                    projectionPaths( builder, excludes ) );
         }
 
         return doc;

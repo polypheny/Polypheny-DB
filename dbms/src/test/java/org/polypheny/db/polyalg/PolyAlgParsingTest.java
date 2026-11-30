@@ -27,7 +27,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterAll;
@@ -48,6 +50,7 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelFilter;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelSort;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.polyalg.PolyAlgRegistry;
 import org.polypheny.db.algebra.polyalg.parser.PolyAlgParser;
 import org.polypheny.db.algebra.polyalg.parser.PolyAlgToAlgConverter;
@@ -63,6 +66,7 @@ import org.polypheny.db.information.InformationPolyAlg;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
 import org.polypheny.db.languages.LanguageManager;
 import org.polypheny.db.languages.NodeParseException;
+import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.mql.MqlTestTemplate;
 import org.polypheny.db.plan.AlgCluster;
@@ -71,7 +75,9 @@ import org.polypheny.db.processing.ImplementationContext.ExecutedContext;
 import org.polypheny.db.processing.QueryContext;
 import org.polypheny.db.processing.QueryContext.TranslatedQueryContext;
 import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexNameRef;
+import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.routing.UiRoutingPageUtil;
 import org.polypheny.db.transaction.QueryAnalyzer;
 import org.polypheny.db.transaction.Statement;
@@ -409,6 +415,26 @@ public class PolyAlgParsingTest {
         assertEquals( "a", ((RexNameRef) project.adds.get( "b" )).getName() );
         String canonical = toPolyAlg( project );
         assertEqualAfterRoundtrip( canonical, buildFromPolyAlg( canonical ).alg );
+    }
+
+
+    @Test
+    public void documentProjectPreservesNestedFieldNamesThatLookLikeExpressions() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( "DOC_VALUES[docs={\"_id\":\"a\"}]" ).alg;
+        List<String> names = List.of( "0", "true", "null", "has space", "a@b", "quote\"and\\slash", "nested.0" );
+        Map<String, RexNode> additions = new LinkedHashMap<>();
+        var lookup = OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE );
+        for ( int i = 0; i < names.size(); i++ ) {
+            RexNameRef field = RexNameRef.create( names.get( i ), null, DocumentType.ofDoc() );
+            additions.put( "copied" + i, new RexCall( DocumentType.ofDoc(), lookup, List.of( field ) ) );
+        }
+        AlgNode project = LogicalDocumentProject.create( input, Map.of(), List.of(), additions );
+        LogicalDocumentProject roundTrip = (LogicalDocumentProject) buildFromPolyAlg( toPolyAlg( project ) ).alg;
+
+        for ( int i = 0; i < names.size(); i++ ) {
+            RexCall expression = (RexCall) roundTrip.adds.get( "copied" + i );
+            assertEquals( RexNameRef.create( names.get( i ), null, DocumentType.ofDoc() ), expression.operands.get( 0 ) );
+        }
     }
 
 

@@ -78,6 +78,22 @@ public class DocumentUtil {
     public static final String REPLACE_WHOLE_DOCUMENT = "";
 
 
+    public static int updateArrayPosition( String component ) {
+        int position = 0;
+        if ( component.isEmpty() ) {
+            return -1;
+        }
+        for ( int i = 0; i < component.length(); i++ ) {
+            int digit = component.charAt( i ) - '0';
+            if ( digit < 0 || digit > 9 || position > (Integer.MAX_VALUE - 1 - digit) / 10 ) {
+                return -1;
+            }
+            position = position * 10 + digit;
+        }
+        return position;
+    }
+
+
     public static boolean validateJson( String json ) {
         try {
             final ObjectMapper mapper = new ObjectMapper();
