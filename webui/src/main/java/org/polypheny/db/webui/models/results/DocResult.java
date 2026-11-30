@@ -43,7 +43,7 @@ public class DocResult extends Result<String, FieldDefinition> {
             @JsonProperty("highestPage") int highestPage,
             @JsonProperty("hasMore") boolean hasMore,
             @JsonProperty("language") QueryLanguage language,
-            @JsonProperty("affectedTuples") int affectedTuples,
+            @JsonProperty("affectedTuples") long affectedTuples,
             @JsonProperty("isRolledBack") boolean isRolledBack  ) {
         super(
                 dataModel,

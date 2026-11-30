@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.IntStream;
 import org.apache.commons.lang3.NotImplementedException;
+import org.bson.BsonArray;
 import org.polypheny.db.algebra.AlgCollation;
 import org.polypheny.db.algebra.AlgCollations;
 import org.polypheny.db.algebra.AlgDistribution;
@@ -44,6 +45,7 @@ import org.polypheny.db.algebra.core.common.Modify;
 import org.polypheny.db.algebra.fun.AggFunction;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration;
+import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamTag;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.Parameter;
 import org.polypheny.db.algebra.polyalg.PolyAlgRegistry;
@@ -280,7 +282,14 @@ public class PolyAlgToAlgConverter {
             case INTEGER -> new IntArg( exp.toInt( p.getTags() ) );
             case DOUBLE -> new DoubleArg( exp.toDouble( p.getTags() ) );
             case BOOLEAN -> new BooleanArg( exp.toBoolean() );
-            case STRING -> new StringArg( exp.toString() );
+            case STRING -> {
+                if ( p.getTags().contains( ParamTag.QUOTED_STRING ) && exp.isSingleLiteral()
+                        && exp.getLastLiteral().getType() == LiteralType.QUOTED ) {
+                    String value = BsonArray.parse( "[" + exp.getLastLiteral() + "]" ).get( 0 ).asString().getValue();
+                    yield new StringArg( value );
+                }
+                yield new StringArg( exp.toString() );
+            }
             case REX -> {
                 RexNode node = convertRexNode( exp, ctx );
                 yield new RexArg( node, alias == null ? exp.getDefaultAlias() : alias );
@@ -536,7 +545,10 @@ public class PolyAlgToAlgConverter {
     private AlgFieldCollation convertCollation( PolyAlgExpression exp, Context ctx ) {
         List<PolyAlgLiteral> literals = exp.getLiterals();
         int size = literals.size();
-        int fieldIndex = ctx.getFieldOrdinalOrThrow( literals.get( 0 ).toString() );
+        PolyAlgLiteral field = literals.get( 0 );
+        int fieldIndex = ctx.dataModel == DataModel.DOCUMENT && field.getType() == LiteralType.NUMBER
+                ? Integer.parseInt( field.toString() )
+                : ctx.getFieldOrdinalOrThrow( field.toString() );
         return switch ( size ) {
             case 1 -> new AlgFieldCollation( fieldIndex );
             case 2 -> new AlgFieldCollation( fieldIndex, literals.get( 1 ).toDirection() );

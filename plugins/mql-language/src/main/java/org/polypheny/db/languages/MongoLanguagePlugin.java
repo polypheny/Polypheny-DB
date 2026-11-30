@@ -152,9 +152,11 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.MQL_TYPE_MATCH, new LangFunctionOperator( "MQL_TYPE_MATCH", Kind.MQL_TYPE_MATCH, PolyType.BOOLEAN ) );
 
         register( OperatorName.MQL_QUERY_VALUE, new LangFunctionOperator( "MQL_QUERY_VALUE", Kind.MQL_QUERY_VALUE, PolyType.DOCUMENT ) );
+        register( OperatorName.MQL_SORT_QUERY_VALUE, new LangFunctionOperator( OperatorName.MQL_SORT_QUERY_VALUE.name(), Kind.OTHER, PolyType.DOCUMENT ) );
         register( OperatorName.MQL_MATCH_QUERY_VALUE, new LangFunctionOperator( "MQL_MATCH_QUERY_VALUE", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
 
         register( OperatorName.MQL_DIVIDE, new LangFunctionOperator( "MQL_DIVIDE", Kind.DIVIDE, PolyType.DOCUMENT ) );
+        register( OperatorName.MQL_AGG_NUMERIC, new LangFunctionOperator( "MQL_AGG_NUMERIC", Kind.OTHER_FUNCTION, PolyType.DOUBLE ) );
 
         register( OperatorName.MQL_SLICE, new LangFunctionOperator( "MQL_SLICE", Kind.MQL_SLICE, PolyType.DOCUMENT ) );
 
@@ -199,6 +201,7 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.MQL_REPLACE_ROOT, new LangFunctionOperator( OperatorName.MQL_REPLACE_ROOT.name(), Kind.OTHER, PolyType.DOCUMENT ) );
 
         register( OperatorName.MQL_PROJECT_INCLUDES, new LangFunctionOperator( OperatorName.MQL_PROJECT_INCLUDES.name(), Kind.OTHER, PolyType.DOCUMENT ) );
+        register( OperatorName.MQL_PROJECT_FIELDS, new LangFunctionOperator( OperatorName.MQL_PROJECT_FIELDS.name(), Kind.OTHER, PolyType.DOCUMENT ) );
 
         register( OperatorName.DESERIALIZE, new DeserializeFunctionOperator( "DESERIALIZE_DOC" ) );
 

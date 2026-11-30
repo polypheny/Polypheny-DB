@@ -1632,10 +1632,13 @@ public enum OperatorName {
     MQL_TYPE_MATCH( LangFunctionOperator.class ),
 
     MQL_QUERY_VALUE( LangFunctionOperator.class ),
+    MQL_SORT_QUERY_VALUE( LangFunctionOperator.class ),
 
     MQL_MATCH_QUERY_VALUE( LangFunctionOperator.class ),
 
     MQL_DIVIDE( LangFunctionOperator.class ),
+
+    MQL_AGG_NUMERIC( LangFunctionOperator.class ),
 
     MQL_SLICE( LangFunctionOperator.class ),
 
@@ -1676,6 +1679,7 @@ public enum OperatorName {
     MQL_MERGE_ADD( LangFunctionOperator.class ),
 
     MQL_PROJECT_INCLUDES( LangFunctionOperator.class ),
+    MQL_PROJECT_FIELDS( LangFunctionOperator.class ),
 
     MQL_REPLACE_ROOT( LangFunctionOperator.class ),
 

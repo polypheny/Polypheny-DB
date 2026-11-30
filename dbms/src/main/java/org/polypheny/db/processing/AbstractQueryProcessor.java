@@ -1013,6 +1013,14 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
 
     private List<ProposedRoutingPlan> routeDocument( AlgRoot logicalRoot, LogicalQueryInformation queryInformation, DmlRouter dmlRouter ) {
+        if ( logicalRoot.alg instanceof LogicalConditionalExecute conditional
+                && conditional.getRight() instanceof LogicalDocumentModify modify ) {
+            RoutedAlgBuilder builder = RoutedAlgBuilder.create( statement, logicalRoot.alg.getCluster() );
+            AlgNode check = RoutingManager.getInstance().getRouters().get( 0 ).routeDocument( builder, conditional.getLeft(), statement );
+            AlgNode action = dmlRouter.routeDocumentDml( modify, statement, null, null );
+            AlgNode routed = LogicalConditionalExecute.create( builder.stackSize() == 0 ? check : builder.build(), action, conditional );
+            return List.of( new ProposedRoutingPlanImpl( routed, logicalRoot, queryInformation.getQueryHash() ) );
+        }
         if ( logicalRoot.alg instanceof LogicalDocumentModify logicalDocumentModify ) {
             AlgNode routedDml = dmlRouter.routeDocumentDml( logicalDocumentModify, statement, null, null );
             return Lists.newArrayList( new ProposedRoutingPlanImpl( routedDml, logicalRoot, queryInformation.getQueryHash() ) );
@@ -1039,6 +1047,14 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
 
     private Pair<AlgRoot, AlgDataType> parameterize( AlgRoot routedRoot, AlgDataType parameterRowType ) {
+        if ( routedRoot.kind == Kind.INSERT && routedRoot.getModel() == ModelTrait.DOCUMENT
+                && routedRoot.alg instanceof LogicalConditionalExecute conditional ) {
+            // The duplicate check is evaluated once for the whole batch. Its literal IDs
+            // must not be added as single-row parameters beside the per-document parameters.
+            Pair<AlgRoot, AlgDataType> action = parameterize( routedRoot.withAlg( conditional.getRight() ), parameterRowType );
+            AlgNode guarded = LogicalConditionalExecute.create( conditional.getLeft(), action.left.alg, conditional );
+            return Pair.of( routedRoot.withAlg( guarded ), action.right );
+        }
         AlgNode routed = routedRoot.alg;
         List<AlgDataType> parameterRowTypeList = new ArrayList<>();
         parameterRowType.getFields().forEach( algDataTypeField -> parameterRowTypeList.add( algDataTypeField.getType() ) );

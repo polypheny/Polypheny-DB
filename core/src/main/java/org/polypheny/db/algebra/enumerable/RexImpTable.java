@@ -1120,11 +1120,13 @@ public class RexImpTable {
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_QUERY_VALUE ), BuiltInMethod.MQL_QUERY_VALUE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MATCH_QUERY_VALUE ), BuiltInMethod.MQL_MATCH_QUERY_VALUE.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_DIVIDE ), BuiltInMethod.MQL_DIVIDE.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_AGG_NUMERIC ), BuiltInMethod.MQL_AGG_NUMERIC.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SORT_QUERY_VALUE ), BuiltInMethod.MQL_SORT_QUERY_VALUE.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_ADD_FIELDS ), BuiltInMethod.MQL_ADD_FIELDS.method, NullPolicy.STRICT );
 
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MIN ), BuiltInMethod.MQL_UPDATE_MIN.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MAX ), BuiltInMethod.MQL_UPDATE_MAX.method, NullPolicy.STRICT );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_ADD_TO_SET ), BuiltInMethod.MQL_UPDATE_ADD_TO_SET.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_ADD_TO_SET ), BuiltInMethod.MQL_UPDATE_ADD_TO_SET.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_RENAME ), BuiltInMethod.MQL_UPDATE_RENAME.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_REPLACE ), BuiltInMethod.MQL_UPDATE_REPLACE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_REMOVE ), BuiltInMethod.MQL_REMOVE.method, NullPolicy.STRICT );
@@ -1132,6 +1134,7 @@ public class RexImpTable {
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE ), BuiltInMethod.MQL_MERGE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE_ADD ), BuiltInMethod.MQL_MERGE_ADD.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_INCLUDES ), BuiltInMethod.MQL_PROJECT_INCLUDES.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_FIELDS ), BuiltInMethod.MQL_PROJECT_FIELDS.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_REPLACE_ROOT ), BuiltInMethod.MQL_REPLACE_ROOT.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_NOT_UNSET ), BuiltInMethod.MQL_NOT_UNSET.method, NullPolicy.STRICT );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_INTERSECTS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_INTERSECTS.method ), false );
@@ -2734,9 +2737,11 @@ public class RexImpTable {
             }
             predicate.add( Expressions.return_( null, Expressions.convert_( matches, Boolean.class ) ) );
 
+            boolean objectForm = call.operands.size() > 2 && MqlFunctions.isObjectElemMatch(
+                    translator.deref( call.operands.get( 2 ) ).unwrapOrThrow( RexLiteral.class ).value.asString().value );
             Expression array = translator.translate( call.operands.get( 0 ), NullAs.NOT_POSSIBLE, null );
             return nullAs.handle( Expressions.call( BuiltInMethod.MQL_ELEM_MATCH.method, array,
-                    Expressions.lambda( Function1.class, predicate.toBlock(), element ) ) );
+                    Expressions.lambda( Function1.class, predicate.toBlock(), element ), Expressions.constant( objectForm ) ) );
         }
 
 

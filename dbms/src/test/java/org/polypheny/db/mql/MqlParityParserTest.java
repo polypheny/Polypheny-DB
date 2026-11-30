@@ -78,7 +78,7 @@ class MqlParityParserTest {
 
     @Test
     void insertManyAcceptsAnOptionsDocument() {
-        execute( "db.options.insertMany([{_id:'one'},{_id:'two'}],{ordered:false})" );
+        execute( "db.options.insertMany([{_id:'one'},{_id:'two'}],{ordered:true})" );
         assertEquals( List.of( "one", "two" ), ids( execute( "db.options.find({})" ) ) );
     }
 

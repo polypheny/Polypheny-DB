@@ -90,17 +90,30 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
         RexNode doc = RexIndexRef.of( 0, DocumentType.ofId() );
         List<RexNode> nodes = new ArrayList<>();
         nodes.add( doc );
-        // null key is replaceRoot
-        nodes.add(
-                builder.makeLiteral(
-                        PolyList.copyOf( includes.keySet().stream().filter( Objects::nonNull ).map( v -> PolyList.copyOf( Arrays.stream( v.split( "\\." ) ).map( PolyString::of ).toList() ) )
-                                .toList() ),
-                        builder.getTypeFactory().createArrayType( builder.getTypeFactory().createPolyType( PolyType.CHAR, 255 ), -1 ), PolyType.ARRAY ) );
+        // A null key replaces the root rather than projecting named fields.
         boolean inclusionExcludesId = excludes.equals( List.of( DocumentType.DOCUMENT_ID ) ) && !includes.containsKey( DocumentType.DOCUMENT_ID );
-        if ( !includes.isEmpty() && adds.isEmpty() && (excludes.isEmpty() || inclusionExcludesId) && includes.entrySet().stream().allMatch( entry ->
-                entry.getValue() instanceof RexNameRef ref && ref.getIndex().isEmpty() && ref.getName().equals( entry.getKey() ) ) ) {
-            return builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_INCLUDES ), nodes );
+        if ( !includes.isEmpty() && includes.keySet().stream().noneMatch( Objects::isNull ) && adds.isEmpty() && (excludes.isEmpty() || inclusionExcludesId) ) {
+            List<String> retained = new ArrayList<>();
+            List<String> computed = new ArrayList<>();
+            List<RexNode> expressions = new ArrayList<>();
+            includes.forEach( ( name, expression ) -> {
+                if ( expression instanceof RexNameRef ref && ref.getIndex().isEmpty() && ref.getName().equals( name ) ) {
+                    retained.add( name );
+                } else {
+                    computed.add( name );
+                    expressions.add( expression );
+                }
+            } );
+            nodes.add( projectionPaths( builder, retained ) );
+            if ( computed.isEmpty() ) {
+                return builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_INCLUDES ), nodes );
+            }
+            nodes.add( projectionPaths( builder, computed ) );
+            nodes.addAll( expressions );
+            return builder.makeCall( getTupleType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_FIELDS ), nodes );
         }
+
+        nodes.add( projectionPaths( builder, includes.keySet().stream().filter( Objects::nonNull ).toList() ) );
         nodes.addAll( includes.entrySet().stream().filter( o -> Objects.nonNull( o.getKey() ) ).map( Entry::getValue ).toList() );
 
         if ( !adds.isEmpty() ) {
@@ -139,6 +152,15 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
         }
 
         return doc;
+    }
+
+
+    private RexNode projectionPaths( RexBuilder builder, List<String> fields ) {
+        return builder.makeLiteral(
+                PolyList.copyOf( fields.stream()
+                        .map( field -> PolyList.copyOf( Arrays.stream( field.split( "\\." ) ).map( PolyString::of ).toList() ) )
+                        .toList() ),
+                builder.getTypeFactory().createArrayType( builder.getTypeFactory().createPolyType( PolyType.CHAR, 255 ), -1 ), PolyType.ARRAY );
     }
 
 

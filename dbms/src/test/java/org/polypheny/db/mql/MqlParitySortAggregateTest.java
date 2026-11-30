@@ -89,6 +89,48 @@ class MqlParitySortAggregateTest {
 
 
     @Test
+    void sortsDottedArrayPathsByTerminalValues() {
+        MqlTestTemplate.createCollection( "arraypaths", NAMESPACE );
+        execute( """
+                db.arraypaths.insertMany([
+                  {_id:'direct',a:{k:0}},
+                  {_id:'array',a:[{k:4},{k:-1}]},
+                  {_id:'partial',a:[{}, {k:-2}]},
+                  {_id:'missing'},
+                  {_id:'scalar',a:[5, {k:-3}]},
+                  {_id:'nested',a:[[{k:-4}]]},
+                  {_id:'terminal',a:[{k:[7,-9]},{k:[4,-7]}]},
+                  {_id:'both',a:[{k:[]}, {k:-8}]},
+                  {_id:'emptyIntermediate',a:[]},
+                  {_id:'emptyTerminal',a:{k:[]}},
+                  {_id:'null',a:{k:null}}
+                ])
+                """ );
+
+        assertIds( List.of( "both", "emptyTerminal", "emptyIntermediate", "missing", "nested", "null", "partial", "scalar", "terminal", "array", "direct" ),
+                "db.arraypaths.aggregate([{$sort:{'a.k':1,_id:1}}])" );
+        assertIds( List.of( "terminal", "array", "direct", "partial", "scalar", "both", "emptyIntermediate", "missing", "nested", "null", "emptyTerminal" ),
+                "db.arraypaths.aggregate([{$sort:{'a.k':-1,_id:1}}])" );
+    }
+
+
+    @Test
+    void combinesInclusionAndComputedProjectionPaths() {
+        MqlTestTemplate.createCollection( "projects", NAMESPACE );
+        execute( "db.projects.insert({_id:'a',a:[{b:2},{b:3},5,[{b:8}]],x:4})" );
+
+        assertEquals( List.of( BsonDocument.parse( "{_id:'a',a:[{b:2},{b:3},[{b:8}]],z:4}" ) ),
+                documents( "db.projects.aggregate([{$project:{'a.b':1,z:'$x'}}])" ) );
+        assertEquals( List.of( BsonDocument.parse( "{_id:'a',a:[{b:2,c:4},{b:3,c:4},{c:4},[{b:8,c:4}]]}" ) ),
+                documents( "db.projects.aggregate([{$project:{'a.b':1,'a.c':'$x'}}])" ) );
+        assertEquals( List.of( BsonDocument.parse( "{_id:'a',a:[{b:[2,3]},{b:[2,3]},{b:[2,3]},[{b:[2,3]}]]}" ) ),
+                documents( "db.projects.aggregate([{$project:{'a.b':'$a.b'}}])" ) );
+        assertEquals( List.of( BsonDocument.parse( "{v:[2,3],missing:{}}" ) ),
+                documents( "db.projects.aggregate([{$project:{_id:0,v:'$a.b','missing.field':'$absent'}}])" ) );
+    }
+
+
+    @Test
     void distinguishesCountDocumentsFromEmptyAggregation() {
         MqlTestTemplate.createCollection( "counts", NAMESPACE );
         assertEquals( List.of( BsonDocument.parse( "{count:0}" ) ), documents( "db.counts.countDocuments({})" ) );

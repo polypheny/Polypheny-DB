@@ -146,22 +146,114 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
         RexToMongoTranslator translator = new RexToMongoTranslator( List.of(), implementor, DataModel.DOCUMENT );
         BsonDocument fields = new BsonDocument();
         updates.forEach( ( name, value ) -> fields.put( name, translateUpdateExpression( value, translator ) ) );
-        implementor.operations.add( new BsonDocument( "$set", fields ) );
+        implementor.operations.add( setStage( fields ) );
 
-        // MongoDB update pipelines do not accept $rename. Keep the target if the source is missing.
+        // Apply modifier path semantics rather than aggregation's array traversal and scalar replacement.
         renames.forEach( ( source, target ) -> {
             if ( !source.equals( target ) ) {
-                BsonString sourcePath = new BsonString( "$" + source );
-                BsonString targetPath = new BsonString( "$" + target );
-                BsonDocument missing = new BsonDocument( "$eq", new BsonArray( List.of( new BsonDocument( "$type", sourcePath ), new BsonString( "missing" ) ) ) );
-                BsonDocument value = new BsonDocument( "$cond", new BsonArray( List.of( missing, targetPath, sourcePath ) ) );
-                implementor.operations.add( new BsonDocument( "$set", new BsonDocument( target, value ) ) );
-                implementor.operations.add( new BsonDocument( "$unset", new BsonString( source ) ) );
+                implementor.operations.add( renameStage( source, target ) );
             }
         } );
-        if ( !removes.isEmpty() ) {
-            implementor.operations.add( new BsonDocument( "$unset", new BsonArray( removes.stream().map( BsonString::new ).toList() ) ) );
+        for ( String path : removes ) {
+            implementor.operations.add( new BsonDocument( "$replaceWith", removeAtPath( "$$ROOT", path.split( "\\.", -1 ), 0 ) ) );
         }
+    }
+
+
+    private static BsonDocument setStage( BsonDocument fields ) {
+        if ( fields.keySet().stream().noneMatch( path -> path.contains( "." ) ) ) {
+            return new BsonDocument( "$set", fields );
+        }
+        // Evaluate each update expression against the input before applying modifier paths.
+        BsonDocument values = new BsonDocument();
+        BsonValue document = new BsonString( "$$ROOT" );
+        int index = 0;
+        for ( var field : fields.entrySet() ) {
+            String name = "updateValue" + index;
+            String parent = "updateDocument" + index;
+            values.put( name, field.getValue() );
+            String[] path = field.getKey().split( "\\.", -1 );
+            document = let( parent, document, setAtPath( "$$" + parent, path, 0, new BsonString( "$$" + name ) ) );
+            index++;
+        }
+        return new BsonDocument( "$replaceWith", new BsonDocument( "$let", new BsonDocument( "vars", values ).append( "in", document ) ) );
+    }
+
+
+    private static BsonDocument renameStage( String source, String target ) {
+        String[] sourcePath = source.split( "\\.", -1 );
+        String[] targetPath = target.split( "\\.", -1 );
+        BsonString root = new BsonString( "$$ROOT" );
+        BsonString sourceValue = new BsonString( "$$sourceValue" );
+        BsonValue read = readAtPath( root, sourcePath, 0 );
+        BsonValue remove = removeAtPath( root.getValue(), sourcePath, 0 );
+        BsonValue write = setAtPath( "$$withoutSource", targetPath, 0, sourceValue );
+        BsonValue rename = let( "withoutSource", remove, write );
+        return new BsonDocument( "$replaceWith", let( "sourceValue", read,
+                arguments( "$cond", hasType( sourceValue, "missing" ), root, rename ) ) );
+    }
+
+
+    private static BsonValue readAtPath( BsonString parent, String[] path, int offset ) {
+        BsonString field = new BsonString( parent.getValue() + "." + path[offset] );
+        if ( offset == path.length - 1 ) {
+            return field;
+        }
+        return arguments( "$cond", hasType( field, "object" ), readAtPath( field, path, offset + 1 ), new BsonString( "$$REMOVE" ) );
+    }
+
+
+    private static BsonDocument removeAtPath( String parent, String[] path, int offset ) {
+        String name = path[offset];
+        BsonString document = new BsonString( parent );
+        if ( offset == path.length - 1 ) {
+            BsonDocument fields = new BsonDocument( "$objectToArray", document );
+            BsonDocument otherFields = new BsonDocument( "$filter", new BsonDocument( "input", fields )
+                    .append( "as", new BsonString( "property" ) )
+                    .append( "cond", arguments( "$ne", new BsonString( "$$property.k" ), new BsonDocument( "$literal", new BsonString( name ) ) ) ) );
+            return new BsonDocument( "$arrayToObject", otherFields );
+        }
+        String child = parent + "." + name;
+        BsonValue updatedChild = removeAtPath( child, path, offset + 1 );
+        return arguments( "$cond", hasType( new BsonString( child ), "object" ), mergeField( document, name, updatedChild ), document );
+    }
+
+
+    private static BsonDocument setAtPath( String parent, String[] path, int offset, BsonValue value ) {
+        String name = path[offset];
+        BsonString document = new BsonString( parent );
+        if ( offset == path.length - 1 ) {
+            return mergeField( document, name, value );
+        }
+        BsonString previous = new BsonString( parent + "." + name );
+        String variable = "destinationParent" + offset;
+        BsonString child = new BsonString( "$$" + variable );
+        BsonValue destination = arguments( "$cond", hasType( previous, "missing" ), new BsonDocument(), previous );
+        BsonValue updatedChild = setAtPath( child.getValue(), path, offset + 1, value );
+        // Force MongoDB to reject the update on a non-document destination instead of replacing it.
+        BsonDocument invalidDestination = new BsonDocument( "$toInt", new BsonDocument( "$type", child ) );
+        return let( variable, destination,
+                arguments( "$cond", hasType( child, "object" ), mergeField( document, name, updatedChild ), invalidDestination ) );
+    }
+
+
+    private static BsonDocument mergeField( BsonString document, String field, BsonValue value ) {
+        return arguments( "$mergeObjects", document, new BsonDocument( field, value ) );
+    }
+
+
+    private static BsonDocument hasType( BsonValue value, String type ) {
+        return arguments( "$eq", new BsonDocument( "$type", value ), new BsonString( type ) );
+    }
+
+
+    private static BsonDocument let( String name, BsonValue value, BsonValue expression ) {
+        return new BsonDocument( "$let", new BsonDocument( "vars", new BsonDocument( name, value ) ).append( "in", expression ) );
+    }
+
+
+    private static BsonDocument arguments( String operator, BsonValue... values ) {
+        return new BsonDocument( operator, new BsonArray( List.of( values ) ) );
     }
 
 

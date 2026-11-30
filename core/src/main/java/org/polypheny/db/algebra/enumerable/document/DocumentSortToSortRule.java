@@ -21,6 +21,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.polypheny.db.algebra.AlgCollation;
 import org.polypheny.db.algebra.AlgCollations;
+import org.polypheny.db.algebra.AlgFieldCollation;
 import org.polypheny.db.algebra.enumerable.document.DocumentFilterToCalcRule.NameRefReplacer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
@@ -64,7 +65,7 @@ public class DocumentSortToSortRule extends AlgOptRule {
                     Stream.of(
                             RexIndexRef.of( 0, DocumentType.ofId().asRelational().getFields() ),
                             RexIndexRef.of( 1, DocumentType.ofId().asRelational().getFields() ) ),
-                    sort.fieldExps.stream().map( key -> sortKey( key, sort, visitor ) ) ).toList();
+                    IntStream.range( 0, sort.fieldExps.size() ).mapToObj( index -> sortKey( index, sort, visitor ) ) ).toList();
             builder.push( LogicalRelProject.create( builder.build(), inputs, IntStream.range( 0, inputs.size() ).mapToObj( i -> "in" + i ).toList() ) );
             collation = AlgCollations.shift( collation, DocumentType.ofRelational().getFieldCount() );
         }
@@ -82,15 +83,28 @@ public class DocumentSortToSortRule extends AlgOptRule {
     }
 
 
-    private RexNode sortKey( RexNode key, LogicalDocumentSort sort, NameRefReplacer visitor ) {
-        if ( key instanceof RexNameRef reference && !reference.names.isEmpty() && DocumentType.DOCUMENT_ID.equals( reference.names.get( 0 ) ) ) {
-            // The model transform stores _id separately from _data and serializes both columns as typed JSON.
-            return new RexCall( key.getType(),
-                    OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE ),
-                    RexIndexRef.of( 0, DocumentType.ofRelational().getFields() ),
-                    DocumentUtil.getArrayLiteral( reference.names.subList( 1, reference.names.size() ), sort.getCluster() ) );
+    private RexNode sortKey( int index, LogicalDocumentSort sort, NameRefReplacer visitor ) {
+        RexNode key = sort.fieldExps.get( index );
+        if ( !(key instanceof RexNameRef reference) || reference.names.isEmpty() ) {
+            return key.accept( visitor );
         }
-        return key.accept( visitor );
+        boolean id = DocumentType.DOCUMENT_ID.equals( reference.names.get( 0 ) );
+        if ( reference.names.size() == 1 && !id ) {
+            return key.accept( visitor );
+        }
+
+        // The model transform stores _id separately from _data and serializes both columns as typed JSON.
+        List<String> path = id ? reference.names.subList( 1, reference.names.size() ) : reference.names;
+        RexIndexRef source = RexIndexRef.of( id ? 0 : 1, DocumentType.ofRelational().getFields() );
+        RexNode fields = DocumentUtil.getArrayLiteral( path, sort.getCluster() );
+        if ( path.isEmpty() ) {
+            return new RexCall( key.getType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE ), source, fields );
+        }
+        boolean descending = sort.collation.getFieldCollations().stream()
+                .filter( field -> field.getFieldIndex() == index ).findFirst()
+                .map( AlgFieldCollation::getDirection ).map( AlgFieldCollation.Direction::isDescending ).orElse( false );
+        return new RexCall( key.getType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_SORT_QUERY_VALUE ),
+                source, fields, sort.getCluster().getRexBuilder().makeLiteral( descending ) );
     }
 
 }

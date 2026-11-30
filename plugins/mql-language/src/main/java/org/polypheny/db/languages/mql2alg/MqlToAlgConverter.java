@@ -25,11 +25,13 @@ import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
@@ -41,6 +43,7 @@ import org.bson.BsonInt32;
 import org.bson.BsonNumber;
 import org.bson.BsonRegularExpression;
 import org.bson.BsonString;
+import org.bson.BsonType;
 import org.bson.BsonValue;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -59,10 +62,12 @@ import org.polypheny.db.algebra.core.CorrelationId;
 import org.polypheny.db.algebra.core.LaxAggregateCall;
 import org.polypheny.db.algebra.core.document.DocumentAggregate.OutputMode;
 import org.polypheny.db.algebra.core.Values;
+import org.polypheny.db.algebra.core.common.ConditionalExecute.Condition;
 import org.polypheny.db.algebra.core.common.Modify;
 import org.polypheny.db.algebra.core.common.Modify.Operation;
 import org.polypheny.db.algebra.core.document.DocumentProject;
 import org.polypheny.db.algebra.fun.AggFunction;
+import org.polypheny.db.algebra.logical.common.LogicalConditionalExecute;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentAggregate;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentModify;
@@ -171,7 +176,7 @@ public class MqlToAlgConverter {
         //$push
         put( "$stdDevPop", OperatorRegistry.getAgg( OperatorName.STDDEV_POP ) );
         put( "$stdDevSamp", OperatorRegistry.getAgg( OperatorName.STDDEV_SAMP ) );
-        put( "$sum", OperatorRegistry.getAgg( OperatorName.SUM ) );
+        put( "$sum", OperatorRegistry.getAgg( OperatorName.SUM0 ) );
     }};
     private static final Map<String, Operator> singleMathOperators = new HashMap<>() {{
         put( "$abs", OperatorRegistry.get( OperatorName.ABS ) );
@@ -344,7 +349,7 @@ public class MqlToAlgConverter {
                 yield AlgRoot.of( aggregate, Kind.SELECT ).withResultKind( ResultKind.DOCUMENTS );
             }
             /// dmls
-            case INSERT -> AlgRoot.of( convertInsert( (MqlInsert) query, entity ), Kind.INSERT );
+            case INSERT -> AlgRoot.of( convertInsert( (MqlInsert) query, entity, node ), Kind.INSERT );
             case DELETE, FIND_DELETE -> AlgRoot.of( convertDelete( (MqlDelete) query, entity, node ), Kind.DELETE );
             case UPDATE -> AlgRoot.of( convertUpdate( (MqlUpdate) query, entity, node ), Kind.UPDATE );
             default -> throw new IllegalStateException( "Unexpected value: " + kind );
@@ -754,14 +759,32 @@ public class MqlToAlgConverter {
      * @param entity the table/collection into which the values are inserted
      * @return the modified AlgNode
      */
-    private AlgNode convertInsert( MqlInsert query, Entity entity ) {
-        return LogicalDocumentModify.create(
+    private AlgNode convertInsert( MqlInsert query, Entity entity, AlgNode scan ) {
+        if ( !query.isOrdered() ) {
+            throw new GenericRuntimeException( "Unordered inserts are not supported for atomic MQL batches." );
+        }
+        Set<BsonValue> explicitIds = new LinkedHashSet<>();
+        for ( BsonValue value : query.getValues() ) {
+            BsonValue id = value.asDocument().get( DocumentType.DOCUMENT_ID );
+            if ( id != null && !explicitIds.add( id ) ) {
+                throw new GenericRuntimeException( "Duplicate _id in insert." );
+            }
+        }
+        AlgNode insert = LogicalDocumentModify.create(
                 entity,
                 convertMultipleValues( query.getValues() ),
                 Modify.Operation.INSERT,
                 null,
                 null,
                 null );
+        if ( explicitIds.isEmpty() ) {
+            return insert;
+        }
+        BsonDocument filter = new BsonDocument( DocumentType.DOCUMENT_ID,
+                new BsonDocument( "$in", new BsonArray( List.copyOf( explicitIds ) ) ) );
+        AlgNode duplicates = wrapLimit( combineFilter( filter, scan, scan.getTupleType() ), 1 );
+        return LogicalConditionalExecute.create( duplicates, insert, Condition.EQUAL_TO_ZERO,
+                GenericRuntimeException.class, "Duplicate _id in insert." );
     }
 
 
@@ -808,10 +831,10 @@ public class MqlToAlgConverter {
     private AlgNode convertAggregate( MqlAggregate query, AlgDataType rowType, AlgNode node ) {
 
         for ( BsonValue value : query.getPipeline() ) {
-            if ( !value.isDocument() && ((BsonDocument) value).size() > 1 ) {
-                throw new GenericRuntimeException( "The aggregation pipeline is not used correctly." );
+            if ( !(value instanceof BsonDocument stage) || stage.size() != 1 ) {
+                throw new GenericRuntimeException( "Each aggregation stage must be a document with exactly one operator." );
             }
-            switch ( ((BsonDocument) value).getFirstKey() ) {
+            switch ( stage.getFirstKey() ) {
                 case "$match":
                     node = combineFilter( value.asDocument().getDocument( "$match" ), node, rowType );
                     node.getTupleType();
@@ -1566,7 +1589,7 @@ public class MqlToAlgConverter {
                         // we lose context to the parent and have to "drop it" as we move into $subtract or $eq
                         id = getIdentifier( parentKey, rowType );
                     }
-                    RexNode node = convertMath( key, null, bsonValue, rowType );
+                    RexNode node = convertMath( key, bsonValue, rowType );
                     if ( losesContext && id != null ) {
                         AlgDataType type = cluster.getTypeFactory().createPolyType( PolyType.BOOLEAN );
                         return new RexCall( type, OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_EQUALS ), Arrays.asList( id, node ) );
@@ -1690,7 +1713,7 @@ public class MqlToAlgConverter {
     }
 
 
-    private RexNode convertMath( String key, String parentKey, BsonValue bsonValue, AlgDataType rowType ) {
+    private RexNode convertMath( String key, BsonValue bsonValue, AlgDataType rowType ) {
         if ( key.equals( "$literal" ) ) {
             return convertLiteral( bsonValue );
         }
@@ -1698,7 +1721,8 @@ public class MqlToAlgConverter {
         if ( !bsonValue.isArray() ) {
             throw new GenericRuntimeException( errorMsg );
         }
-        List<RexNode> nodes = convertArray( parentKey, bsonValue.asArray(), true, rowType, errorMsg );
+        List<RexNode> nodes = bsonValue.asArray().stream().map( operand -> convertExpressionValue( operand, rowType ) )
+                .collect( Collectors.toCollection( ArrayList::new ) );
         return getMathCall( key, nodes );
     }
 
@@ -1710,6 +1734,9 @@ public class MqlToAlgConverter {
                 throw new GenericRuntimeException( "$divide requires exactly two operands" );
             }
             return new RexCall( DocumentType.ofDoc(), operator, operands );
+        }
+        if ( operator.getOperatorName() == OperatorName.MULTIPLY && operands.size() > 2 ) {
+            return operands.stream().reduce( (left, right) -> new RexCall( any, operator, List.of( left, right ) ) ).orElseThrow();
         }
         return getFixedCall( operands, operator, PolyType.ANY );
     }
@@ -2535,7 +2562,9 @@ public class MqlToAlgConverter {
             subElement = outerElement;
         }
 
-        RexNode op = getFixedCall( nodes, OperatorRegistry.get( OperatorName.AND ), PolyType.BOOLEAN );
+        RexNode op = nodes.isEmpty()
+                ? cluster.getRexBuilder().makeLiteral( true )
+                : getFixedCall( nodes, OperatorRegistry.get( OperatorName.AND ), PolyType.BOOLEAN );
 
         return new RexCall( cluster.getTypeFactory().createPolyType( PolyType.BOOLEAN ),
                 OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_ELEM_MATCH ),
@@ -2588,29 +2617,30 @@ public class MqlToAlgConverter {
      * @return a node with the applied filter
      */
     private RexNode convertType( BsonValue value, String parentKey, AlgDataType rowType ) {
-        String errorMsg = "$type needs either a array of type names or numbers or a single number";
-        RexCall types;
-        if ( value.isArray() ) {
-            List<Integer> numbers = new ArrayList<>();
-            for ( BsonValue bsonValue : value.asArray() ) {
-                if ( bsonValue.isString() || bsonValue.isNumber() ) {
-                    numbers.add( bsonValue.isNumber() ? bsonValue.asNumber().intValue() : DocumentUtil.getTypeNumber( bsonValue.asString().getValue() ) );
-                } else {
-                    throw new GenericRuntimeException( errorMsg );
-                }
-            }
-            types = getIntArray( DocumentUtil.removePlaceholderTypes( numbers ) );
-        } else if ( value.isNumber() || value.isString() ) {
-            int typeNumber = value.isNumber() ? value.asNumber().intValue() : DocumentUtil.getTypeNumber( value.asString().getValue() );
-            types = getIntArray( DocumentUtil.removePlaceholderTypes( Collections.singletonList( typeNumber ) ) );
-        } else {
-            throw new GenericRuntimeException( errorMsg );
-        }
+        List<Integer> numbers = value.isArray()
+                ? value.asArray().stream().map( this::getSelectorTypeNumber ).toList()
+                : List.of( getSelectorTypeNumber( value ) );
+        RexCall types = getIntArray( DocumentUtil.removePlaceholderTypes( numbers ) );
         return new RexCall(
                 cluster.getTypeFactory().createPolyType( PolyType.BOOLEAN ),
                 OperatorRegistry.get( QueryLanguage.from( MONGO ), OperatorName.MQL_TYPE_MATCH ),
                 Arrays.asList( getIdentifier( parentKey, rowType ), types ) );
+    }
 
+
+    private int getSelectorTypeNumber( BsonValue value ) {
+        if ( value.isString() ) {
+            return DocumentUtil.getTypeNumber( value.asString().getValue() );
+        }
+        if ( !value.isNumber() ) {
+            throw new GenericRuntimeException( "$type expects a BSON type name, a numeric code, or an array of these" );
+        }
+        BsonNumber number = value.asNumber();
+        int code = number.intValue();
+        if ( number.doubleValue() != code || code < -1 || code > 127 || code == 0 || BsonType.findByValue( code ) == null ) {
+            throw new GenericRuntimeException( "Invalid BSON type code: " + number );
+        }
+        return code;
     }
 
 
@@ -2847,14 +2877,14 @@ public class MqlToAlgConverter {
                 }
 
             } else if ( value.isString() && value.asString().getValue().startsWith( "$" ) ) {
-                // we have a renaming; [new name]: $[old name] ( this counts as a inclusion projection
-                String oldName = value.asString().getValue().substring( 1 );
-
-                includes.put( entry.getKey(), getIdentifier( oldName, rowType ) );
+                String reference = value.asString().getValue();
+                includes.put( entry.getKey(), reference.equals( "$$REMOVE" )
+                        ? getIdentifier( "$REMOVE", rowType )
+                        : convertExpressionReference( reference ) );
             } else if ( value.isDocument() && value.asDocument().size() == 1 && value.asDocument().getFirstKey().startsWith( "$" ) ) {
                 String func = value.asDocument().getFirstKey();
                 if ( mathOperators.containsKey( func ) ) {
-                    includes.put( entry.getKey(), convertMath( func, entry.getKey(), value.asDocument().get( func ), rowType ) );
+                    includes.put( entry.getKey(), convertMath( func, value.asDocument().get( func ), rowType ) );
                 } else if ( func.equals( "$arrayElemAt" ) ) {
                     includes.put( entry.getKey(), convertArrayAt( entry.getKey(), value.asDocument().get( func ), rowType ) );
                 } else if ( func.equals( "$slice" ) ) {

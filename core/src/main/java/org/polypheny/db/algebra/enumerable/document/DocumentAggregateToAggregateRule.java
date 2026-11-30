@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.LaxAggregateCall;
 import org.polypheny.db.algebra.core.document.DocumentAggregate.OutputMode;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
@@ -104,8 +105,14 @@ public class DocumentAggregateToAggregateRule extends AlgOptRule {
                                 PolyList.copyOf( agg.getInput().map( r -> r.unwrap( RexNameRef.class ).map( n -> n.names.stream().map( o -> (PolyValue) PolyString.of( o ) ) ).orElseThrow() ).orElseThrow().toList() ) ) );
             }
 
-            if ( agg.requiresCast( alg.getCluster() ).isPresent() ) {
-                node = builder.getRexBuilder().makeAbstractCast( agg.requiresCast( alg.getCluster() ).get(), node );
+            Kind kind = agg.function.getKind();
+            var castType = agg.requiresCast( alg.getCluster() );
+            if ( castType.isPresent() && (kind == Kind.SUM || kind == Kind.SUM0 || kind == Kind.AVG) ) {
+                node = builder.getRexBuilder().makeCall(
+                        castType.get(),
+                        OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_AGG_NUMERIC ), node );
+            } else if ( castType.isPresent() ) {
+                node = builder.getRexBuilder().makeAbstractCast( castType.get(), node );
             }
 
             if ( node.getType().getPolyType() != PolyType.DOCUMENT ) {

@@ -39,6 +39,7 @@ import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelFilter;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
@@ -346,6 +347,35 @@ public class PolyAlgParsingTest {
         // Remove any whitespaces before comparing
         String polyAlgAfter = toPolyAlg( node );
         assertEquals( polyAlgBefore.replaceAll( "\\s", "" ), polyAlgAfter.replaceAll( "\\s", "" ) );
+    }
+
+
+    @Test
+    public void documentUnwindPreservesQuotedPaths() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( """
+                DOC_VALUES[docs={"_id":"a"}]
+                """ ).alg;
+        String path = "items with space.a";
+        String index = "i, j\"\\k";
+        AlgNode original = LogicalDocumentUnwind.create( path, true, index, input );
+        LogicalDocumentUnwind parsed = (LogicalDocumentUnwind) buildFromPolyAlg( toPolyAlg( original ) ).alg;
+
+        assertEquals( path, parsed.path );
+        assertEquals( index, parsed.includeArrayIndex );
+        assertTrue( parsed.preserveNullAndEmptyArrays );
+        assertEqualAfterRoundtrip( toPolyAlg( original ), parsed );
+    }
+
+
+    @Test
+    public void documentSortRoundTripsMultipleTargetOrdinals() throws NodeParseException {
+        String polyAlg = """
+                DOC_SORT[order=[0 DESC, 1], targets=[nested.x, _id]](
+                 DOC_VALUES[docs={"_id":"a"}])
+                """;
+        AlgNode node = buildFromPolyAlg( polyAlg ).alg;
+        assertEqualAfterRoundtrip( polyAlg, node );
+        assertEqualAfterRoundtrip( polyAlg, buildFromPolyAlg( toPolyAlg( node ) ).alg );
     }
 
 

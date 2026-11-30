@@ -119,7 +119,7 @@ public class LaxAggregateCall {
         return switch ( function.getKind() ) {
             case COUNT -> cluster.getTypeFactory().createPolyType( PolyType.BIGINT );
             case STDDEV_SAMP, STDDEV_POP -> cluster.getTypeFactory().createPolyType( PolyType.DOUBLE );
-            case SUM, AVG, MIN, MAX -> cluster.getTypeFactory().createTypeWithNullability( cluster.getTypeFactory().createPolyType( PolyType.DOUBLE ), true );
+            case SUM, SUM0, AVG, MIN, MAX -> cluster.getTypeFactory().createTypeWithNullability( cluster.getTypeFactory().createPolyType( PolyType.DOUBLE ), true );
             default -> null;
         };
     }
@@ -131,7 +131,7 @@ public class LaxAggregateCall {
         }
         return switch ( function.getKind() ) {
             case COUNT -> Optional.empty();
-            case SUM, AVG, MAX, MIN -> Optional.ofNullable( cluster.getTypeFactory().createTypeWithNullability( cluster.getTypeFactory().createPolyType( PolyType.DOUBLE ), true ) );
+            case SUM, SUM0, AVG, MAX, MIN -> Optional.ofNullable( cluster.getTypeFactory().createTypeWithNullability( cluster.getTypeFactory().createPolyType( PolyType.DOUBLE ), true ) );
             default -> Optional.empty();
         };
     }

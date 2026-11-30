@@ -1546,6 +1546,11 @@ public class Functions {
         return PolyDouble.of( Math.pow( base.doubleValue(), exp.doubleValue() ) );
     }
 
+
+    public static PolyNumber power( PolyValue base, PolyValue exponent ) {
+        return power( base.asNumber(), exponent.asNumber() );
+    }
+
     // POWER
 
 

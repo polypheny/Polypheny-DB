@@ -258,9 +258,9 @@ public class PolyAlgRegistry {
         declarations.put( LogicalDocumentUnwind.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentUnwind::create ).model( DataModel.DOCUMENT )
                 .opName( "DOC_UNWIND" ).numInputs( 1 ).opTags( logAllProTags )
-                .param( Parameter.builder().name( "path" ).type( ParamType.STRING ).build() )
+                .param( Parameter.builder().name( "path" ).type( ParamType.STRING ).tag( ParamTag.QUOTED_STRING ).build() )
                 .param( Parameter.builder().name( "preserveNullAndEmptyArrays" ).type( ParamType.BOOLEAN ).defaultValue( BooleanArg.FALSE ).build() )
-                .param( Parameter.builder().name( "includeArrayIndex" ).type( ParamType.STRING ).defaultValue( StringArg.NULL ).build() )
+                .param( Parameter.builder().name( "includeArrayIndex" ).type( ParamType.STRING ).tag( ParamTag.QUOTED_STRING ).defaultValue( StringArg.NULL ).build() )
                 .build() );
         declarations.put( LogicalDocumentProject.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentProject::create ).model( DataModel.DOCUMENT )

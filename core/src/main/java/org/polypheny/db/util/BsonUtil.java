@@ -127,6 +127,9 @@ public class BsonUtil {
 
         if ( splits.size() > 1 ) {
             List<String> parts = splits.stream().map( s -> fixCalculation( s, depth + 1 ) ).collect( Collectors.toList() );
+            if ( entry.getValue().equals( "\"$divide\"" ) && parts.size() > 2 ) {
+                return parts.stream().reduce( (left, right) -> "{\"$divide\":[" + left + "," + right + "]}" ).orElseThrow();
+            }
             return "{" + entry.getValue() + " : [" + String.join( ",", parts ) + "]}";
         } else {
             return fixCalculation( calculation, depth + 1 );

@@ -504,7 +504,12 @@ public class PolyAlgDeclaration {
         /**
          * Indicates that this parameter should be treated as a PolyPath
          */
-        POLY_PATH
+        POLY_PATH,
+
+        /**
+         * A string serialized with JSON quoting and escaping.
+         */
+        QUOTED_STRING
     }
 
 
