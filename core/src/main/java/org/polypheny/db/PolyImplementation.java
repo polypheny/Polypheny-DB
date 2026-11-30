@@ -50,6 +50,7 @@ import org.polypheny.db.routing.ExecutionTimeMonitor;
 import org.polypheny.db.runtime.Bindable;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Statement.InsertReturning;
+import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
@@ -257,18 +258,45 @@ public class PolyImplementation {
             return this.iterator;
         }
 
-        if ( isAnalyzed ) {
-            statement.getOverviewDuration().start( "Execution" );
+        boolean materializedUpdate = kind == Kind.UPDATE && statement.getMaterializedDmlRowCount() != null;
+        try {
+            if ( isAnalyzed ) {
+                statement.getOverviewDuration().start( "Execution" );
+            }
+            final Enumerable<PolyValue[]> enumerable = enumerable( bindable, statement.getDataContext() );
+
+            if ( isAnalyzed ) {
+                statement.getOverviewDuration().stop( "Execution" );
+            }
+
+            this.iterator = materializedUpdate ? collectUpdateCounts( enumerable ) : enumerable.iterator();
+            return this.iterator;
+        } catch ( RuntimeException | Error failure ) {
+            if ( materializedUpdate ) {
+                Transaction transaction = statement.getTransaction();
+                if ( transaction.isActive() ) {
+                    // A failed write can have reached several rows, placements or indexes.
+                    // The transaction has no savepoint covering all of those changes.
+                    try {
+                        transaction.rollback( failure.getMessage() );
+                    } catch ( RuntimeException | Error rollbackFailure ) {
+                        failure.addSuppressed( rollbackFailure );
+                    }
+                }
+            }
+            throw failure;
         }
-        final Enumerable<PolyValue[]> enumerable = enumerable( bindable, statement.getDataContext() );
+    }
 
-        if ( isAnalyzed ) {
-            statement.getOverviewDuration().stop( "Execution" );
+
+    private static Iterator<PolyValue[]> collectUpdateCounts( Enumerable<PolyValue[]> enumerable ) {
+        List<PolyValue[]> counts = new ArrayList<>();
+        try ( Enumerator<PolyValue[]> updates = enumerable.enumerator() ) {
+            while ( updates.moveNext() ) {
+                counts.add( updates.current().clone() );
+            }
         }
-
-        this.iterator = enumerable.iterator();
-
-        return this.iterator;
+        return counts.iterator();
     }
 
 

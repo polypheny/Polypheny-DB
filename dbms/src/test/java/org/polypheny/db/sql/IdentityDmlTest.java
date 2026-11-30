@@ -275,6 +275,67 @@ class IdentityDmlTest {
     }
 
 
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void failedMaterializedIdentityUpdateRollsBackManualTransaction( boolean numeric ) throws SQLException {
+        boolean previousParameterization = RuntimeConfig.PARAMETERIZE_DML.getBoolean();
+        String table = "identity_atomic_update";
+        String type = numeric ? "DECIMAL(3,1)" : "VARCHAR(3)";
+        String initial = numeric ? "0.0" : "'old'";
+        String expression = numeric
+                ? "CASE WHEN pk = 1 THEN CAST(12.3 AS DECIMAL(5,1)) ELSE CAST(1234.5 AS DECIMAL(5,1)) END"
+                : "CASE WHEN pk = 1 THEN 'ok' ELSE 'toolong' END";
+        try ( JdbcConnection observer = new JdbcConnection( true ); Statement sql = observer.getConnection().createStatement();
+                JdbcConnection writer = new JdbcConnection( false ); Statement update = writer.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE " + table + " (pk INTEGER PRIMARY KEY, seq BIGSERIAL, payload " + type + ")"
+                    + " ON STORE " + relationalStore );
+            try {
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET false" );
+                String insert = "INSERT INTO " + table + " (pk, payload) VALUES ";
+                sql.executeUpdate( insert + "(1, " + initial + "), (2, " + initial + ")" );
+                assertEquals( 1, update.executeUpdate( insert + "(3, " + initial + ")" ) );
+                String read = "SELECT pk, seq, payload FROM " + table + " ORDER BY pk";
+                String write = "UPDATE " + table + " SET seq = DEFAULT, payload = ";
+                boolean cursorClosed;
+                try ( Statement query = writer.getConnection().createStatement() ) {
+                    query.setFetchSize( 1 );
+                    try ( ResultSet cursor = query.executeQuery( read ) ) {
+                        assertTrue( cursor.next() );
+                        SQLException failure = assertThrows( SQLException.class, () ->
+                                update.executeUpdate( write + expression + " WHERE pk < 3" ) );
+                        assertEquals( numeric ? "22003" : "22001", failure.getSQLState() );
+                        cursorClosed = cursor.isClosed();
+                    }
+                }
+                writer.getConnection().commit();
+                try ( ResultSet rows = sql.executeQuery( read ) ) {
+                    for ( int id = 1; id <= 2; id++ ) {
+                        assertTrue( rows.next() );
+                        assertEquals( id, rows.getInt( 1 ) );
+                        assertEquals( id, rows.getLong( 2 ) );
+                        assertEquals( numeric ? "0.0" : "old", rows.getString( 3 ) );
+                    }
+                    assertFalse( rows.next() );
+                }
+                assertTrue( cursorClosed );
+
+                // The same connection can start a new transaction and commit a successful update and its preceding write.
+                assertEquals( 1, update.executeUpdate( insert + "(3, " + initial + ")" ) );
+                assertEquals( 2, update.executeUpdate( write + initial + " WHERE pk < 3" ) );
+                writer.getConnection().commit();
+                try ( ResultSet rows = sql.executeQuery( "SELECT COUNT(*) FROM " + table ) ) {
+                    assertTrue( rows.next() );
+                    assertEquals( 3, rows.getInt( 1 ) );
+                }
+            } finally {
+                writer.getConnection().rollback();
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + previousParameterization );
+                sql.executeUpdate( "DROP TABLE " + table );
+            }
+        }
+    }
+
+
     @Test
     void multirowIdentityUpdateChecksUniquenessAtStatementBoundary() throws SQLException {
         boolean uniqueConstraints = RuntimeConfig.UNIQUE_CONSTRAINT_ENFORCEMENT.getBoolean();
