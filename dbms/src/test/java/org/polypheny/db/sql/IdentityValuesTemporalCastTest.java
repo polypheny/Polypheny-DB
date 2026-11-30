@@ -19,7 +19,6 @@ package org.polypheny.db.sql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.Connection;
@@ -289,6 +288,40 @@ class IdentityValuesTemporalCastTest {
                 }
             } finally {
                 TestHelper.dropAdapter( store, sql );
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void filteredEnumerableCaseEvaluatesOnlyTheSelectedBranch( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, (connection, sql, utc) -> {
+            sql.executeUpdate( "INSERT INTO " + PLAIN + " (id, stamp) VALUES (1, TIMESTAMP '2024-12-31 12:34:56.949')" );
+            String cast = "CAST(CAST(? AS TIMESTAMP(2)) AS TIME(2))";
+            String scanless = "SELECT CASE WHEN CAST(? AS INTEGER) = 2 THEN " + cast
+                    + " ELSE TIME '12:34:56.940' END AS clock_val FROM (SELECT 1) AS seed";
+            // Seeded RAND keeps the CASE and its filter on Enumerable even with a PostgreSQL table.
+            String table = "SELECT CASE WHEN RAND(id) + CAST(? AS INTEGER) >= 2 THEN " + cast
+                    + " ELSE CAST(stamp AS TIME(2)) END AS clock_val FROM " + PLAIN;
+            Timestamp valid = Timestamp.from( Instant.parse( "2024-12-31T12:34:56.944Z" ) );
+            Timestamp invalid = Timestamp.from( Instant.parse( "+294277-01-01T00:00:00.949Z" ) );
+            CapturedTime expected = new CapturedTime( null, LocalTime.parse( "12:34:56.940" ).toNanoOfDay() / 1_000_000L );
+            for ( String source : List.of( scanless, table ) ) {
+                sql.executeUpdate( "DELETE FROM " + IDENTITY );
+                String query = "INSERT INTO " + IDENTITY + "(clock_val) SELECT clock_val FROM (" + source
+                        + ") AS case_rows WHERE clock_val >= TIME '12:34:56.935'" + RETURNING;
+                try ( PreparedStatement insert = connection.prepareStatement( query ) ) {
+                    insert.setInt( 1, 0 );
+                    for ( Timestamp binding : List.of( valid, invalid ) ) {
+                        insert.setTimestamp( 2, binding, utc );
+                        assertEquals( List.of( expected ), readTimes( insert.executeQuery(), utc ), source );
+                    }
+                    insert.setInt( 1, 2 );
+                    assertEquals( "22008", assertThrows( SQLException.class, insert::executeQuery ).getSQLState(), source );
+                }
+                assertEquals( List.of( expected, expected ), readTimes( sql.executeQuery( SELECT_VALUES + IDENTITY ), utc ), source );
             }
         } );
     }
