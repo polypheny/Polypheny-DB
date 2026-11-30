@@ -56,6 +56,7 @@ import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.runtime.PolyphenyDbException;
 import org.polypheny.db.runtime.SqlStateException;
 import org.polypheny.db.sql.language.SqlBasicCall;
+import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlInsert;
 import org.polypheny.db.sql.language.SqlLiteral;
@@ -253,17 +254,38 @@ public class SqlProcessor extends Processor {
 
     @Override
     public boolean requiresSequentialBatchExecution( Node statement, AlgDataType parameterRowType ) {
+        if ( !Kind.DML.contains( statement.getKind() ) ) {
+            return false;
+        }
         // A zero-width parameter matrix loses the number of update commands.
-        if ( parameterRowType.getFieldCount() == 0 && Kind.DML.contains( statement.getKind() ) ) {
+        if ( parameterRowType.getFieldCount() == 0 ) {
             return true;
         }
-        if ( statement instanceof SqlInsert insert && insert.getSchemaType() == DataModel.RELATIONAL ) {
-            // SELECT sources must observe preceding writes, including when reading the target table.
-            return insert.getSource().getKind() != Kind.VALUES;
+        if ( statement instanceof SqlInsert insert ) {
+            SqlNode source = insert.getSource();
+            return insert.getSchemaType() == DataModel.RELATIONAL
+                    && (source.getKind() != Kind.VALUES || containsQueryOperand( source ));
+        }
+        // Subqueries must observe writes by earlier bindings. The JDBC adapter cannot batch their SELECT execution.
+        if ( statement instanceof SqlNode sql && containsQueryOperand( sql ) ) {
+            return true;
         }
         // Identity defaults resolve the row and its other assignments before write routing.
         return statement instanceof SqlUpdate update
                 && update.getSourceExpressionList().getSqlList().stream().anyMatch( expression -> expression.getKind() == Kind.DEFAULT );
+    }
+
+
+    private static boolean containsQueryOperand( SqlNode node ) {
+        if ( node instanceof SqlCall call ) {
+            return call.getSqlOperandList().stream().anyMatch( SqlProcessor::containsQuery );
+        }
+        return node instanceof SqlNodeList list && list.getSqlList().stream().anyMatch( SqlProcessor::containsQuery );
+    }
+
+
+    private static boolean containsQuery( SqlNode node ) {
+        return node != null && (Kind.QUERY.contains( node.getKind() ) || containsQueryOperand( node ));
     }
 
 

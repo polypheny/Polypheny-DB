@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
@@ -32,6 +33,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -975,6 +977,59 @@ class IdentityJdbcKeysTest {
                 }
             } finally {
                 sql.executeUpdate( "DROP TABLE projected_select_source" );
+            }
+        }
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void keylessBatchInsertReevaluatesScalarQueryForEveryBinding( boolean identity ) throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            String columns = identity ? "id BIGSERIAL PRIMARY KEY, payload INTEGER NOT NULL" : "payload INTEGER PRIMARY KEY";
+            sql.executeUpdate( "CREATE TABLE batch_scalar_insert (" + columns + ")" + jdbcAssignmentPlacement() );
+            try {
+                sql.executeUpdate( "INSERT INTO batch_scalar_insert (payload) VALUES (10)" );
+                try ( PreparedStatement insert = jdbc.getConnection().prepareStatement( "INSERT INTO batch_scalar_insert (payload) "
+                        + "VALUES ((SELECT MAX(payload) + CAST(? AS INTEGER) FROM batch_scalar_insert))" ) ) {
+                    insert.setInt( 1, 1 );
+                    insert.addBatch();
+                    insert.addBatch();
+                    assertArrayEquals( new int[]{ 1, 1 }, insert.executeBatch() );
+                    String stored = "SELECT CAST(payload AS BIGINT) FROM batch_scalar_insert ORDER BY payload";
+                    assertEquals( List.of( 10L, 11L, 12L ), readWideValues( sql, stored ) );
+
+                    insert.setInt( 1, 1 );
+                    insert.addBatch();
+                    insert.setNull( 1, Types.INTEGER );
+                    insert.addBatch();
+                    BatchUpdateException failure = assertThrows( BatchUpdateException.class, insert::executeBatch );
+                    assertArrayEquals( new int[0], failure.getUpdateCounts() );
+                    assertEquals( List.of( 10L, 11L, 12L ), readWideValues( sql, stored ) );
+                }
+            } finally {
+                sql.executeUpdate( "DROP TABLE batch_scalar_insert" );
+            }
+        }
+    }
+
+
+    @Test
+    void keylessBatchDeleteReevaluatesScalarQueryForEveryBinding() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE batch_scalar_delete (payload INTEGER PRIMARY KEY)" + jdbcAssignmentPlacement() );
+            try {
+                sql.executeUpdate( "INSERT INTO batch_scalar_delete VALUES (1), (10), (20)" );
+                try ( PreparedStatement delete = jdbc.getConnection().prepareStatement( "DELETE FROM batch_scalar_delete "
+                        + "WHERE payload <= (SELECT MIN(payload) + CAST(? AS INTEGER) FROM batch_scalar_delete)" ) ) {
+                    delete.setInt( 1, 1 );
+                    delete.addBatch();
+                    delete.addBatch();
+                    assertArrayEquals( new long[]{ 1, 1 }, delete.executeLargeBatch() );
+                }
+                assertEquals( List.of( 20L ), readWideValues( sql, "SELECT CAST(payload AS BIGINT) FROM batch_scalar_delete" ) );
+            } finally {
+                sql.executeUpdate( "DROP TABLE batch_scalar_delete" );
             }
         }
     }
