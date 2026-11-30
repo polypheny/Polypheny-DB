@@ -43,6 +43,8 @@ import org.polypheny.db.rex.RexShuttle;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.temporal.PolyTime;
+import org.polypheny.db.util.temporal.DateTimeUtils;
 
 
 /** Evaluates constant temporal casts before the routed source compares or orders their results. */
@@ -98,15 +100,16 @@ final class InsertSourceTemporalCasts {
 
 
     private boolean hasTemporalOperand( RexNode expression ) {
-        PolyType type = expression.getType().getPolyType();
         while ( expression instanceof RexCall call && call.isA( Kind.CAST ) ) {
+            PolyType target = call.getType().getPolyType();
             expression = call.getOperands().get( 0 );
-            if ( expression.getType().getPolyType() != type ) {
+            PolyType input = expression.getType().getPolyType();
+            if ( input != target && (input != PolyType.TIMESTAMP || target != PolyType.TIME) ) {
                 return false;
             }
         }
         PolyValue value = boundValue( expression );
-        return value != null && value.getType() == type && value.asTemporal().getMillisSinceEpoch() != null;
+        return value != null && value.getType() == expression.getType().getPolyType() && value.asTemporal().getMillisSinceEpoch() != null;
     }
 
 
@@ -212,6 +215,9 @@ final class InsertSourceTemporalCasts {
 
         private PolyValue fold( RexNode expression ) {
             PolyValue value = expression instanceof RexCall call ? fold( call.getOperands().get( 0 ) ) : boundValue( expression );
+            if ( expression.getType().getPolyType() == PolyType.TIME && value.isTimestamp() ) {
+                value = PolyTime.of( Math.toIntExact( DateTimeUtils.resetDate( value.asTimestamp().getMillisSinceEpoch() ) ) );
+            }
             int precision = expression.getType().getPrecision();
             if ( store.isPresent() ) {
                 return store.get().foldTemporalSourcePrecision( value, precision );

@@ -379,9 +379,10 @@ public class RexToLixTranslator {
                 int precision = targetType.getPrecision();
                 PolyType sourcePolyType = sourceType.getPolyType();
                 boolean parsedFromString = sourcePolyType == PolyType.CHAR || sourcePolyType == PolyType.VARCHAR;
+                boolean extractedFromTimestamp = sourcePolyType == PolyType.TIMESTAMP && targetType.getPolyType() == PolyType.TIME;
                 boolean narrowed = sourcePolyType == targetType.getPolyType()
                         && (sourceType.getPrecision() < 0 || sourceType.getPrecision() > precision);
-                if ( precision >= 0 && precision < PolyType.MAX_DATETIME_PRECISION && (parsedFromString || narrowed) ) {
+                if ( precision >= 0 && precision < PolyType.MAX_DATETIME_PRECISION && (parsedFromString || extractedFromTimestamp || narrowed) ) {
                     BuiltInMethod truncatePrecision = targetType.getPolyType() == PolyType.TIME
                             ? BuiltInMethod.TRUNCATE_TIME_PRECISION : BuiltInMethod.TRUNCATE_TIMESTAMP_PRECISION;
                     convert = Expressions.call( truncatePrecision.method,

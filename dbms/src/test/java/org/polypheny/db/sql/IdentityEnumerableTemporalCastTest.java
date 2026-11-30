@@ -75,7 +75,8 @@ class IdentityEnumerableTemporalCastTest {
 
                 // Each cast depends on columns from both stores, so its evaluation is on the coordinator.
                 String from = " FROM " + PRIMARY_SOURCE + " AS a JOIN " + SECONDARY_SOURCE + " AS b ON a.id=b.id";
-                String stamp = "CAST(CASE WHEN a.id=1 THEN a.stamp ELSE b.stamp END AS TIMESTAMP(2))";
+                String stampValue = "CASE WHEN a.id=1 THEN a.stamp ELSE b.stamp END";
+                String stamp = "CAST(" + stampValue + " AS TIMESTAMP(2))";
                 String clock = "CAST(CASE WHEN a.id=1 THEN a.clock_val ELSE b.clock_val END AS TIME(2))";
                 String select = "SELECT " + stamp + " AS stamp, " + clock + " AS clock_val" + from;
                 String nonNull = select + " WHERE a.id=1";
@@ -97,6 +98,15 @@ class IdentityEnumerableTemporalCastTest {
                 assertInserted( sql, utc, distinct + literals( "944" ) + distinctOrder, List.of( truncated, original ) );
                 assertInserted( sql, utc, distinct + literals( "940" ) + distinctOrder, List.of( truncated ) );
 
+                String extractedTime = "SELECT " + stamp + " AS stamp, CAST(" + stampValue + " AS TIME(2)) AS clock_val" + from + " WHERE a.id=1";
+                String extractionSource = "SELECT stamp, clock_val FROM (" + extractedTime;
+                String extractedOrder = extractionSource + " UNION ALL SELECT " + literals( "942" )
+                        + ") AS source_rows ORDER BY clock_val DESC LIMIT 1";
+                assertInserted( sql, utc, extractedOrder, List.of( middle ) );
+                assertInserted( sql, utc, extractionSource + " UNION DISTINCT SELECT " + literals( "944" ) + distinctOrder, List.of( truncated, original ) );
+                assertInserted( sql, utc, extractionSource + " UNION DISTINCT SELECT " + literals( "940" ) + distinctOrder, List.of( truncated ) );
+                assertInserted( sql, utc, extractionSource + ") AS source_rows WHERE clock_val < TIME '23:59:59.942'", List.of( truncated ) );
+
                 String widening = "SELECT CAST(" + stamp + " AS TIMESTAMP(3)), CAST(" + clock + " AS TIME(3))" + from + " WHERE a.id=1";
                 assertInserted( sql, utc, widening, List.of( truncated ) );
                 assertInserted( sql, utc, select + " WHERE a.id=2", List.of( new Times( null, null ) ) );
@@ -116,11 +126,17 @@ class IdentityEnumerableTemporalCastTest {
         Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
         try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
             String direct = """
-                    SELECT CAST('2024-12-31 23:59:59.944' AS TIMESTAMP(2)), CAST('12:34:56.944' AS TIME(2))
+                    SELECT CAST('2024-12-31 23:59:59.944' AS TIMESTAMP(2)), CAST('23:59:59.944' AS TIME(2))
                     """;
             Times directExpected = new Times( Timestamp.from( Instant.parse( "2024-12-31T23:59:59.940Z" ) ),
-                    LocalTime.parse( "12:34:56.940" ).toNanoOfDay() / 1_000_000L );
+                    LocalTime.parse( "23:59:59.940" ).toNanoOfDay() / 1_000_000L );
             assertEquals( List.of( directExpected ), readTimes( sql.executeQuery( direct ), utc ) );
+
+            String nestedLiteral = """
+                    SELECT CAST(CAST('1969-12-31 23:59:59.944' AS TIMESTAMP(3)) AS TIMESTAMP(2)),
+                           CAST(CAST('23:59:59.944' AS TIME(3)) AS TIME(2))
+                    """;
+            assertEquals( List.of( values( "940" ) ), readTimes( sql.executeQuery( nestedLiteral ), utc ) );
 
             String nested = """
                     SELECT CAST(CAST(CAST(? AS VARCHAR(29)) AS TIMESTAMP(3)) AS TIMESTAMP(2)),
@@ -128,21 +144,43 @@ class IdentityEnumerableTemporalCastTest {
                     """;
             try ( PreparedStatement bound = jdbc.getConnection().prepareStatement( nested ) ) {
                 bound.setString( 1, "1969-12-31 23:59:59.944" );
-                bound.setString( 2, "12:34:56.944" );
+                bound.setString( 2, "23:59:59.944" );
                 assertEquals( List.of( values( "940" ) ), readTimes( bound.executeQuery(), utc ) );
             }
         }
     }
 
 
+    @Test
+    void nestedStringCastsKeepNativePostgresqlRounding() throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
+        String source = "enumerable_temporal_native_cast";
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE " + source + " (id INTEGER PRIMARY KEY) ON STORE hsqldb" );
+            try {
+                sql.executeUpdate( "INSERT INTO " + source + " VALUES (1)" );
+                String nested = """
+                        SELECT CAST(CAST('1969-12-31 23:59:59.949' AS TIMESTAMP(3)) AS TIMESTAMP(2)),
+                               CAST(CAST('23:59:59.949' AS TIME(3)) AS TIME(2))
+                        FROM %s ORDER BY id LIMIT 1
+                        """.formatted( source );
+                assertEquals( List.of( values( "950" ) ), readTimes( sql.executeQuery( nested ), utc ) );
+            } finally {
+                sql.executeUpdate( "DROP TABLE " + source );
+            }
+        }
+    }
+
+
     private static String literals( String milliseconds ) {
-        return "TIMESTAMP '1969-12-31 23:59:59." + milliseconds + "', TIME '12:34:56." + milliseconds + "'";
+        return "TIMESTAMP '1969-12-31 23:59:59." + milliseconds + "', TIME '23:59:59." + milliseconds + "'";
     }
 
 
     private static Times values( String milliseconds ) {
         return new Times( Timestamp.from( Instant.parse( "1969-12-31T23:59:59." + milliseconds + "Z" ) ),
-                LocalTime.parse( "12:34:56." + milliseconds ).toNanoOfDay() / 1_000_000L );
+                LocalTime.parse( "23:59:59." + milliseconds ).toNanoOfDay() / 1_000_000L );
     }
 
 

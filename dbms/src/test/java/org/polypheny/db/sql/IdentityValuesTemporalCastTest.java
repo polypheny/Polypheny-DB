@@ -186,6 +186,37 @@ class IdentityValuesTemporalCastTest {
 
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
+    void preparedTimestampToTimeCastUsesPostgresqlPrecisionBeforeRowSelection( boolean parameterize ) throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        withTables( parameterize, (connection, sql, utc) -> {
+            sql.executeUpdate( "INSERT INTO " + PLAIN + " (id) VALUES (1)" );
+            Timestamp input = Timestamp.from( Instant.parse( "2024-12-31T12:34:56.949Z" ) );
+            String cast = "CAST(CAST(? AS TIMESTAMP(3)) AS TIME(2))";
+            long expectedMillis = LocalTime.parse( "12:34:56.950" ).toNanoOfDay() / 1_000_000L;
+            List<CapturedTime> expected = List.of( new CapturedTime( null, expectedMillis ) );
+            try ( PreparedStatement control = connection.prepareStatement( "SELECT stamp, " + cast + " FROM " + PLAIN ) ) {
+                control.setTimestamp( 1, input, utc );
+                assertEquals( expected, readTimes( control.executeQuery(), utc ) );
+            }
+
+            List<String> sources = List.of(
+                    "SELECT " + cast + " FROM (SELECT 1 AS k) AS seed WHERE k = 1",
+                    "SELECT clock_val FROM (SELECT " + cast + " AS clock_val UNION DISTINCT SELECT TIME '12:34:56.950') AS source_rows",
+                    "SELECT clock_val FROM (SELECT " + cast + " AS clock_val) AS source_rows WHERE clock_val >= TIME '12:34:56.950'" );
+            for ( String source : sources ) {
+                sql.executeUpdate( "DELETE FROM " + IDENTITY );
+                try ( PreparedStatement insert = connection.prepareStatement( "INSERT INTO " + IDENTITY + "(clock_val) " + source + RETURNING ) ) {
+                    insert.setTimestamp( 1, input, utc );
+                    assertEquals( expected, readTimes( insert.executeQuery(), utc ), source );
+                    assertEquals( expected, readTimes( sql.executeQuery( SELECT_VALUES + IDENTITY + " ORDER BY id" ), utc ), source );
+                }
+            }
+        } );
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
     void postgresTemporalSourceRoundsTiesAwayFromItsEpoch( boolean parameterize ) throws SQLException {
         assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
         withTables( parameterize, "stamp TIMESTAMP(3)", (connection, sql, utc) -> {

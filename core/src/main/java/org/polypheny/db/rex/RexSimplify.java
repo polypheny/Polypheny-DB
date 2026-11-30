@@ -1510,6 +1510,17 @@ public class RexSimplify {
 
     private RexNode simplifyCast( RexCall e ) {
         RexNode operand = e.getOperands().get( 0 );
+        PolyType targetType = e.getType().getPolyType();
+        if ( (targetType == PolyType.TIME || targetType == PolyType.TIMESTAMP)
+                && operand.getType().getPolyType() == targetType
+                && e.getType().getPrecision() >= 0 && e.getType().getPrecision() < operand.getType().getPrecision()
+                && operand instanceof RexCall inner && inner.isA( Kind.CAST )
+                && inner.getOperands().get( 0 ) instanceof RexLiteral text
+                && (text.getPolyType() == PolyType.CHAR || text.getPolyType() == PolyType.VARCHAR) ) {
+            // Reducing the inner text conversion to a literal can elide the outer precision change.
+            // Leave both casts for the executing store or the coordinator.
+            return e;
+        }
         operand = simplify( operand, UNKNOWN );
         if ( sameTypeOrNarrowsNullability( e.getType(), operand.getType() ) ) {
             return operand;
