@@ -518,17 +518,33 @@ final class IdentityDmlMaterializer {
             AlgDataType parameterRowType, List<AlgDataTypeField> fields, List<List<PolyValue>> rows ) {
         InsertReturning projection = statement.getInsertReturning() != null ? statement.getInsertReturning() : statement.getGeneratedKeysProjection();
         List<AlgDataTypeField> projectedFields = projection.ordinals().stream().distinct().map( fields::get )
-                .filter( field -> rows.stream().anyMatch( row -> needsDecimalReadback( field, row.get( field.getIndex() ) ) ) )
+                .filter( field -> rows.stream().anyMatch( row -> needsStoredValueReadback( field, row.get( field.getIndex() ) ) ) )
                 .toList();
         if ( projectedFields.isEmpty() ) {
             statement.setInsertedRows( rows );
             return;
         }
         List<List<PolyValue>> affectedRows = rows.stream().filter( row -> projectedFields.stream()
-                .anyMatch( field -> needsDecimalReadback( field, row.get( field.getIndex() ) ) ) ).toList();
+                .anyMatch( field -> needsStoredValueReadback( field, row.get( field.getIndex() ) ) ) ).toList();
         List<StoredValueBatch> batches = prepareStoredValueReadback( modify, table, statement, parameterRowType,
                 insertPrimaryKey( table, statement, fields ), projectedFields, affectedRows, false );
         statement.setInsertedRowsReader( () -> readStoredValues( table, statement, parameterRowType, projectedFields, rows, batches ) );
+    }
+
+
+    private static boolean needsStoredValueReadback( AlgDataTypeField field, PolyValue value ) {
+        return needsDecimalReadback( field, value ) || exceedsVarcharLength( field, value );
+    }
+
+
+    private static boolean exceedsVarcharLength( AlgDataTypeField field, PolyValue value ) {
+        AlgDataType type = field.getType();
+        if ( type.getPolyType() != PolyType.VARCHAR || type.getPrecision() < 0
+                || value == null || value.isNull() || !value.isString() ) {
+            return false;
+        }
+        String text = value.asString().value;
+        return text.codePointCount( 0, text.length() ) > type.getPrecision();
     }
 
 
@@ -572,12 +588,14 @@ final class IdentityDmlMaterializer {
             projectedFields.forEach( field -> aliases.add( field.getName() ) );
             AlgNode filtered = LogicalRelFilter.create( scan, RexUtil.composeDisjunction( rex, predicates, false ) );
             AlgNode projected = LogicalRelProject.create( filtered, expressions, aliases );
-            boolean castsDecimalKey = batch.stream().anyMatch( row -> keyFields.stream()
-                    .anyMatch( field -> needsDecimalKeyCoercion( field, row.get( field.getIndex() ) ) ) );
+            boolean castsKey = batch.stream().anyMatch( row -> keyFields.stream().anyMatch( field -> {
+                PolyValue value = row.get( field.getIndex() );
+                return needsDecimalKeyCoercion( field, value ) || exceedsVarcharLength( field, value );
+            } ) );
             // A dialect or optimizer must not turn a lookup cast into a different, already-existing key.
             // Detect preexisting matches and refuse to expose them as rows written by this INSERT.
             Set<Integer> existing = new HashSet<>();
-            if ( requireNewKeys || castsDecimalKey ) {
+            if ( requireNewKeys || castsKey ) {
                 readStoredValueBatch( projected, statement, parameterRowType )
                         .forEach( stored -> existing.add( stored.get( 0 ).asNumber().intValue() ) );
             }
@@ -604,7 +622,7 @@ final class IdentityDmlMaterializer {
                 for ( int column = 0; column < projectedFields.size(); column++ ) {
                     AlgDataTypeField field = projectedFields.get( column );
                     int fieldIndex = field.getIndex();
-                    if ( needsDecimalReadback( field, row.get( fieldIndex ) ) ) {
+                    if ( needsStoredValueReadback( field, row.get( fieldIndex ) ) ) {
                         row.set( fieldIndex, stored.get( column + 1 ) );
                     }
                 }
@@ -643,6 +661,10 @@ final class IdentityDmlMaterializer {
         if ( needsDecimalKeyCoercion( field, value ) ) {
             // Let the store apply its own precision and scale conversion to a decimal primary key.
             return rex.makeAbstractCast( field.getType(), rex.makeExactLiteral( value.asNumber().bigDecimalValue() ) );
+        }
+        if ( exceedsVarcharLength( field, value ) ) {
+            // Match the stored key when the store accepts excess trailing spaces on assignment.
+            return rex.makeAbstractCast( field.getType(), rex.makeLiteral( value.asString().value ) );
         }
         return toLiteral( value, field );
     }

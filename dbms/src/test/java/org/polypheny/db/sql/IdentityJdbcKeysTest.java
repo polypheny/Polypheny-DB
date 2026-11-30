@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -53,6 +54,7 @@ import org.polypheny.db.PolyphenyDb;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.config.RuntimeConfig;
 
 @Tag("adapter")
 class IdentityJdbcKeysTest {
@@ -220,6 +222,52 @@ class IdentityJdbcKeysTest {
                 sql.executeUpdate( "DROP TABLE IF EXISTS identity_scoped_keys" );
                 sql.executeUpdate( "DROP TABLE IF EXISTS qualified_identity_keys.identity_scoped_keys" );
                 sql.executeUpdate( "DROP SCHEMA qualified_identity_keys" );
+            }
+        }
+    }
+
+
+    @Test
+    void postgresReturningAndGeneratedKeysReportStoredVarcharKeys() throws SQLException {
+        assumeTrue( "postgresql".equals( PolyphenyDb.defaultStoreName ) );
+        boolean previousParameterization = RuntimeConfig.PARAMETERIZE_DML.getBoolean();
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE projected_varchar_key (id VARCHAR(3) PRIMARY KEY, qty DECIMAL(6,2))" );
+            try {
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET false" );
+                String prefix = "INSERT INTO projected_varchar_key VALUES ";
+                try ( ResultSet projected = sql.executeQuery( prefix + "('key  ', 1.239) RETURNING id" ) ) {
+                    assertTrue( projected.next() );
+                    String key = projected.getString( 1 );
+                    assertEquals( "key", key );
+                    assertFalse( projected.next() );
+                    try ( PreparedStatement lookup = jdbc.getConnection().prepareStatement( "SELECT qty FROM projected_varchar_key WHERE id = ?" ) ) {
+                        lookup.setString( 1, key );
+                        try ( ResultSet stored = lookup.executeQuery() ) {
+                            assertTrue( stored.next() );
+                            assertEquals( new BigDecimal( "1.24" ), stored.getBigDecimal( 1 ) );
+                            assertFalse( stored.next() );
+                        }
+                    }
+                }
+                assertEquals( 1, sql.executeUpdate( prefix + "('gen  ', 2.349)", new String[]{ "id", "qty" } ) );
+                try ( ResultSet keys = sql.getGeneratedKeys() ) {
+                    assertTrue( keys.next() );
+                    assertEquals( "gen", keys.getString( 1 ) );
+                    assertEquals( new BigDecimal( "2.35" ), keys.getBigDecimal( 2 ) );
+                    assertFalse( keys.next() );
+                }
+                assertThrows( SQLException.class, () -> sql.executeQuery( prefix + "('long', 3) RETURNING id" ) );
+                try ( ResultSet stored = sql.executeQuery( "SELECT id FROM projected_varchar_key ORDER BY id" ) ) {
+                    assertTrue( stored.next() );
+                    assertEquals( "gen", stored.getString( 1 ) );
+                    assertTrue( stored.next() );
+                    assertEquals( "key", stored.getString( 1 ) );
+                    assertFalse( stored.next() );
+                }
+            } finally {
+                sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + previousParameterization );
+                sql.executeUpdate( "DROP TABLE projected_varchar_key" );
             }
         }
     }
