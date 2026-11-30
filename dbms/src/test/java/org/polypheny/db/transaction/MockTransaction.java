@@ -16,6 +16,7 @@
 
 package org.polypheny.db.transaction;
 
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -47,6 +48,9 @@ public class MockTransaction implements Transaction {
 
     @Getter
     private boolean isRolledBack = false;
+
+    @Getter
+    private final Instant startedAt = Instant.now();
 
 
     public MockTransaction( long id ) {

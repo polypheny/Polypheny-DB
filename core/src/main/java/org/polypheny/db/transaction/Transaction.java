@@ -17,6 +17,7 @@
 package org.polypheny.db.transaction;
 
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -54,6 +55,8 @@ public interface Transaction {
     default void attachCommitConstraint( Supplier<Boolean> constraintChecker, String description, String sqlState ) {
         attachCommitConstraint( constraintChecker, description );
     }
+
+    Instant getStartedAt();
 
     void commit() throws TransactionException;
 

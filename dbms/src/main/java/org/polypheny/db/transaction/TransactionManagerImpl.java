@@ -17,6 +17,10 @@
 package org.polypheny.db.transaction;
 
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -55,7 +59,7 @@ public class TransactionManagerImpl implements TransactionManager {
         im.addGroup( runningTransactionsGroup );
         InformationTable runningTransactionsTable = new InformationTable(
                 runningTransactionsGroup,
-                Arrays.asList( "ID", "XID Hash", "Statements", "Analyze", "Involved Adapters", "Origin" ) );
+                Arrays.asList( "ID", "XID Hash", "Statements", "Analyze", "Involved Adapters", "Origin", "Start time" ) );
         im.registerInformation( runningTransactionsTable );
         page.setRefreshFunction( () -> {
             runningTransactionsTable.reset();
@@ -65,7 +69,14 @@ public class TransactionManagerImpl implements TransactionManager {
                     v.getNumberOfStatements(),
                     v.isAnalyze(),
                     v.getInvolvedAdapters().stream().map( Adapter::getUniqueName ).collect( Collectors.joining( ", " ) ),
-                    v.getOrigin() ) );
+                    v.getOrigin(),
+                    String.format(
+                            "%s (running for %ds)",
+                            v.getStartedAt().atZone( ZoneId.systemDefault() ).format( DateTimeFormatter.ISO_DATE_TIME ),
+                            Duration.between( v.getStartedAt(), Instant.now() ).toSeconds()
+                    )
+
+            ) );
         } );
     }
 
