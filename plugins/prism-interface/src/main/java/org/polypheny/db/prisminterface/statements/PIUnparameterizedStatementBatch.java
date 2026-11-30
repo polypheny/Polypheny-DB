@@ -74,7 +74,7 @@ public class PIUnparameterizedStatementBatch {
         for ( int i = 0; i < statements.size(); i++ ) {
             PIUnparameterizedStatement statement = statements.get( i );
             Node parsed = parsedStatements.get( i );
-            if ( parsed == null && prismInterfaceClient.supportsPartialBatchResults() && statement.getLanguage().dataModel() == DataModel.RELATIONAL ) {
+            if ( parsed == null && statement.getLanguage().dataModel() == DataModel.RELATIONAL ) {
                 parsed = StatementProcessor.parseUpdateBatchMember( statement );
             }
             StatementResult result = statement.executeBatchMember( parsed, fetchSize, preParsedQueries.get( i ), includesGraphStatement );
