@@ -17,6 +17,9 @@
 package org.polypheny.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.sql.PreparedStatement;
@@ -110,6 +113,10 @@ class IdentityEnumerableTemporalCastTest {
                 String widening = "SELECT CAST(" + stamp + " AS TIMESTAMP(3)), CAST(" + clock + " AS TIME(3))" + from + " WHERE a.id=1";
                 assertInserted( sql, utc, widening, List.of( truncated ) );
                 assertInserted( sql, utc, select + " WHERE a.id=2", List.of( new Times( null, null ) ) );
+
+                String currentDate = "SELECT CURRENT_DATE, CAST(CASE WHEN a.id=1 THEN a.clock_val ELSE b.clock_val END AS TIMESTAMP(2))"
+                        + from + " WHERE a.id=1";
+                assertCurrentDateAndTimestamp( sql.executeQuery( currentDate ), utc );
             } finally {
                 sql.executeUpdate( "ALTER CONFIG 'runtime/parameterizeDML' SET " + previousParameterization );
                 sql.executeUpdate( "DROP TABLE IF EXISTS " + TARGET );
@@ -138,6 +145,12 @@ class IdentityEnumerableTemporalCastTest {
                     """;
             assertEquals( List.of( values( "940" ) ), readTimes( sql.executeQuery( nestedLiteral ), utc ) );
 
+            String constantCase = """
+                    SELECT CAST(CASE WHEN 1=1 THEN TIMESTAMP '1969-12-31 23:59:59.944' ELSE TIMESTAMP '1969-12-31 23:59:59.999' END AS TIMESTAMP(2)),
+                           CAST(CAST(CASE WHEN 1=1 THEN '23:59:59.944' ELSE '23:59:59.999' END AS TIME(3)) AS TIME(2))
+                    """;
+            assertEquals( List.of( values( "940" ) ), readTimes( sql.executeQuery( constantCase ), utc ) );
+
             String nested = """
                     SELECT CAST(CAST(CAST(? AS VARCHAR(29)) AS TIMESTAMP(3)) AS TIMESTAMP(2)),
                            CAST(CAST(CAST(? AS VARCHAR(15)) AS TIME(3)) AS TIME(2))
@@ -147,6 +160,24 @@ class IdentityEnumerableTemporalCastTest {
                 bound.setString( 2, "23:59:59.944" );
                 assertEquals( List.of( values( "940" ) ), readTimes( bound.executeQuery(), utc ) );
             }
+        }
+    }
+
+
+    @Test
+    void timeToTimestampUsesCurrentDateAndTargetPrecision() throws SQLException {
+        Calendar utc = Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) );
+        String casts = """
+                SELECT CURRENT_DATE, CAST(TIME '23:59:59.944' AS TIMESTAMP(2)),
+                       CAST(CAST(NULL AS TIME(3)) AS TIMESTAMP(2))
+                """;
+        try ( JdbcConnection jdbc = new JdbcConnection( true );
+                Statement sql = jdbc.getConnection().createStatement();
+                ResultSet rows = sql.executeQuery( casts ) ) {
+            assertTrue( rows.next() );
+            assertCurrentTimestampFromTime( rows, utc );
+            assertNull( rows.getString( 3 ) );
+            assertFalse( rows.next() );
         }
     }
 
@@ -166,6 +197,13 @@ class IdentityEnumerableTemporalCastTest {
                         FROM %s ORDER BY id LIMIT 1
                         """.formatted( source );
                 assertEquals( List.of( values( "950" ) ), readTimes( sql.executeQuery( nested ), utc ) );
+
+                String cases = """
+                        SELECT CAST(CASE WHEN 1=1 THEN TIMESTAMP '1969-12-31 23:59:59.949' ELSE TIMESTAMP '1969-12-31 23:59:59.999' END AS TIMESTAMP(2)),
+                               CAST(CASE WHEN id=1 THEN TIME '23:59:59.949' ELSE TIME '23:59:59.999' END AS TIME(2))
+                        FROM %s
+                        """.formatted( source );
+                assertEquals( List.of( values( "950" ) ), readTimes( sql.executeQuery( cases ), utc ) );
             } finally {
                 sql.executeUpdate( "DROP TABLE " + source );
             }
@@ -202,6 +240,21 @@ class IdentityEnumerableTemporalCastTest {
             }
         }
         return times;
+    }
+
+
+    private static void assertCurrentDateAndTimestamp( ResultSet rows, Calendar utc ) throws SQLException {
+        try ( rows ) {
+            assertTrue( rows.next() );
+            assertCurrentTimestampFromTime( rows, utc );
+            assertFalse( rows.next() );
+        }
+    }
+
+
+    private static void assertCurrentTimestampFromTime( ResultSet rows, Calendar utc ) throws SQLException {
+        long expected = rows.getDate( 1, utc ).getTime() + values( "940" ).clockMillis();
+        assertEquals( expected, rows.getTimestamp( 2, utc ).getTime() );
     }
 
 

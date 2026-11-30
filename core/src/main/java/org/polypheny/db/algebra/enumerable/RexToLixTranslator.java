@@ -288,10 +288,8 @@ public class RexToLixTranslator {
                         Expressions.call( operand, BuiltInMethod.MILLIS_SINCE_EPOCH_POLY.method ),
                         PolyTemporal.MILLIS_OF_DAY ) );
                 case TIME -> Expressions.call( PolyTimestamp.class, "of", Expressions.add(
-                        Expressions.multiply(
-                                Expressions.convert_( Expressions.call( BuiltInMethod.CURRENT_DATE.method, root ), long.class ),
-                                PolyTemporal.MILLIS_OF_DAY ),
-                        Expressions.call( operand, BuiltInMethod.MILLIS_SINCE_EPOCH_POLY.method ) ) );
+                        Expressions.call( Expressions.call( BuiltInMethod.CURRENT_DATE.method, root ), "longValue" ),
+                        Expressions.call( operand, "longValue" ) ) );
                 default -> convert;
             };
             case BOOLEAN -> switch ( sourceType.getPolyType() ) {
@@ -379,10 +377,11 @@ public class RexToLixTranslator {
                 int precision = targetType.getPrecision();
                 PolyType sourcePolyType = sourceType.getPolyType();
                 boolean parsedFromString = sourcePolyType == PolyType.CHAR || sourcePolyType == PolyType.VARCHAR;
-                boolean extractedFromTimestamp = sourcePolyType == PolyType.TIMESTAMP && targetType.getPolyType() == PolyType.TIME;
+                boolean convertedTemporal = (sourcePolyType == PolyType.TIME || sourcePolyType == PolyType.TIMESTAMP)
+                        && sourcePolyType != targetType.getPolyType();
                 boolean narrowed = sourcePolyType == targetType.getPolyType()
                         && (sourceType.getPrecision() < 0 || sourceType.getPrecision() > precision);
-                if ( precision >= 0 && precision < PolyType.MAX_DATETIME_PRECISION && (parsedFromString || extractedFromTimestamp || narrowed) ) {
+                if ( precision >= 0 && precision < PolyType.MAX_DATETIME_PRECISION && (parsedFromString || convertedTemporal || narrowed) ) {
                     BuiltInMethod truncatePrecision = targetType.getPolyType() == PolyType.TIME
                             ? BuiltInMethod.TRUNCATE_TIME_PRECISION : BuiltInMethod.TRUNCATE_TIMESTAMP_PRECISION;
                     convert = Expressions.call( truncatePrecision.method,
