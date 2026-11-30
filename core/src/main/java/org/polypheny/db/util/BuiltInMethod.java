@@ -519,6 +519,9 @@ public enum BuiltInMethod {
     MQL_TYPE_MATCH( MqlFunctions.class, "docTypeMatch", PolyValue.class, List.class ),
     MQL_SLICE( MqlFunctions.class, "docSlice", PolyValue.class, PolyNumber.class, PolyNumber.class ),
     MQL_QUERY_VALUE( MqlFunctions.class, "docQueryValue", PolyValue.class, List.class ),
+    MQL_MATCH_QUERY_VALUE( MqlFunctions.class, "docMatchQueryValue", PolyValue.class, List.class ),
+    MQL_DIVIDE( MqlFunctions.class, "docDivide", PolyValue.class, PolyValue.class ),
+    MQL_ELEM_MATCH( MqlFunctions.class, "docElemMatch", PolyValue.class, Function1.class ),
     MQL_ADD_FIELDS( MqlFunctions.class, "docAddFields", PolyValue.class, List.class, PolyValue.class ),
     MQL_UPDATE_MIN( MqlFunctions.class, "docUpdateMin", PolyValue.class, PolyValue.class ),
     MQL_UPDATE_MAX( MqlFunctions.class, "docUpdateMax", PolyValue.class, PolyValue.class ),
@@ -540,7 +543,7 @@ public enum BuiltInMethod {
 //    MQL_NEAR_SPHERE( MqlFunctions.class, "docNearSphere", PolyValue.class, PolyValue.class, PolyValue.class, PolyValue.class ),
 //    MQL_GEO_NEAR( MqlFunctions.class, "notUnset", PolyValue.class ),
 
-    MQL_PROJECT_INCLUDES( MqlFunctions.class, "projectIncludes", PolyValue.class, PolyList.class, PolyValue[].class ),
+    MQL_PROJECT_INCLUDES( MqlFunctions.class, "projectIncludes", PolyValue.class, List.class ),
     MQL_REPLACE_ROOT( MqlFunctions.class, "replaceRoot", PolyValue.class ),
     CYPHER_LIKE( CypherFunctions.class, "like", PolyValue.class, PolyValue.class ),
     CYPHER_EQUALS( CypherFunctions.class, "equal", PolyValue.class, PolyValue.class ),

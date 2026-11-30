@@ -54,7 +54,7 @@ public class RexElementRef extends RexVariable {
 
 
     public Expression getExpression() {
-        return Expressions.parameter( PolyValue.class, "_elem$" );
+        return Expressions.parameter( PolyValue.class, "_elem$" + Integer.toUnsignedString( collectionRef.hashCode() ) );
     }
 
 }

@@ -101,6 +101,7 @@ import org.polypheny.db.nodes.JsonAgg;
 import org.polypheny.db.nodes.Operator;
 import org.polypheny.db.nodes.TimeUnitRange;
 import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexElementRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
@@ -1117,6 +1118,8 @@ public class RexImpTable {
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_TYPE_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_TYPE_MATCH.method ), false );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SLICE ), BuiltInMethod.MQL_SLICE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_QUERY_VALUE ), BuiltInMethod.MQL_QUERY_VALUE.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MATCH_QUERY_VALUE ), BuiltInMethod.MQL_MATCH_QUERY_VALUE.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_DIVIDE ), BuiltInMethod.MQL_DIVIDE.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_ADD_FIELDS ), BuiltInMethod.MQL_ADD_FIELDS.method, NullPolicy.STRICT );
 
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MIN ), BuiltInMethod.MQL_UPDATE_MIN.method, NullPolicy.STRICT );
@@ -2719,53 +2722,40 @@ public class RexImpTable {
 
         @Override
         public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
-            BlockBuilder builder = new BlockBuilder();
+            RexNode condition = call.operands.get( 1 );
+            RexElementRef reference = findElement( translator, condition );
+            ParameterExpression element = reference == null
+                    ? Expressions.parameter( PolyValue.class, translator.getList().newName( "elem" ) )
+                    : (ParameterExpression) reference.getExpression();
+            BlockBuilder predicate = new BlockBuilder( true, translator.getList() );
+            Expression matches = translator.setBlock( predicate ).translateWithoutAttach( condition, NullAs.NOT_POSSIBLE, null );
+            if ( matches.getType() != boolean.class ) {
+                matches = Expressions.field( Expressions.call( BuiltInMethod.IS_TRUE.method, matches ), "value" );
+            }
+            predicate.add( Expressions.return_( null, Expressions.convert_( matches, Boolean.class ) ) );
 
-            final ParameterExpression i_ = Expressions.parameter( int.class, "i" );
-            final ParameterExpression predicate = Expressions.parameter( boolean.class, "predicate" );
-            final ParameterExpression _list = Expressions.parameter( Types.of( List.class, PolyValue.class ), "_list" );
-            final ParameterExpression par = Expressions.parameter( PolyValue.class, "_arr" );
-            final ParameterExpression get_ = Expressions.parameter( PolyValue.class, "_elem$" );
-            final ParameterExpression cond_ = Expressions.parameter( boolean.class, "_cond" );
-            builder.add( Expressions.declare( 0, par, translator.translate( call.getOperands().get( 0 ), NullAs.NOT_POSSIBLE, null ) ) );
-            builder.add(
-                    Expressions.declare( 0, predicate, Expressions.constant( false ) ) );
-            builder.add(
-                    Expressions.declare( 0, _list, Expressions.call( BuiltInMethod.MQL_GET_ARRAY.method, Expressions.convert_( par, PolyValue.class ) ) )
-            );
-            BlockStatement _do = Expressions.block(
-                    Expressions.declare( 0, get_, Expressions.convert_( Expressions.call( _list, "get", i_ ), PolyValue.class ) ),
-                    Expressions.declare( 0, cond_, Expressions.field( translator.translateWithoutAttach( call.getOperands().get( 1 ), NullAs.NOT_POSSIBLE, null ), "value" ) ),
-                    EnumUtils.ifThen(
-                            cond_,
-                            Expressions.block( Expressions.return_( null, Expressions.constant( true ) ) ) )
-            );
-
-            builder.add( EnumUtils.for_( i_, _list, _do ) );
-
-            builder.add( Expressions.return_( null, predicate ) );
-            translator.getList().append( "forLoop", builder.toBlock() );
-            return predicate;
+            Expression array = translator.translate( call.operands.get( 0 ), NullAs.NOT_POSSIBLE, null );
+            return nullAs.handle( Expressions.call( BuiltInMethod.MQL_ELEM_MATCH.method, array,
+                    Expressions.lambda( Function1.class, predicate.toBlock(), element ) ) );
         }
 
 
-        private RexNode substitute( RexToLixTranslator translator, RexNode node, int pos ) {
-            RexNode transformed = node;
-            if ( node.isA( Kind.LOCAL_REF ) ) {
-                transformed = translator.deref( node );
+        private RexElementRef findElement( RexToLixTranslator translator, RexNode node ) {
+            RexNode expression = translator.deref( node );
+            if ( expression instanceof RexElementRef element ) {
+                return element;
             }
-            if ( transformed instanceof RexCall ) {
-                int i = 0;
-
-                for ( RexNode operand : ((RexCall) transformed).getOperands() ) {
-                    RexNode n = substitute( translator, operand, i );
-                    if ( n != null ) {
-                        return n;
+            if ( expression instanceof RexCall call ) {
+                // The array of a nested $elemMatch is in the outer scope, but its predicate binds its own element.
+                List<RexNode> operands = call.op.getOperatorName() == OperatorName.MQL_ELEM_MATCH
+                        ? List.of( call.operands.get( 0 ) )
+                        : call.operands;
+                for ( RexNode operand : operands ) {
+                    RexElementRef reference = findElement( translator, operand );
+                    if ( reference != null ) {
+                        return reference;
                     }
-                    i++;
                 }
-            } else if ( pos == 0 ) {
-                return node;
             }
             return null;
         }

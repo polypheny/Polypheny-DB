@@ -778,7 +778,7 @@ public class MongoRules {
 
 
         private MongoDocumentAggregateRule() {
-            super( DocumentAggregate.class, r -> true, Convention.NONE, MongoAlg.CONVENTION,
+            super( DocumentAggregate.class, aggregate -> aggregate.getOutputMode() != DocumentAggregate.OutputMode.GLOBAL, Convention.NONE, MongoAlg.CONVENTION,
                     MongoDocumentAggregateRule.class.getSimpleName() );
         }
 
@@ -792,7 +792,8 @@ public class MongoRules {
                     traitSet,
                     convert( agg.getInput(), traitSet.simplify() ),
                     agg.getGroup().orElse( null ),
-                    agg.aggCalls );
+                    agg.aggCalls,
+                    agg.getOutputMode() );
         }
 
     }

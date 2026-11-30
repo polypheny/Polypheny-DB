@@ -259,6 +259,8 @@ public class PolyAlgRegistry {
                 .creator( LogicalDocumentUnwind::create ).model( DataModel.DOCUMENT )
                 .opName( "DOC_UNWIND" ).numInputs( 1 ).opTags( logAllProTags )
                 .param( Parameter.builder().name( "path" ).type( ParamType.STRING ).build() )
+                .param( Parameter.builder().name( "preserveNullAndEmptyArrays" ).type( ParamType.BOOLEAN ).defaultValue( BooleanArg.FALSE ).build() )
+                .param( Parameter.builder().name( "includeArrayIndex" ).type( ParamType.STRING ).defaultValue( StringArg.NULL ).build() )
                 .build() );
         declarations.put( LogicalDocumentProject.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentProject::create ).model( DataModel.DOCUMENT )
@@ -271,6 +273,7 @@ public class PolyAlgRegistry {
                 .opName( "DOC_AGGREGATE" ).opAlias( "DOC_AGG" ).numInputs( 1 ).opTags( logAllTags )
                 .param( Parameter.builder().name( "group" ).type( ParamType.REX ).defaultValue( RexArg.NULL ).build() )
                 .param( Parameter.builder().name( "aggregates" ).alias( "aggs" ).multiValued( 1 ).type( ParamType.LAX_AGGREGATE ).defaultValue( ListArg.EMPTY ).build() )
+                .param( Parameter.builder().name( "outputMode" ).type( ParamType.STRING ).defaultValue( StringArg.NULL ).build() )
                 .build() );
         declarations.put( LogicalDocumentModify.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentModify::create ).model( DataModel.DOCUMENT )

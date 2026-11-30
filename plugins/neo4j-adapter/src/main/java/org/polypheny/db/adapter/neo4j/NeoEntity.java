@@ -29,6 +29,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.AbstractEnumerable;
 import org.apache.calcite.linq4j.Enumerable;
 import org.apache.calcite.linq4j.Enumerator;
+import org.apache.calcite.linq4j.Linq4j;
 import org.apache.calcite.linq4j.function.Function1;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
@@ -65,6 +66,7 @@ import org.polypheny.db.schema.types.ModifiableTable;
 import org.polypheny.db.schema.types.QueryableEntity;
 import org.polypheny.db.schema.types.TranslatableEntity;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.numerical.PolyLong;
 
 /**
  * Relational Neo4j representation of a {@link PhysicalEntity} entity
@@ -212,18 +214,18 @@ public class NeoEntity extends PhysicalEntity implements TranslatableEntity, Mod
 
             log.debug( "Executing query: {}", query );
 
+            String adjustedQuery = needsPreparedReturn ? query + " RETURN count(*)" : query;
             List<Result> results = new ArrayList<>();
-            if ( dataContext.getParameterValues().size() == 1 ) {
-                String adjustedQuery = needsPreparedReturn ? query + " RETURN 1" : query;
-                results.add( trx.run( adjustedQuery, toParameters( dataContext.getParameterValues().get( 0 ), prepared, false ) ) );
-            } else if ( !dataContext.getParameterValues().isEmpty() ) {
-                String adjustedQuery = needsPreparedReturn ? query + " RETURN " + dataContext.getParameterValues().size() : query;
+            if ( dataContext.getParameterValues().isEmpty() ) {
+                results.add( trx.run( adjustedQuery ) );
+            } else {
                 for ( Map<Long, PolyValue> value : dataContext.getParameterValues() ) {
                     results.add( trx.run( adjustedQuery, toParameters( value, prepared, false ) ) );
                 }
-            } else {
-                String adjustedQuery = needsPreparedReturn ? query + " RETURN 1" : query;
-                results.add( trx.run( query ) );
+            }
+            if ( needsPreparedReturn ) {
+                long count = results.stream().mapToLong( result -> result.single().get( 0 ).asLong() ).sum();
+                return Linq4j.singletonEnumerable( new PolyValue[]{ PolyLong.of( count ) } );
             }
 
             Function1<Record, PolyValue[]> getter = NeoQueryable.getter( types );

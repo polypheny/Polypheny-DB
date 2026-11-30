@@ -17,9 +17,8 @@
 package org.polypheny.db.languages.mql.parser;
 
 import java.io.Reader;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.Parser;
@@ -38,7 +37,7 @@ import org.polypheny.db.util.SourceStringReader;
 public class MqlParser implements Parser {
 
     public static final int DEFAULT_IDENTIFIER_MAX_LENGTH = 128;
-    private static final Pattern pattern = Pattern.compile( "limit\\(\\s*[0-9]*\\s*\\)" );
+    private static final Pattern LIMIT_SUFFIX = Pattern.compile( "\\.limit\\(\\s*([0-9]+)\\s*\\)\\s*;?\\s*\\z" );
 
     private final MqlAbstractParserImpl parser;
     private final Integer limit;
@@ -57,15 +56,11 @@ public class MqlParser implements Parser {
 
     public static MqlParser create( Reader reader, MqlParserConfig mqlParserConfig ) {
         String mql = ((SourceStringReader) reader).getSourceString();
-        List<String> splits = Arrays.asList( mql.split( "\\." ) );
+        Matcher suffix = LIMIT_SUFFIX.matcher( mql );
         Integer limit = null;
-        String last = splits.get( splits.size() - 1 );
-        if ( pattern.matcher( last ).matches() ) {
-            mql = mql.replace( "." + last, "" );
-            limit = Integer.parseInt( last
-                    .replace( "limit(", "" )
-                    .replace( ")", "" )
-                    .trim() );
+        if ( suffix.find() ) {
+            limit = Integer.parseInt( suffix.group( 1 ) );
+            mql = mql.substring( 0, suffix.start() );
         }
         ParserImpl parser = mqlParserConfig.parserFactory().getParser( new SourceStringReader( mql ) );
 

@@ -1633,6 +1633,10 @@ public enum OperatorName {
 
     MQL_QUERY_VALUE( LangFunctionOperator.class ),
 
+    MQL_MATCH_QUERY_VALUE( LangFunctionOperator.class ),
+
+    MQL_DIVIDE( LangFunctionOperator.class ),
+
     MQL_SLICE( LangFunctionOperator.class ),
 
     MQL_ITEM( LangFunctionOperator.class ),

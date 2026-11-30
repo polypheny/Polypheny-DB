@@ -63,6 +63,7 @@ import org.polypheny.db.type.entity.PolyBinary;
 import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
@@ -211,8 +212,8 @@ public class DocumentUtil {
                     OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_UPDATE_RENAME ),
                     Arrays.asList(
                             updateChain,
-                            getStringArray( List.copyOf( renames.keySet() ), cluster ),
-                            getStringArray( List.copyOf( renames.values() ), cluster ) ) );
+                            getUpdatePaths( List.copyOf( renames.keySet() ), cluster ),
+                            getUpdatePaths( List.copyOf( renames.values() ), cluster ) ) );
         }
 
         // remove
@@ -222,23 +223,21 @@ public class DocumentUtil {
                     OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_REMOVE ),
                     Arrays.asList(
                             updateChain,
-                            getStringArray( removes, cluster ) ) );
-        }
-
-        if ( !removes.isEmpty() ) {
-            updateChain = new RexCall(
-                    new DocumentType(),
-                    OperatorRegistry.get(
-                            QueryLanguage.from( "mongo" ),
-                            OperatorName.MQL_UPDATE ),
-                    Arrays.asList(
-                            updateChain,
-                            getStringArray( removes, cluster ) ) );
+                            getUpdatePaths( removes, cluster ) ) );
         }
 
         return Pair.of(
                 List.of( DocumentType.DOCUMENT_DATA ),
                 List.of( updateChain ) );
+    }
+
+
+    private static RexLiteral getUpdatePaths( List<String> paths, AlgCluster cluster ) {
+        AlgDataType pathType = getNestedArrayType( cluster, 2, cluster.getTypeFactory().createPolyType( PolyType.CHAR, 255 ) );
+        List<PolyValue> names = paths.stream()
+                .map( path -> (PolyValue) PolyList.of( Arrays.stream( path.split( "\\." ) ).map( PolyString::of ).toList() ) )
+                .toList();
+        return cluster.getRexBuilder().makeArray( pathType, names );
     }
 
 

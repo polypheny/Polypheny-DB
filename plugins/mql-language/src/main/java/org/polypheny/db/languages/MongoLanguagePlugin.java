@@ -152,6 +152,9 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.MQL_TYPE_MATCH, new LangFunctionOperator( "MQL_TYPE_MATCH", Kind.MQL_TYPE_MATCH, PolyType.BOOLEAN ) );
 
         register( OperatorName.MQL_QUERY_VALUE, new LangFunctionOperator( "MQL_QUERY_VALUE", Kind.MQL_QUERY_VALUE, PolyType.DOCUMENT ) );
+        register( OperatorName.MQL_MATCH_QUERY_VALUE, new LangFunctionOperator( "MQL_MATCH_QUERY_VALUE", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
+
+        register( OperatorName.MQL_DIVIDE, new LangFunctionOperator( "MQL_DIVIDE", Kind.DIVIDE, PolyType.DOCUMENT ) );
 
         register( OperatorName.MQL_SLICE, new LangFunctionOperator( "MQL_SLICE", Kind.MQL_SLICE, PolyType.DOCUMENT ) );
 

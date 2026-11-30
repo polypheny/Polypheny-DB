@@ -43,6 +43,7 @@ import com.mongodb.client.gridfs.GridFSBucket;
 import com.mongodb.client.model.DeleteManyModel;
 import com.mongodb.client.model.DeleteOneModel;
 import com.mongodb.client.model.WriteModel;
+import com.mongodb.client.result.UpdateResult;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -558,6 +559,9 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
                     }
 
                 case UPDATE:
+                    if ( entity.getDataModel() == DataModel.DOCUMENT ) {
+                        return updateDocuments( session, filter, operations, onlyOne, needsDocument, bucket );
+                    }
                     assert operations.size() == 1;
                     // we use only update docs
                     if ( !dataContext.getParameterValues().isEmpty() ) {
@@ -643,6 +647,40 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
             }
             return changes;
 
+        }
+
+
+        private long updateDocuments( ClientSession session, String filter, List<String> operations, boolean onlyOne, boolean needsDocument, GridFSBucket bucket ) {
+            if ( operations.isEmpty() ) {
+                return 0;
+            }
+            BsonDocument query = BsonDocument.parse( filter );
+            List<BsonDocument> stages = operations.stream().map( BsonDocument::parse ).toList();
+            if ( dataContext.getParameterValues().isEmpty() ) {
+                return updateDocuments( session, query, stages, onlyOne, needsDocument );
+            }
+
+            MongoDynamic filterUtil = new MongoDynamic( query, bucket );
+            List<MongoDynamic> updates = stages.stream().map( stage -> new MongoDynamic( stage, bucket ) ).toList();
+            long changes = 0;
+            for ( Map<Long, PolyValue> parameters : dataContext.getParameterValues() ) {
+                List<BsonDocument> prepared = updates.stream().map( update -> update.insert( parameters ) ).toList();
+                changes += updateDocuments( session, filterUtil.insert( parameters ), prepared, onlyOne, needsDocument );
+            }
+            return changes;
+        }
+
+
+        private long updateDocuments( ClientSession session, BsonDocument filter, List<BsonDocument> updates, boolean onlyOne, boolean needsDocument ) {
+            MongoCollection<Document> collection = entity.getCollection();
+            UpdateResult result;
+            if ( needsDocument ) {
+                BsonDocument update = updates.get( 0 );
+                result = onlyOne ? collection.updateOne( session, filter, update ) : collection.updateMany( session, filter, update );
+            } else {
+                result = onlyOne ? collection.updateOne( session, filter, updates ) : collection.updateMany( session, filter, updates );
+            }
+            return result.getMatchedCount();
         }
 
     }

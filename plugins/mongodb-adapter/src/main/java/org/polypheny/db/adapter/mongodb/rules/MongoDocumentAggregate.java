@@ -18,10 +18,10 @@ package org.polypheny.db.adapter.mongodb.rules;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
+import org.bson.BsonDocument;
+import org.bson.BsonString;
 import org.polypheny.db.adapter.mongodb.MongoAlg;
 import org.polypheny.db.algebra.AlgNode;
-import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.LaxAggregateCall;
 import org.polypheny.db.algebra.core.document.DocumentAggregate;
 import org.polypheny.db.algebra.operators.OperatorName;
@@ -34,6 +34,7 @@ import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.sql.language.fun.SqlSingleValueAggFunction;
 import org.polypheny.db.sql.language.fun.SqlSumAggFunction;
 import org.polypheny.db.sql.language.fun.SqlSumEmptyIsZeroAggFunction;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.util.Util;
 
 public class MongoDocumentAggregate extends DocumentAggregate implements MongoAlg {
@@ -47,41 +48,26 @@ public class MongoDocumentAggregate extends DocumentAggregate implements MongoAl
      * @param child Input of this expression
      * @param aggCalls Aggregate calls
      */
-    protected MongoDocumentAggregate( AlgCluster cluster, AlgTraitSet traits, AlgNode child, RexNameRef group, List<LaxAggregateCall> aggCalls ) {
-        super( cluster, traits, child, group, aggCalls );
+    protected MongoDocumentAggregate( AlgCluster cluster, AlgTraitSet traits, AlgNode child, RexNameRef group, List<LaxAggregateCall> aggCalls, OutputMode outputMode ) {
+        super( cluster, traits, child, group, aggCalls, outputMode );
     }
 
 
     @Override
     public void implement( Implementor implementor ) {
         implementor.visitChild( 0, getInput() );
-        List<String> list = new ArrayList<>();
-
-        if ( getGroup().isEmpty() && aggCalls.size() == 1 ) {
-            handleSpecificAggregate( implementor, list, aggCalls.get( 0 ) );
+        if ( getOutputMode() == OutputMode.COUNT_STAGE ) {
+            implementor.add( null, new BsonDocument( "$count", new BsonString( aggCalls.get( 0 ).name ) ).toJson() );
             return;
         }
 
-        final String inName = MongoRules.maybeQuote( getGroup().map( n -> "$" + n.unwrapOrThrow( RexNameRef.class ).name ).orElseThrow() );
-
-        list.add( "_id: " + inName );
-        //implementor.physicalMapper.add( inName );
-
+        String groupKey = getGroup().map( group -> PolyString.of( "$" + group.getName() ).toQuotedJson() ).orElse( "null" );
+        List<String> fields = new ArrayList<>();
+        fields.add( "_id: " + groupKey );
         for ( LaxAggregateCall aggCall : aggCalls ) {
-            list.add( MongoRules.maybeQuote( aggCall.name ) + ": " + toMongo( aggCall ) );
+            fields.add( PolyString.of( aggCall.name ).toQuotedJson() + ": " + toMongo( aggCall ) );
         }
-        implementor.add( null, "{$group: " + Util.toString( list, "{", ", ", "}" ) + "}" );
-    }
-
-
-    private void handleSpecificAggregate( Implementor implementor, List<String> list, LaxAggregateCall call ) {
-
-        if ( Objects.requireNonNull( call.function.getKind() ) == Kind.COUNT ) {
-            implementor.add( null, "{$count: \"" + call.name + "\" }" );
-        } else {
-            throw new GenericRuntimeException( "unknown aggregate " + call.function );
-        }
-
+        implementor.add( null, "{$group: " + Util.toString( fields, "{", ", ", "}" ) + "}" );
     }
 
 
@@ -122,7 +108,7 @@ public class MongoDocumentAggregate extends DocumentAggregate implements MongoAl
 
     @Override
     public AlgNode copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new MongoDocumentAggregate( getCluster(), traitSet, sole( inputs ), getGroup().orElse( null ), aggCalls );
+        return new MongoDocumentAggregate( getCluster(), traitSet, sole( inputs ), getGroup().orElse( null ), aggCalls, getOutputMode() );
     }
 
 }

@@ -59,7 +59,9 @@ import org.polypheny.db.algebra.AlgFieldCollation;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory.Builder;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.functions.CypherFunctions;
+import org.polypheny.db.functions.MqlFunctions;
 import org.polypheny.db.runtime.Utilities;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyList;
@@ -248,14 +250,20 @@ public class PhysTypeImpl implements PhysType {
             AlgFieldCollation collation = collations.get( 0 );
             ParameterExpression parameter = Expressions.parameter( javaRowClass, "v" );
             int index = collation.getFieldIndex();
-            Expression field = graph ? fieldReference( parameter, index, PolyValue.class ) : fieldReference( parameter, index );
+            boolean document = tupleType.getFields().get( index ).getType() instanceof DocumentType;
+            Expression field = graph || document ? fieldReference( parameter, index, PolyValue.class ) : fieldReference( parameter, index );
             selector = Expressions.lambda( Function1.class, field, parameter );
             boolean nullsFirst = collation.nullDirection == AlgFieldCollation.NullDirection.FIRST;
-            boolean descending = collation.getDirection() == AlgFieldCollation.Direction.DESCENDING;
-            return Pair.of(
-                    selector,
-                    graph ? Expressions.call( CypherFunctions.class, "orderingComparator", Expressions.constant( nullsFirst ), Expressions.constant( descending ) )
-                            : Expressions.call( BuiltInMethod.NULLS_COMPARATOR.method, Expressions.constant( nullsFirst ), Expressions.constant( descending ) ) );
+            boolean descending = collation.getDirection().isDescending();
+            Expression comparator;
+            if ( graph ) {
+                comparator = Expressions.call( CypherFunctions.class, "orderingComparator", Expressions.constant( nullsFirst ), Expressions.constant( descending ) );
+            } else if ( document ) {
+                comparator = Expressions.call( MqlFunctions.class, "sortComparator", Expressions.constant( descending ) );
+            } else {
+                comparator = Expressions.call( BuiltInMethod.NULLS_COMPARATOR.method, Expressions.constant( nullsFirst ), Expressions.constant( descending ) );
+            }
+            return Pair.of( selector, comparator );
         }
         selector = Expressions.call( BuiltInMethod.IDENTITY_SELECTOR.method );
 
@@ -273,12 +281,16 @@ public class PhysTypeImpl implements PhysType {
         for ( AlgFieldCollation collation : collations ) {
             final int index = collation.getFieldIndex();
             final boolean nullsFirst = collation.nullDirection == AlgFieldCollation.NullDirection.FIRST;
-            final boolean descending = collation.getDirection() == AlgFieldCollation.Direction.DESCENDING;
+            final boolean descending = collation.getDirection().isDescending();
             Expression comparison;
             if ( graph ) {
                 comparison = Expressions.call( CypherFunctions.class, "compareForOrdering",
                         fieldReference( parameterV0, index, PolyValue.class ), fieldReference( parameterV1, index, PolyValue.class ),
                         Expressions.constant( nullsFirst ^ descending ) );
+            } else if ( tupleType.getFields().get( index ).getType() instanceof DocumentType ) {
+                comparison = Expressions.call( MqlFunctions.class, "compareSortKeys",
+                        fieldReference( parameterV0, index, PolyValue.class ), fieldReference( parameterV1, index, PolyValue.class ),
+                        Expressions.constant( descending ) );
             } else {
                 Expression arg0 = fieldReference( parameterV0, index );
                 Expression arg1 = fieldReference( parameterV1, index );

@@ -606,6 +606,12 @@ public class MongoFilter extends Filter implements MongoAlg {
          * @param node the untranslated DOC_ELEM_MATCH
          */
         private void translateElemMatch( RexCall node ) {
+            if ( node.operands.size() == 3 ) {
+                String field = getParamAsKey( node.operands.get( 0 ) );
+                String filter = getLiteralAs( node, 2, value -> value.asString().value );
+                attachCondition( "$elemMatch", field, BsonDocument.parse( filter ) );
+                return;
+            }
             if ( node.operands.size() != 2 ) {
                 return;
             }
@@ -1457,7 +1463,8 @@ public class MongoFilter extends Filter implements MongoAlg {
          */
         private boolean translateDocValue( String op, RexNameRef left, RexNode right ) {
             BsonValue item = right instanceof RexLiteral literal
-                    && (literal.value instanceof PolyDocument || literal.value instanceof PolyList<?>)
+                    && (literal.value == null || literal.value.isNull()
+                    || literal.value instanceof PolyDocument || literal.value instanceof PolyList<?>)
                     ? MongoDocumentSerializer.serializeValue( literal.value )
                     : getItem( right );
             if ( item == null ) {

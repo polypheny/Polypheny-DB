@@ -16,10 +16,10 @@
 
 package org.polypheny.db.adapter.mongodb.rules;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import org.bson.BsonDocument;
+import org.bson.BsonInt32;
 import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.adapter.mongodb.MongoAlg;
 import org.polypheny.db.adapter.mongodb.util.RexToMongoTranslator;
@@ -28,9 +28,9 @@ import org.polypheny.db.algebra.core.document.DocumentProject;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
+import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.schema.trait.ModelTrait;
-import org.polypheny.db.util.Pair;
 
 public class MongoDocumentProject extends DocumentProject implements MongoAlg {
 
@@ -52,7 +52,6 @@ public class MongoDocumentProject extends DocumentProject implements MongoAlg {
     @Override
     public void implement( Implementor implementor ) {
         implementor.visitChild( 0, getInput() );
-        List<Pair<String, String>> projects = new ArrayList<>();
 
         final RexToMongoTranslator translator = new RexToMongoTranslator( List.of(), implementor, DataModel.DOCUMENT );
 
@@ -62,13 +61,13 @@ public class MongoDocumentProject extends DocumentProject implements MongoAlg {
             return;
         }
 
-        includes.forEach( ( n, p ) -> projects.add( Pair.of( n, p.accept( translator ) ) ) );
-        excludes.forEach( n -> projects.add( Pair.of( n, "0" ) ) );
-
-        String merged = projects.stream().map( p -> "\"" + p.left + "\":" + p.right ).collect( Collectors.joining( "," ) );
-
-        implementor.add( merged, "{$project: {" + merged + "}}" );
-
+        BsonDocument projects = new BsonDocument();
+        includes.forEach( ( name, expression ) -> projects.put( name,
+                expression instanceof RexNameRef ref && ref.getIndex().isEmpty() && ref.getName().equals( name )
+                        ? new BsonInt32( 1 )
+                        : translator.translate( expression ) ) );
+        excludes.forEach( name -> projects.put( name, new BsonInt32( 0 ) ) );
+        implementor.add( Implementor.toJson( projects ), Implementor.toJson( new BsonDocument( "$project", projects ) ) );
     }
 
 

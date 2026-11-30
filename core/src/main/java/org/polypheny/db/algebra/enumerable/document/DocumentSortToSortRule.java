@@ -21,16 +21,21 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.polypheny.db.algebra.AlgCollation;
 import org.polypheny.db.algebra.AlgCollations;
-import org.polypheny.db.algebra.AlgFieldCollation;
 import org.polypheny.db.algebra.enumerable.document.DocumentFilterToCalcRule.NameRefReplacer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelSort;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.DocumentType;
+import org.polypheny.db.languages.OperatorRegistry;
+import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
+import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexIndexRef;
+import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.schema.document.DocumentUtil;
 import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.tools.AlgBuilder;
 
@@ -50,7 +55,6 @@ public class DocumentSortToSortRule extends AlgOptRule {
         AlgBuilder builder = call.builder();
         builder.push( sort.getInput() );
 
-        List<RexNode> fieldExps = sort.fieldExps;
         AlgCollation collation = sort.collation;
         if ( !sort.fieldExps.isEmpty() ) {
             // we have to project the target keys out to use it in the sort
@@ -60,13 +64,11 @@ public class DocumentSortToSortRule extends AlgOptRule {
                     Stream.of(
                             RexIndexRef.of( 0, DocumentType.ofId().asRelational().getFields() ),
                             RexIndexRef.of( 1, DocumentType.ofId().asRelational().getFields() ) ),
-                    sort.fieldExps.stream().map( f -> f.accept( visitor ) ) ).toList();
+                    sort.fieldExps.stream().map( key -> sortKey( key, sort, visitor ) ) ).toList();
             builder.push( LogicalRelProject.create( builder.build(), inputs, IntStream.range( 0, inputs.size() ).mapToObj( i -> "in" + i ).toList() ) );
-            fieldExps = List.of( RexIndexRef.of( 2, DocumentType.ofId() ) );
-
-            collation = AlgCollations.of( new AlgFieldCollation( 2 ) );
+            collation = AlgCollations.shift( collation, DocumentType.ofRelational().getFieldCount() );
         }
-        builder.push( LogicalRelSort.create( builder.build(), fieldExps, collation, sort.offset, sort.fetch ) );
+        builder.push( LogicalRelSort.create( builder.build(), collation, sort.offset, sort.fetch ) );
 
         if ( !sort.fieldExps.isEmpty() ) {
             // we have to restore the initial structure
@@ -77,6 +79,18 @@ public class DocumentSortToSortRule extends AlgOptRule {
         }
 
         call.transformTo( builder.build() );
+    }
+
+
+    private RexNode sortKey( RexNode key, LogicalDocumentSort sort, NameRefReplacer visitor ) {
+        if ( key instanceof RexNameRef reference && !reference.names.isEmpty() && DocumentType.DOCUMENT_ID.equals( reference.names.get( 0 ) ) ) {
+            // The model transform stores _id separately from _data and serializes both columns as typed JSON.
+            return new RexCall( key.getType(),
+                    OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE ),
+                    RexIndexRef.of( 0, DocumentType.ofRelational().getFields() ),
+                    DocumentUtil.getArrayLiteral( reference.names.subList( 1, reference.names.size() ), sort.getCluster() ) );
+        }
+        return key.accept( visitor );
     }
 
 }

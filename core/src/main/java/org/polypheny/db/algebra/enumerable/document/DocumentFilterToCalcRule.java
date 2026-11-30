@@ -16,6 +16,8 @@
 
 package org.polypheny.db.algebra.enumerable.document;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.convert.ConverterRule;
 import org.polypheny.db.algebra.core.AlgFactories;
@@ -99,6 +101,17 @@ public class DocumentFilterToCalcRule extends ConverterRule {
             if ( call.op.getOperatorName() == OperatorName.MQL_EXPR_QUERY_VALUE
                     && call.operands.get( 0 ) instanceof RexNameRef nameRef ) {
                 return replaceNameRef( nameRef, OperatorName.MQL_EXPR_QUERY_VALUE );
+            }
+            OperatorName operator = call.op.getOperatorName();
+            if ( operator != null && switch ( operator ) {
+                case MQL_EQUALS, MQL_NOT_EQUALS, MQL_LT, MQL_LTE, MQL_GT, MQL_GTE,
+                     MQL_ELEM_MATCH, MQL_SIZE_MATCH, MQL_TYPE_MATCH, MQL_REGEX_MATCH -> true;
+                default -> false;
+            } && call.operands.get( 0 ) instanceof RexNameRef nameRef && nameRef.names.size() > 1 ) {
+                List<RexNode> operands = new ArrayList<>();
+                operands.add( replaceNameRef( nameRef, OperatorName.MQL_MATCH_QUERY_VALUE ) );
+                operands.addAll( apply( call.operands.subList( 1, call.operands.size() ) ) );
+                return call.clone( call.getType(), operands );
             }
             return super.visitCall( call );
         }

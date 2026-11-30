@@ -17,8 +17,10 @@
 package org.polypheny.db.algebra.logical.document;
 
 import java.util.List;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.document.DocumentUnwind;
+import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.algebra.polyalg.arguments.StringArg;
 import org.polypheny.db.plan.AlgCluster;
@@ -26,31 +28,35 @@ import org.polypheny.db.plan.AlgTraitSet;
 
 public class LogicalDocumentUnwind extends DocumentUnwind {
 
-    public LogicalDocumentUnwind( AlgCluster cluster, AlgTraitSet traits, String path, AlgNode node ) {
-        super( cluster, traits, node, path );
+    private LogicalDocumentUnwind( AlgCluster cluster, AlgTraitSet traits, String path, boolean preserveNullAndEmptyArrays, @Nullable String includeArrayIndex, AlgNode node ) {
+        super( cluster, traits, node, path, preserveNullAndEmptyArrays, includeArrayIndex );
     }
 
 
-    public static LogicalDocumentUnwind create( String path, AlgNode node ) {
-        return new LogicalDocumentUnwind( node.getCluster(), node.getTraitSet(), path, node );
+    public static LogicalDocumentUnwind create( String path, boolean preserveNullAndEmptyArrays, @Nullable String includeArrayIndex, AlgNode node ) {
+        return new LogicalDocumentUnwind( node.getCluster(), node.getTraitSet(), path, preserveNullAndEmptyArrays, includeArrayIndex, node );
     }
 
 
     public static LogicalDocumentUnwind create( PolyAlgArgs args, List<AlgNode> children, AlgCluster cluster ) {
-        return create( args.getArg( "path", StringArg.class ).getArg(), children.get( 0 ) );
+        return create( args.getArg( "path", StringArg.class ).getArg(),
+                args.getArg( "preserveNullAndEmptyArrays", BooleanArg.class ).toBool(),
+                args.getArg( "includeArrayIndex", StringArg.class ).getArg(), children.get( 0 ) );
     }
 
 
     @Override
     public LogicalDocumentUnwind copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new LogicalDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, path, inputs.get( 0 ) );
+        return new LogicalDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, path, preserveNullAndEmptyArrays, includeArrayIndex, inputs.get( 0 ) );
     }
 
 
     @Override
     public PolyAlgArgs bindArguments() {
         PolyAlgArgs args = new PolyAlgArgs( getPolyAlgDeclaration() );
-        return args.put( "path", new StringArg( path ) );
+        return args.put( "path", new StringArg( path ) )
+                .put( "preserveNullAndEmptyArrays", new BooleanArg( preserveNullAndEmptyArrays ) )
+                .put( "includeArrayIndex", new StringArg( includeArrayIndex ) );
     }
 
 }

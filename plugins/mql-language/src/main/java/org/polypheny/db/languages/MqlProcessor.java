@@ -17,7 +17,7 @@
 package org.polypheny.db.languages;
 
 import com.google.common.collect.ImmutableList;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.time.StopWatch;
@@ -170,7 +170,38 @@ public class MqlProcessor extends Processor {
 
     @Override
     public List<String> splitStatements( String statements ) {
-        return Arrays.stream( statements.split( ";" ) ).filter( q -> !q.trim().isEmpty() ).toList();
+        List<String> queries = new ArrayList<>();
+        int start = 0;
+        char delimiter = 0;
+        char previousToken = '(';
+        for ( int i = 0; i < statements.length(); i++ ) {
+            char current = statements.charAt( i );
+            if ( delimiter != 0 ) {
+                if ( current == '\\' ) {
+                    i++;
+                } else if ( current == delimiter ) {
+                    delimiter = 0;
+                    previousToken = current;
+                }
+            } else if ( current == '"' || current == '\''
+                    || current == '/' && (previousToken == ':' || previousToken == ',' || previousToken == '[' || previousToken == '(') ) {
+                delimiter = current;
+            } else if ( current == ';' ) {
+                String query = statements.substring( start, i ).strip();
+                if ( !query.isEmpty() ) {
+                    queries.add( query );
+                }
+                start = i + 1;
+                previousToken = '(';
+            } else if ( !Character.isWhitespace( current ) ) {
+                previousToken = current;
+            }
+        }
+        String query = statements.substring( start ).strip();
+        if ( !query.isEmpty() ) {
+            queries.add( query );
+        }
+        return queries;
     }
 
 }

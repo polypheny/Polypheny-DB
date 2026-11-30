@@ -75,22 +75,20 @@ public class BsonUtil {
     public static final String DOC_MILLIS_KEY = "ms";
     public static final String DOC_MEDIA_TYPE_KEY = "_type";
     public static final String DOC_MEDIA_ID_KEY = "_id";
-    private static final String CALCULATION_OPERAND = "(?:[a-zA-Z0-9$._]+|\"\")++";
+    private static final String SCIENTIFIC_NUMBER = "[0-9]+(?:\\.[0-9]*)?[eE][+-]?[0-9]+";
+    private static final String CALCULATION_OPERAND = "(?:" + SCIENTIFIC_NUMBER + "|[a-zA-Z0-9$._]+|\"\")++";
     private static final Pattern BSON_LITERAL_OR_CALCULATION = Pattern.compile(
             "\"(?:[^\"\\\\]|\\\\.)*+\"|'(?:[^'\\\\]|\\\\.)*+'|/(?:[^/\\\\]|\\\\.)*+/[imsx]*"
-                    + "|(?<calculation>" + CALCULATION_OPERAND + "(?:\\s*[*/+-]\\s*-*\\s*" + CALCULATION_OPERAND + ")++)" );
+                    + "|(?<calculation>" + CALCULATION_OPERAND + "(?:\\s*[*/+-]\\s*-*\\s*" + CALCULATION_OPERAND + ")++)"
+                    + "|" + SCIENTIFIC_NUMBER + "|[a-zA-Z0-9$._]+" );
     private final static List<Pair<String, String>> mappings = new ArrayList<>();
-    private final static List<String> stops = new ArrayList<>();
 
 
     static {
-        mappings.add( new Pair<>( "(?<=[a-zA-Z0-9)\"][ ]{0,10})\\-", "\"$subtract\"" ) );
-        mappings.add( new Pair<>( "\\+", "\"$add\"" ) );
+        mappings.add( new Pair<>( "(?<![0-9][eE])(?<=[a-zA-Z0-9)\"][ ]{0,10})\\-", "\"$subtract\"" ) );
+        mappings.add( new Pair<>( "(?<![0-9][eE])\\+", "\"$add\"" ) );
         mappings.add( new Pair<>( "\\*", "\"$multiply\"" ) );
         mappings.add( new Pair<>( "\\/", "\"$divide\"" ) );
-
-        stops.add( "," );
-        stops.add( "}" );
     }
 
 

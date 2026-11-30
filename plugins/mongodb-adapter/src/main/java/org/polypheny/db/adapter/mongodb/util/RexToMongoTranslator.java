@@ -59,6 +59,7 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
     static {
         // Arithmetic
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.DIVIDE ), "$divide" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_DIVIDE ), "$divide" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MULTIPLY ), "$multiply" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MOD ), "$mod" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.PLUS ), "$add" );
@@ -110,6 +111,11 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
     }
 
 
+    public BsonValue translate( RexNode node ) {
+        return BsonArray.parse( "[" + node.accept( this ) + "]" ).get( 0 );
+    }
+
+
     @Override
     public String visitLiteral( RexLiteral literal ) {
         if ( literal.getValue() == null ) {
@@ -124,7 +130,8 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
     @Override
     public String visitDynamicParam( RexDynamicParam dynamicParam ) {
-        return new BsonDynamic( dynamicParam ).toJson();
+        String value = new BsonDynamic( dynamicParam ).toJson();
+        return model == DataModel.DOCUMENT && implementor.isDML() ? "{$literal:" + value + "}" : value;
     }
 
 
@@ -140,7 +147,7 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
     @Override
     public String visitNameRef( RexNameRef nameRef ) {
-        return MongoRules.maybeQuote( "$" + nameRef.name );
+        return PolyString.of( "$" + nameRef.name ).toQuotedJson();
     }
 
 
