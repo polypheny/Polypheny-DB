@@ -16,7 +16,10 @@
 
 package org.polypheny.db.mql.mql.dql;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.util.Map;
+import org.bson.BsonDocument;
 import org.bson.BsonValue;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.languages.QueryLanguage;
@@ -84,6 +87,36 @@ public class MqlFindTest extends MqlTest {
 
         assert (values.containsKey( "key2" ));
         assert (values.get( "key2" ).isString() && values.get( "key2" ).asString().getValue().equals( "value2" ));
+    }
+
+
+    @Test
+    public void testCalculationBesideQuotedLiterals() {
+        MqlFind parsed = (MqlFind) parse( find( """
+                "a\\"-b": "\\\"",
+                "text": "5-2",
+                "backslash": "\\\\",
+                "single": 'it\\'s a+b',
+                "calc": 5-2
+                """, "" ) );
+
+        assertEquals( BsonDocument.parse( """
+                {"a\\"-b": "\\\"", "text": "5-2", "backslash": "\\\\", "single": "it's a+b", "calc": {"$subtract": [5, 2]}}
+                """ ), parsed.getQuery() );
+    }
+
+
+    @Test
+    public void testDivisionBesideSlashLiterals() {
+        MqlFind parsed = (MqlFind) parse( find( """
+                "path": "a\\/b",
+                "pattern": /a-b/i,
+                "calc": 6/3
+                """, "" ) );
+
+        assertEquals( BsonDocument.parse( """
+                {"path": "a/b", "pattern": /a-b/i, "calc": {"$divide": [6, 3]}}
+                """ ), parsed.getQuery() );
     }
 
 
