@@ -123,13 +123,13 @@ class IdentitySequencesTest {
 
 
     @Test
-    void descendingCycleAndOptionChangesPreserveNextValue() {
+    void descendingCycleAndOptionChangesApplyNewIncrementToLastValue() {
         IdentityColumn identity = IdentityColumn.create( PolyType.SMALLINT, Mode.BY_DEFAULT, null, -2L, -3L, null, true );
         IdentitySequences sequences = new IdentitySequences();
         assertEquals( List.of( -1L, -3L, -1L ), sequences.reserve( identity, 3 ) );
 
         IdentityColumn changed = sequences.reconfigure( PolyType.SMALLINT, identity, null, -1L, -4L, null, false );
-        assertEquals( List.of( -3L, -4L ), sequences.reserve( changed, 2 ) );
+        assertEquals( List.of( -2L, -3L, -4L ), sequences.reserve( changed, 3 ) );
         assertEquals( OptionalLong.empty(), sequences.peek( changed ) );
 
         IdentityColumn expanded = sequences.reconfigure( PolyType.SMALLINT, changed, null, null, -5L, null, true );
