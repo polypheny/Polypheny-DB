@@ -16,6 +16,6 @@
 
 package org.polypheny.db.demo.graph;
 
-public record RelationshipPair(String from, String from_key, String to, String to_key, String name) {
+public record RelationshipPair(String file, String from, String to, String name) {
 }
 

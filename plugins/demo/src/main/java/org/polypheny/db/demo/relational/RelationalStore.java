@@ -73,7 +73,7 @@ public class RelationalStore extends DemoStore {
             try {
                 String query = table.getPreparedStatementInsertQuery();
                 java.sql.PreparedStatement preparedStatement = this.connection.prepareStatement( query );
-                List<? extends IPreperable> data = this.loadJsonList( table.file(), table.type() );
+                List<? extends IPreperable> data = this.loadJsonListFromResource( table.file(), table.type() );
                 data.forEach( value -> {
                     try {
                         if ( !value.filter() ) {

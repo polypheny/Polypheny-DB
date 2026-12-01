@@ -133,12 +133,17 @@ public abstract class DemoStore {
      */
     public abstract void loadData();
 
-    public <T> T loadJson(String path, Class<T> type ) throws IOException {
+    public <T> T loadJsonFromString(String json, Class<T> type ) throws IOException {
+        ObjectMapper objectMapper = new ObjectMapper();
+        return objectMapper.readValue( json, type );
+    }
+
+    public <T> T loadJsonFromResource(String path, Class<T> type ) throws IOException {
         ObjectMapper objectMapper = new ObjectMapper();
         return objectMapper.readValue( this.getClass().getResource( path ), type );
     }
 
-    public <T> List<T> loadJsonList( String path, Class<T> type ) throws IOException {
+    public <T> List<T> loadJsonListFromResource( String path, Class<T> type ) throws IOException {
         ObjectMapper objectMapper = new ObjectMapper();
         CollectionType collectionType = objectMapper.getTypeFactory().constructCollectionType( List.class, type );
         return objectMapper.readValue( this.getClass().getResource( path ), collectionType );
