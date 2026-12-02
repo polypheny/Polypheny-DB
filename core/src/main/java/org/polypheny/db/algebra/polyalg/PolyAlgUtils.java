@@ -119,13 +119,16 @@ public class PolyAlgUtils {
      *
      * @param exps List of strings to be assigned an alias
      * @param aliases List with each element being the alias for the corresponding value in exps
+     * @param quoteAliases Whether aliases are exact document field names that should be emitted as JSON strings
      * @return Copy of the list exps with aliases appended where values differ
      */
-    public static List<String> appendAliases( List<String> exps, List<String> aliases ) {
+    public static List<String> appendAliases( List<String> exps, List<String> aliases, boolean quoteAliases ) {
         assert exps.size() == aliases.size();
         List<String> list = new ArrayList<>();
         for ( int i = 0; i < exps.size(); i++ ) {
-            list.add( appendAlias( exps.get( i ), aliases.get( i ) ) );
+            String alias = aliases.get( i );
+            String expression = exps.get( i );
+            list.add( quoteAliases && alias != null ? expression + " AS " + PolyString.of( alias ).toQuotedJson() : appendAlias( expression, alias ) );
         }
         return list;
     }

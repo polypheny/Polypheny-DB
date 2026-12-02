@@ -439,6 +439,28 @@ public class PolyAlgParsingTest {
 
 
     @Test
+    public void documentProjectPreservesOutputAliasesAndExclusions() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( "DOC_VALUES[docs={\"_id\":\"a\",\"n\":7}]" ).alg;
+        List<String> names = List.of( "0", "ASC", "true", "a\"b", "a\\b", "'quoted'" );
+        Map<String, RexNode> additions = new LinkedHashMap<>();
+        var lookup = OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE );
+        RexNode expression = new RexCall( DocumentType.ofDoc(), lookup, List.of( RexNameRef.create( "n", null, DocumentType.ofDoc() ) ) );
+        names.forEach( name -> additions.put( name, expression ) );
+        LogicalDocumentProject withAdditions = LogicalDocumentProject.create( input, Map.of(), List.of(), additions );
+        LogicalDocumentProject withExclusions = LogicalDocumentProject.create( input, Map.of(), names, Map.of() );
+
+        assertEquals( additions, ((LogicalDocumentProject) buildFromPolyAlg( toPolyAlg( withAdditions ) ).alg).adds );
+        assertEquals( names, ((LogicalDocumentProject) buildFromPolyAlg( toPolyAlg( withExclusions ) ).alg).excludes );
+    }
+
+
+    @Test
+    public void documentFindSliceProjectionRoundTrips() throws NodeParseException {
+        testMqlRoundTrip( "db." + DOC_COLL + ".find({},{dim_cm:{$slice:-1}})" );
+    }
+
+
+    @Test
     public void projectPolyAlgTest() throws NodeParseException {
         String REL_PROJECT = PolyAlgRegistry.getDeclaration( LogicalRelProject.class ).opName;
         String REL_FILTER = PolyAlgRegistry.getDeclaration( LogicalRelFilter.class ).opName;

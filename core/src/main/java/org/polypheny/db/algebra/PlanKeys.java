@@ -118,7 +118,7 @@ public final class PlanKeys {
 
             attributes( LogicalDocumentScan.class, node -> List.of( entity( node.entity ) ) ),
             attributes( LogicalDocumentFilter.class, node -> List.of( node.condition ) ),
-            attributes( LogicalDocumentProject.class, node -> List.of( node.includes, node.excludes, node.adds ) ),
+            attributes( LogicalDocumentProject.class, node -> Arrays.asList( node.includes, node.excludes, node.adds, node.findSlices ) ),
             attributes( LogicalDocumentSort.class, node -> Arrays.asList( node.collation, node.fieldExps, node.offset, node.fetch ) ),
             attributes( LogicalDocumentAggregate.class, node -> Arrays.asList( node.getGroup().orElse( null ), laxAggregates( node.aggCalls ), node.getOutputMode() ) ),
             attributes( LogicalDocumentModify.class, node -> List.of( entity( node.entity ), node.operation, node.updates, node.removes, node.renames, node.streamed ) ),

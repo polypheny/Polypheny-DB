@@ -20,6 +20,7 @@ import java.io.Reader;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.bson.BsonDocument;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.Parser;
@@ -29,6 +30,7 @@ import org.polypheny.db.languages.mql.MqlFind;
 import org.polypheny.db.languages.mql.MqlNode;
 import org.polypheny.db.mql.parser.MqlParserImpl;
 import org.polypheny.db.runtime.PolyphenyDbContextException;
+import org.polypheny.db.util.BsonUtil;
 import org.polypheny.db.util.SourceStringReader;
 
 
@@ -38,14 +40,15 @@ import org.polypheny.db.util.SourceStringReader;
 public class MqlParser implements Parser {
 
     public static final int DEFAULT_IDENTIFIER_MAX_LENGTH = 128;
-    private static final Pattern LIMIT_SUFFIX = Pattern.compile( "\\.limit\\(\\s*([0-9]+)\\s*\\)\\s*;?\\s*\\z" );
+    private static final Pattern CURSOR_METHOD = Pattern.compile( "\\s*\\.\\s*(limit|sort)\\s*\\(" );
+    private static final Pattern END_OF_STATEMENT = Pattern.compile( "\\s*;?\\s*" );
 
     private final MqlAbstractParserImpl parser;
-    private final Integer limit;
+    private final String cursorOptions;
 
 
-    public MqlParser( MqlAbstractParserImpl parser, Integer limit ) {
-        this.limit = limit;
+    private MqlParser( MqlAbstractParserImpl parser, String cursorOptions ) {
+        this.cursorOptions = cursorOptions;
         this.parser = parser;
     }
 
@@ -57,15 +60,78 @@ public class MqlParser implements Parser {
 
     public static MqlParser create( Reader reader, MqlParserConfig mqlParserConfig ) {
         String mql = ((SourceStringReader) reader).getSourceString();
-        Matcher suffix = LIMIT_SUFFIX.matcher( mql );
-        Integer limit = null;
-        if ( suffix.find() ) {
-            limit = Integer.parseInt( suffix.group( 1 ) );
-            mql = mql.substring( 0, suffix.start() );
-        }
-        ParserImpl parser = mqlParserConfig.parserFactory().getParser( new SourceStringReader( mql ) );
+        int cursorStart = cursorStart( mql );
+        ParserImpl parser = mqlParserConfig.parserFactory().getParser( new SourceStringReader( mql.substring( 0, cursorStart ) ) );
 
-        return new MqlParser( (MqlAbstractParserImpl) parser, limit );
+        return new MqlParser( (MqlAbstractParserImpl) parser, mql.substring( cursorStart ) );
+    }
+
+
+    private static int cursorStart( String mql ) {
+        Matcher method = CURSOR_METHOD.matcher( mql );
+        for ( int open = mql.indexOf( '(' ); open >= 0; ) {
+            int close = closingParenthesis( mql, open );
+            if ( close < 0 ) {
+                break;
+            }
+            if ( method.region( close + 1, mql.length() ).lookingAt() ) {
+                return close + 1;
+            }
+            open = mql.indexOf( '(', close + 1 );
+        }
+        return mql.length();
+    }
+
+
+    private static int closingParenthesis( String text, int open ) {
+        char quoted = 0;
+        char previous = '(';
+        int depth = 1;
+        for ( int i = open + 1; i < text.length(); i++ ) {
+            char current = text.charAt( i );
+            if ( quoted != 0 ) {
+                if ( current == '\\' ) {
+                    i++;
+                } else if ( current == quoted ) {
+                    quoted = 0;
+                    previous = current;
+                }
+                continue;
+            }
+            if ( current == '\'' || current == '"' || current == '/' && ":,[(".indexOf( previous ) >= 0 ) {
+                quoted = current;
+            } else if ( current == '(' ) {
+                depth++;
+            } else if ( current == ')' && --depth == 0 ) {
+                return i;
+            }
+            if ( !Character.isWhitespace( current ) ) {
+                previous = current;
+            }
+        }
+        return -1;
+    }
+
+
+    private void applyCursorOptions( MqlFind find ) {
+        Matcher method = CURSOR_METHOD.matcher( cursorOptions );
+        int offset = 0;
+        while ( method.region( offset, cursorOptions.length() ).lookingAt() ) {
+            int close = closingParenthesis( cursorOptions, method.end() - 1 );
+            if ( close < 0 ) {
+                throw new GenericRuntimeException( "An MQL cursor method is missing its closing parenthesis." );
+            }
+            String argument = cursorOptions.substring( method.end(), close ).strip();
+            if ( method.group( 1 ).equals( "limit" ) ) {
+                find.setLimit( Integer.parseInt( argument ) );
+            } else {
+                find.setSort( BsonDocument.parse( BsonUtil.fixBson( argument ) ) );
+            }
+            offset = close + 1;
+        }
+        if ( !END_OF_STATEMENT.matcher( cursorOptions ).region( offset, cursorOptions.length() ).matches() ) {
+            throw new GenericRuntimeException( "Unsupported MQL cursor method: " + cursorOptions.substring( offset ).strip() );
+        }
     }
 
 
@@ -77,11 +143,11 @@ public class MqlParser implements Parser {
     public MqlNode parseQuery() throws NodeParseException {
         try {
             MqlNode node = parser.parseMqlStmtEof();
-            if ( limit != null ) {
+            if ( !cursorOptions.isEmpty() ) {
                 if ( !(node instanceof MqlFind find) ) {
-                    throw new GenericRuntimeException( ".limit() can only be applied to a find cursor." );
+                    throw new GenericRuntimeException( "Cursor methods can only be applied to a find cursor." );
                 }
-                find.setLimit( limit );
+                applyCursorOptions( find );
             }
             return node;
         } catch ( Throwable ex ) {

@@ -266,8 +266,9 @@ public class PolyAlgRegistry {
                 .creator( LogicalDocumentProject::create ).model( DataModel.DOCUMENT )
                 .opName( "DOC_PROJECT" ).numInputs( 1 ).opTags( logAllTags )
                 .param( Parameter.builder().name( "includes" ).tag( ParamTag.ALIAS ).multiValued( 1 ).type( ParamType.REX ).defaultValue( ListArg.EMPTY ).build() )
-                .param( Parameter.builder().name( "excludes" ).multiValued( 1 ).type( ParamType.STRING ).defaultValue( ListArg.EMPTY ).build() )
+                .param( Parameter.builder().name( "excludes" ).tag( ParamTag.QUOTED_STRING ).multiValued( 1 ).type( ParamType.STRING ).defaultValue( ListArg.EMPTY ).build() )
                 .param( Parameter.builder().name( "adds" ).tag( ParamTag.ALIAS ).requiresAlias( true ).multiValued( 1 ).type( ParamType.REX ).defaultValue( ListArg.EMPTY ).build() )
+                .param( Parameter.builder().name( "findSlices" ).type( ParamType.REX ).defaultValue( RexArg.NULL ).build() )
                 .build() );
         declarations.put( LogicalDocumentAggregate.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentAggregate::create ).model( DataModel.DOCUMENT )

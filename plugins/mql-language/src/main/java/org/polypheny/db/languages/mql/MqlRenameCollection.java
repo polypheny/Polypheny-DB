@@ -19,6 +19,7 @@ package org.polypheny.db.languages.mql;
 import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.ddl.DdlManager;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.languages.mql.Mql.Type;
@@ -52,19 +53,17 @@ public class MqlRenameCollection extends MqlCollectionStatement implements Execu
 
     @Override
     public void execute( Context context, Statement statement, ParsedQueryContext parsedQueryContext ) {
-        LogicalCollection collection = context.getSnapshot().doc().getCollection( parsedQueryContext.getNamespaceId(), getCollection() ).orElseThrow();
-
-        if ( dropTarget ) {
-            DdlManager.getInstance().dropCollection( collection, statement );
-        }
-
-        DdlManager.getInstance().renameCollection( collection, newName, statement );
+        LogicalCollection collection = context.getSnapshot().doc().getCollection( parsedQueryContext.getNamespaceId(), getCollection() )
+                .orElseThrow( () -> new GenericRuntimeException( "The collection '%s' does not exist.", getCollection() ) );
+        DdlManager.getInstance().renameCollection( collection, newName, dropTarget, statement );
     }
 
 
     @Override
     public Map<Lockable, LockType> deriveLockables( Context context, ParsedQueryContext parsedQueryContext ) {
-        return LockableUtils.getMapOfCollectionLockableFromContext( context, parsedQueryContext, collection, LockType.EXCLUSIVE );
+        Map<Lockable, LockType> locks = LockableUtils.getMapOfCollectionLockableFromContext( context, parsedQueryContext, collection, LockType.EXCLUSIVE );
+        locks.putAll( LockableUtils.getMapOfCollectionLockableFromContext( context, parsedQueryContext, newName, LockType.EXCLUSIVE ) );
+        return locks;
     }
 
 

@@ -59,7 +59,10 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
     static {
         // Arithmetic
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.DIVIDE ), "$divide" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_ADD ), "$add" );
         MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_DIVIDE ), "$divide" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_MOD ), "$mod" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_POWER ), "$pow" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MULTIPLY ), "$multiply" );
         MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MULTIPLY ), "$multiply" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MOD ), "$mod" );
@@ -322,11 +325,8 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
             return "{\"$arrayElemAt\":[" + left + "," + right + "]}";
         } else if ( call.isA( Kind.MQL_SLICE ) ) {
-            String left = call.operands.get( 0 ).accept( this );
-            String skip = call.operands.get( 1 ).accept( this );
-            String return_ = call.operands.get( 2 ).accept( this );
-
-            return "{\"$slice\":[ " + left + "," + skip + "," + return_ + "]}";
+            return "{\"$slice\":[" + call.operands.stream()
+                    .map( this::serializeExpressionOperand ).collect( Collectors.joining( ", " ) ) + "]}";
         } else if ( call.isA( Kind.MQL_EXCLUDE ) ) {
             String parent = implementor
                     .getTupleType()

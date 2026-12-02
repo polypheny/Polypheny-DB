@@ -185,7 +185,8 @@ public class QueryParameterizer extends AlgShuttleImpl implements RexVisitor<Rex
                 project.getInput(),
                 Pair.zip( new ArrayList<>( oProject.includes.keySet() ), newProjects ).stream().collect( Collectors.toMap( e -> e.left, e -> e.right ) ),
                 project.excludes,
-                project.adds
+                project.adds,
+                project.findSlices
         );
     }
 

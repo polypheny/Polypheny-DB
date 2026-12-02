@@ -105,6 +105,66 @@ class MqlProjectionSemanticsTest {
     }
 
 
+    @Test
+    void findSlicesPreserveTheProjectionModeAndLeaveNonArraysUntouched() {
+        execute( "db.slices.insertMany([{_id:'array',arr:[1,2,3],keep:7,omit:8},{_id:'scalar',arr:6,keep:9},{_id:'missing',keep:9}])" );
+
+        assertDocument( "{_id:'array',arr:[1,2],keep:7,omit:8}", "db.slices.find({_id:'array'},{arr:{$slice:2}})" );
+        assertDocument( "{_id:'array',arr:[2,3],keep:7,omit:8}", "db.slices.find({_id:'array'},{arr:{$slice:-2}})" );
+        assertDocument( "{arr:[2],keep:7}", "db.slices.find({_id:'array'},{arr:{$slice:[-2,1]},_id:0,omit:0})" );
+        assertDocument( "{arr:[1,2],keep:7}", "db.slices.find({_id:'array'},{arr:{$slice:[-10,2]},_id:0,keep:1})" );
+        assertDocument( "{_id:'array',arr:[]}", "db.slices.find({_id:'array'},{arr:{$slice:0},_id:1})" );
+        assertDocument( "{_id:'array',arr:[1,2],keep:7}", "db.slices.find({_id:'array'},{arr:{$slice:2},_id:1,omit:0})" );
+        assertDocument( "{_id:'scalar',arr:6,keep:9}", "db.slices.find({_id:'scalar'},{arr:{$slice:2}})" );
+        assertDocument( "{_id:'missing',keep:9}", "db.slices.find({_id:'missing'},{arr:{$slice:2}})" );
+        assertThrows( RuntimeException.class, () -> execute( "db.slices.find({_id:'array'},{arr:{$slice:[0,0]}})" ) );
+
+        execute( "db.slices.insertOne({_id:'nested',groups:[{scores:[1,2],name:'first'},{scores:[3,4],name:'second'}]})" );
+        assertDocument( "{_id:'nested',groups:[{scores:[1],name:'first'},{scores:[3],name:'second'}]}",
+                "db.slices.find({_id:'nested'},{'groups.scores':{$slice:1}})" );
+        assertDocument( "{_id:'nested',groups:[{scores:[2]},{scores:[4]}]}",
+                "db.slices.find({_id:'nested'},{'groups.scores':{$slice:-1},_id:1})" );
+    }
+
+
+    @Test
+    void aggregationSliceUsesExpressionOperands() {
+        execute( "db.sliceExpressions.insertOne({_id:'array',arr:[1,2,3],size:2})" );
+        assertDocument( "{tail:[2,3],middle:[2],absent:null,all:[1,2,3],empty:[]}",
+                """
+                db.sliceExpressions.aggregate([{$project:{_id:0,
+                    tail:{$slice:['$arr',-2]}, middle:{$slice:['$arr',-2,1]},
+                    absent:{$slice:['$absent','$size']}, all:{$slice:['$arr',-10]}, empty:{$slice:['$arr',0]}}}])
+                """ );
+        assertThrows( RuntimeException.class,
+                () -> execute( "db.sliceExpressions.aggregate([{$project:{v:{$slice:['$arr',0,-2]}}}])" ) );
+    }
+
+
+    @Test
+    void projectionsValidatePathsAndHonorExplicitIdAndDecimalFlags() {
+        execute( "db.projectionPaths.insertOne({_id:'a',obj:{one:1,two:2},keep:7,omit:8})" );
+        assertThrows( RuntimeException.class, () -> execute( "db.projectionPaths.aggregate([{$project:{}}])" ) );
+        assertThrows( RuntimeException.class, () -> execute( "db.projectionPaths.aggregate([{$project:{obj:1,'obj.one':1}}])" ) );
+        assertThrows( RuntimeException.class, () -> execute( "db.projectionPaths.aggregate([{$project:{obj:{one:1},'obj.one':1}}])" ) );
+        assertThrows( RuntimeException.class, () -> execute( "db.projectionPaths.find({},{'obj.':0})" ) );
+        assertDocument( "{_id:'a',obj:{one:1}}", "db.projectionPaths.aggregate([{$project:{obj:{one:1}}}])" );
+        assertDocument( "{_id:'a',obj:{one:1,two:2},keep:7}", "db.projectionPaths.find({},{_id:true,omit:false})" );
+        assertDocument( "{_id:'a',keep:7}", "db.projectionPaths.find({},{keep:{$numberDecimal:'1E-6176'}})" );
+    }
+
+
+    @Test
+    void addFieldsMaterializesDottedParentsAndAcceptsEmptyObjects() {
+        execute( "db.addFieldsParents.insertOne({_id:'a',x:9,items:[2,{keep:7}],obj:{keep:1,nested:{old:2}}})" );
+        String assignments = "{'x.y':'$missing','absent.child':'$missing','items.child':'$missing',obj:{nested:{}}}";
+        String expected = "{_id:'a',x:{},items:[{},{keep:7}],obj:{keep:1,nested:{}},absent:{}}";
+        assertDocument( expected, "db.addFieldsParents.aggregate([{$addFields:" + assignments + "}])" );
+        assertEquals( 1, execute( "db.addFieldsParents.updateOne({},[{$set:" + assignments + "}])" ).getAffectedTuples() );
+        assertDocument( expected, "db.addFieldsParents.find({})" );
+    }
+
+
     private static DocResult execute( String query ) {
         return MqlTestTemplate.execute( query, NAMESPACE );
     }

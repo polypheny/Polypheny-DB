@@ -66,6 +66,7 @@ import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.type.entity.numerical.PolyLong;
+import org.polypheny.db.type.entity.temporal.PolyBsonTemporal;
 
 
 public class BsonUtil {
@@ -179,6 +180,7 @@ public class BsonUtil {
             case DATE -> handleDate( obj );
             case TIME -> handleTime( obj );
             case TIMESTAMP -> handleTimestamp( obj );
+            case BSON_TEMPORAL -> ((PolyBsonTemporal) obj).toBson();
             case BOOLEAN -> new BsonBoolean( obj.asBoolean().value );
             case BINARY, VARBINARY -> new BsonBinary( obj.asBinary().value );
             case AUDIO, IMAGE, VIDEO, FILE -> handleMultimedia( bucket, obj );
@@ -239,6 +241,7 @@ public class BsonUtil {
             case DATE -> BsonUtil::handleDate;
             case TIME -> BsonUtil::handleTime;
             case TIMESTAMP -> BsonUtil::handleTimestamp;
+            case BSON_TEMPORAL -> obj -> ((PolyBsonTemporal) obj).toBson();
             case BOOLEAN -> BsonUtil::handleBoolean;
             case BINARY, VARBINARY -> BsonUtil::handleBinary;
             case AUDIO, IMAGE, VIDEO, FILE -> ( o ) -> handleMultimedia( bucket, o );
@@ -510,8 +513,12 @@ public class BsonUtil {
 
     public static PolyValue toPolyValue( BsonValue input ) {
         switch ( input.getBsonType() ) {
-            case END_OF_DOCUMENT, MAX_KEY, MIN_KEY, TIMESTAMP, JAVASCRIPT_WITH_SCOPE, SYMBOL, JAVASCRIPT, DB_POINTER, REGULAR_EXPRESSION, DATE_TIME, OBJECT_ID, UNDEFINED, BINARY:
+            case END_OF_DOCUMENT, MAX_KEY, MIN_KEY, JAVASCRIPT_WITH_SCOPE, SYMBOL, JAVASCRIPT, DB_POINTER, REGULAR_EXPRESSION, OBJECT_ID, UNDEFINED, BINARY:
                 break;
+            case DATE_TIME:
+                return new PolyBsonTemporal( false, input.asDateTime().getValue() );
+            case TIMESTAMP:
+                return new PolyBsonTemporal( true, input.asTimestamp().getValue() );
             case DOUBLE:
                 return PolyDouble.of( input.asDouble().getValue() );
             case STRING:

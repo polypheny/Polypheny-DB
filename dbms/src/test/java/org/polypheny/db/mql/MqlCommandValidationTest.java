@@ -30,6 +30,15 @@ import org.polypheny.db.webui.models.results.DocResult;
 public class MqlCommandValidationTest extends MqlTestTemplate {
 
     @Test
+    void cursorMethodsSortBeforeProjectionAndAcceptSignedLimits() {
+        insertMany( List.of( "{_id:'a',n:1,tag:'a' }", "{_id:'b',n:2,tag:').limit(7);'}", "{_id:'c',n:3,tag:'c'}" ) );
+        assertEquals( 1, execute( "db.test.find({}).limit(-1)" ).getAffectedTuples() );
+        assertEquals( 1, execute( "db.test.find({}).limit (1)" ).getAffectedTuples() );
+        assertEquals( "c", BsonDocument.parse( execute( "db.test.find({}, {n:0}).limit(1).sort({n:-1})" ).getData()[0] ).getString( "_id" ).getValue() );
+        assertEquals( "b", BsonDocument.parse( execute( "db.test.find({tag:').limit(7);'}).sort({_id:1}).limit(-1);" ).getData()[0] ).getString( "_id" ).getValue() );
+    }
+
+    @Test
     void rejectsExtraFindArgumentsInsteadOfDiscardingTheFilter() {
         insert( "{_id:'a',n:2,other:7}" );
         assertThrows( RuntimeException.class, () -> execute( "db.test.find({n:999},{n:1},{})" ) );

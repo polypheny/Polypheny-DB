@@ -173,20 +173,17 @@ public class LanguageCrud {
         if ( context.getTransactions().isEmpty() ) {
             context.addTransaction( transaction );
         }
-        List<ExecutedContext> executedContexts = LanguageManager.getINSTANCE().anyQuery( context );
-
         List<Result<?, ?>> results = new ArrayList<>();
         TriFunction<ExecutedContext, UIRequest, Statement, ResultBuilder<?, ?, ?, ?>> builder = REGISTER.get( context.getLanguage() );
 
-        for ( ExecutedContext executedContext : executedContexts ) {
+        List<ExecutedContext> executedContexts = LanguageManager.getINSTANCE().anyQuery( context, executedContext -> {
             if ( executedContext.getException().isPresent() ) {
                 log.warn( "Caught exception", executedContext.getException().get() );
                 results.add( buildErrorResult( executedContext.getStatement().getTransaction(), executedContext, executedContext.getException().get() ).build() );
-                break;
+            } else {
+                results.add( builder.apply( executedContext, request, executedContext.getStatement() ).build() );
             }
-
-            results.add( builder.apply( executedContext, request, executedContext.getStatement() ).build() );
-        }
+        } );
 
         commitAndFinish( executedContexts, queryAnalyzer, results, executedContexts.stream().map( ExecutedContext::getExecutionTime ).reduce( Long::sum ).orElse( -1L ) );
 

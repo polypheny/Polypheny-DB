@@ -211,7 +211,7 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
         BsonValue field = new BsonString( parent.getValue() + "." + name );
         int position = allowArrays ? DocumentUtil.updateArrayPosition( name ) : -1;
         BsonValue other = position < 0
-                ? missing
+                ? (allowArrays ? missing : arguments( "$cond", hasType( parent, "array" ), invalidType( parent ), missing ))
                 : arguments( "$cond", hasType( parent, "array" ), arguments( "$arrayElemAt", parent, new BsonInt32( position ) ), missing );
         BsonValue value = arguments( "$cond", hasType( parent, "object" ), field, other );
         if ( offset == path.length - 1 ) {
@@ -254,6 +254,13 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
     private static BsonDocument setAtPath( String parent, String[] path, int offset, BsonValue value, boolean allowArrays ) {
         String name = path[offset];
         BsonString container = new BsonString( parent );
+        if ( allowArrays && name.equals( "$[]" ) ) {
+            String element = "positionalElement" + offset;
+            BsonValue replacement = offset == path.length - 1 ? value : setAtPath( "$$" + element, path, offset + 1, value, true );
+            BsonDocument mapped = new BsonDocument( "$map", new BsonDocument( "input", container )
+                    .append( "as", new BsonString( element ) ).append( "in", replacement ) );
+            return arguments( "$cond", hasType( container, "array" ), mapped, invalidType( container ) );
+        }
         int position = allowArrays ? DocumentUtil.updateArrayPosition( name ) : -1;
         BsonInt32 index = new BsonInt32( position );
         BsonValue isArray = position < 0 ? BsonBoolean.FALSE : hasType( container, "array" );
@@ -277,9 +284,8 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
                     setAtPath( "$$" + childName, path, offset + 1, value, allowArrays ) ) );
         }
         // Reject a scalar parent, as a MongoDB update modifier does.
-        BsonDocument invalid = new BsonDocument( "$toInt", new BsonDocument( "$type", container ) );
         return arguments( "$cond", arguments( "$or", hasType( container, "object" ), isArray ),
-                let( updatedValue, replacement, result ), invalid );
+                let( updatedValue, replacement, result ), invalidType( container ) );
     }
 
 
@@ -302,6 +308,11 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
 
     private static BsonDocument hasType( BsonValue value, String type ) {
         return arguments( "$eq", new BsonDocument( "$type", value ), new BsonString( type ) );
+    }
+
+
+    private static BsonDocument invalidType( BsonValue value ) {
+        return new BsonDocument( "$toInt", new BsonDocument( "$type", value ) );
     }
 
 
@@ -387,14 +398,15 @@ public class MongoDocumentModify extends DocumentModify<MongoEntity> implements 
         if ( isAddToSet( value ) ) {
             BsonValue array = translateModifierOperand( call.operands.get( 0 ), translator );
             BsonValue items = translator.translate( call.operands.get( 1 ) );
-            BsonDocument missing = new BsonDocument( "$eq", new BsonArray( List.of( new BsonDocument( "$type", array ), new BsonString( "missing" ) ) ) );
-            BsonDocument base = new BsonDocument( "$cond", new BsonArray( List.of( missing, new BsonArray(), array ) ) );
+            BsonDocument base = arguments( "$cond", hasType( array, "missing" ), new BsonArray(), array );
+            BsonString checkedArray = new BsonString( "$$addToSetArray" );
             BsonString current = new BsonString( "$$value" );
             BsonString item = new BsonString( "$$this" );
             BsonDocument contains = arguments( "$in", item, current );
             BsonDocument appended = arguments( "$concatArrays", current, new BsonArray( List.of( item ) ) );
-            return new BsonDocument( "$reduce", new BsonDocument( "input", items ).append( "initialValue", base )
+            BsonDocument reduce = new BsonDocument( "$reduce", new BsonDocument( "input", items ).append( "initialValue", checkedArray )
                     .append( "in", arguments( "$cond", contains, current, appended ) ) );
+            return let( "addToSetArray", base, arguments( "$cond", hasType( checkedArray, "array" ), reduce, invalidType( checkedArray ) ) );
         }
         return translator.translate( value );
     }

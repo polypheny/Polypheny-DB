@@ -18,6 +18,8 @@ package org.polypheny.db.functions;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.math.RoundingMode;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
@@ -81,12 +83,31 @@ public final class MqlNumericAccumulator {
     }
 
 
+    long dateMillis() {
+        if ( nonFinite != null ) {
+            throw new GenericRuntimeException( "$add date overflow" );
+        }
+        try {
+            BigDecimal total = decimalSum == null ? exactSum : decimalTotal();
+            return total.setScale( 0, RoundingMode.HALF_EVEN ).longValueExact();
+        } catch ( ArithmeticException e ) {
+            throw new GenericRuntimeException( "$add date overflow" );
+        }
+    }
+
+
+    private BigDecimal decimalTotal() {
+        // Convert the non-decimal subtotal before combining it with the Decimal128 inputs.
+        return decimalSum.add( exactSum.round( DECIMAL_PRECISION ), DECIMAL_PRECISION );
+    }
+
+
     private PolyNumber result( boolean mean ) {
         if ( nonFinite != null ) {
             return PolyDouble.of( nonFinite );
         }
         if ( decimalSum != null ) {
-            BigDecimal total = decimalSum.add( exactSum, DECIMAL_PRECISION );
+            BigDecimal total = decimalTotal();
             return PolyBigDecimal.of( mean ? total.divide( BigDecimal.valueOf( count ), DECIMAL_PRECISION ) : total );
         }
         if ( mean ) {

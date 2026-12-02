@@ -1119,10 +1119,16 @@ public class RexImpTable {
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_REGEX_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_REGEX_MATCH.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_JSON_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_JSON_MATCH.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_TYPE_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_TYPE_MATCH.method ), false );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SLICE ), BuiltInMethod.MQL_SLICE.method, NullPolicy.STRICT );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_SLICE ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_SLICE.method, Expressions.newArrayInit( PolyValue.class, operands ) ), false );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_SLICES ), BuiltInMethod.MQL_PROJECT_SLICES.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_QUERY_VALUE ), BuiltInMethod.MQL_QUERY_VALUE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MATCH_QUERY_VALUE ), BuiltInMethod.MQL_MATCH_QUERY_VALUE.method, NullPolicy.NONE );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_ADD ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_ADD.method, Expressions.newArrayInit( PolyValue.class, operands ) ), false );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_DIVIDE ), BuiltInMethod.MQL_DIVIDE.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MOD ), BuiltInMethod.MQL_MOD.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_POWER ), BuiltInMethod.MQL_POWER.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_AGG_NUMERIC ), BuiltInMethod.MQL_AGG_NUMERIC.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SORT_QUERY_VALUE ), BuiltInMethod.MQL_SORT_QUERY_VALUE.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_COMPOUND_SORT_KEY ), BuiltInMethod.MQL_COMPOUND_SORT_KEY.method, NullPolicy.NONE );

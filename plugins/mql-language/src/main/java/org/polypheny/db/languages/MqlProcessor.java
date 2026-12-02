@@ -169,6 +169,12 @@ public class MqlProcessor extends Processor {
 
 
     @Override
+    public boolean requiresOrderedStatementExecution() {
+        return true;
+    }
+
+
+    @Override
     public List<String> splitStatements( String statements ) {
         List<String> queries = new ArrayList<>();
         int start = 0;

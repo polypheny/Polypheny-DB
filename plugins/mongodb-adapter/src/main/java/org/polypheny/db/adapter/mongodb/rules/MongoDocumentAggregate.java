@@ -91,6 +91,10 @@ public class MongoDocumentAggregate extends DocumentAggregate implements MongoAl
         } else if ( aggCall.function.getOperatorName() == OperatorName.AVG || aggCall.function.getKind() == OperatorRegistry.getAgg( OperatorName.AVG ).getKind() ) {
             final String inName = ((RexNameRef) aggCall.getInput().get()).name;
             return "{$avg: " + MongoRules.maybeQuote( "$" + inName ) + "}";
+        } else if ( aggCall.function.getOperatorName() == OperatorName.STDDEV_POP || aggCall.function.getOperatorName() == OperatorName.STDDEV_SAMP ) {
+            String operator = aggCall.function.getOperatorName() == OperatorName.STDDEV_POP ? "$stdDevPop" : "$stdDevSamp";
+            String inName = ((RexNameRef) aggCall.getInput().get()).name;
+            return "{" + operator + ": " + MongoRules.maybeQuote( "$" + inName ) + "}";
         } else if ( aggCall.function instanceof SqlSingleValueAggFunction ) {
             final String inName = ((RexNameRef) aggCall.getInput().get()).name;
             return "{$sum:" + MongoRules.maybeQuote( "$" + inName ) + "}";

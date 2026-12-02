@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -51,6 +52,7 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
     public Map<String, ? extends RexNode> includes;
     public List<String> excludes;
     public Map<String, ? extends RexNode> adds;
+    public final RexNode findSlices;
 
 
     /**
@@ -58,10 +60,16 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
      * {@link ModelTrait#DOCUMENT} native node of a project.
      */
     protected DocumentProject( AlgCluster cluster, AlgTraitSet traits, AlgNode input, @NotNull Map<String, ? extends RexNode> includes, @NotNull List<String> excludes, @NotNull Map<String, ? extends RexNode> adds ) {
+        this( cluster, traits, input, includes, excludes, adds, null );
+    }
+
+
+    protected DocumentProject( AlgCluster cluster, AlgTraitSet traits, AlgNode input, @NotNull Map<String, ? extends RexNode> includes, @NotNull List<String> excludes, @NotNull Map<String, ? extends RexNode> adds, RexNode findSlices ) {
         super( cluster, traits, input );
         this.includes = includes;
         this.adds = adds;
         this.excludes = excludes;
+        this.findSlices = findSlices;
         Map<String, RexNode> map = new HashMap<>();
         map.putAll( adds );
         map.putAll( includes );
@@ -72,6 +80,12 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
     @Override
     public DocType getDocType() {
         return DocType.PROJECT;
+    }
+
+
+    @Override
+    public AlgWriter explainTerms( AlgWriter writer ) {
+        return super.explainTerms( writer ).itemIf( "findSlices", findSlices, findSlices != null );
     }
 
 
@@ -87,6 +101,16 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
 
 
     public RexNode asSingleProject() {
+        RexNode projection = buildProjection();
+        if ( findSlices == null ) {
+            return projection;
+        }
+        return getCluster().getRexBuilder().makeCall( DocumentType.ofId(),
+                OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_PROJECT_SLICES ), projection, findSlices );
+    }
+
+
+    private RexNode buildProjection() {
         RexBuilder builder = getCluster().getRexBuilder();
         // The Enumerable projection emits one BSON document, including when it has one named field.
         AlgDataType documentType = DocumentType.ofId();

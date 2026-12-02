@@ -441,6 +441,7 @@ public class MongoRules {
             super(
                     LogicalDocumentProject.class,
                     project -> (MongoConvention.mapsDocuments || !DocumentRules.containsDocument( project ))
+                            && project.findSlices == null
                             && !containsIncompatible( project ),
                     Convention.NONE,
                     MongoAlg.CONVENTION,

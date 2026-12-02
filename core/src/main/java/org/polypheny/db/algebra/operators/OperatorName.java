@@ -1638,11 +1638,16 @@ public enum OperatorName {
 
     MQL_MATCH_QUERY_VALUE( LangFunctionOperator.class ),
 
+    MQL_ADD( LangFunctionOperator.class ),
     MQL_DIVIDE( LangFunctionOperator.class ),
+    MQL_MOD( LangFunctionOperator.class ),
+    MQL_POWER( LangFunctionOperator.class ),
 
     MQL_AGG_NUMERIC( LangFunctionOperator.class ),
 
     MQL_SLICE( LangFunctionOperator.class ),
+
+    MQL_PROJECT_SLICES( LangFunctionOperator.class ),
 
     MQL_ITEM( LangFunctionOperator.class ),
 

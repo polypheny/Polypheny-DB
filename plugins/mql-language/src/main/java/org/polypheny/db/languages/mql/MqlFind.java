@@ -17,6 +17,7 @@
 package org.polypheny.db.languages.mql;
 
 import lombok.Getter;
+import lombok.Setter;
 import org.bson.BsonDocument;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.languages.ParserPos;
@@ -29,6 +30,8 @@ public class MqlFind extends MqlCollectionStatement implements MqlQueryStatement
     private final BsonDocument query;
     private final BsonDocument projection;
     private final boolean onlyOne;
+    @Setter
+    private BsonDocument sort;
 
 
     public MqlFind( ParserPos pos, String collection, String namespace, BsonDocument query, BsonDocument projection, boolean onlyOne ) {

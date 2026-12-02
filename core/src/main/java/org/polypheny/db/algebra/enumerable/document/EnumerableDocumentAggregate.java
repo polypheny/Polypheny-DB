@@ -44,7 +44,9 @@ import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.category.PolyNumber;
 import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyLong;
 
 /** BSON grouping and accumulation for stores that cannot push down a document aggregate. */
@@ -63,7 +65,7 @@ public class EnumerableDocumentAggregate extends DocumentAggregate implements En
             return false;
         }
         return switch ( call.function.getKind() ) {
-            case SUM, SUM0, AVG, MIN, MAX, COUNT -> true;
+            case SUM, SUM0, AVG, MIN, MAX, COUNT, STDDEV_POP, STDDEV_SAMP -> true;
             default -> false;
         };
     }
@@ -147,6 +149,8 @@ public class EnumerableDocumentAggregate extends DocumentAggregate implements En
         private final Kind kind;
         private final MqlNumericAccumulator totals;
         private long count;
+        private double mean;
+        private double squaredDeviation;
         private PolyValue extreme;
 
 
@@ -166,6 +170,14 @@ public class EnumerableDocumentAggregate extends DocumentAggregate implements En
             switch ( kind ) {
                 case COUNT -> count++;
                 case SUM, SUM0, AVG -> totals.add( value );
+                case STDDEV_POP, STDDEV_SAMP -> {
+                    if ( value instanceof PolyNumber number && !number.isTemporal() ) {
+                        double n = number.doubleValue();
+                        double delta = n - mean;
+                        mean += delta / ++count;
+                        squaredDeviation += delta * (n - mean);
+                    }
+                }
                 case MIN, MAX -> {
                     if ( extreme == null || (kind == Kind.MIN
                             ? MqlFunctions.compareBsonValues( value, extreme ) < 0
@@ -184,8 +196,15 @@ public class EnumerableDocumentAggregate extends DocumentAggregate implements En
                 case MIN, MAX -> extreme == null ? PolyNull.NULL : extreme;
                 case AVG -> totals.average();
                 case SUM, SUM0 -> totals.sum();
+                case STDDEV_POP -> standardDeviation( count );
+                case STDDEV_SAMP -> standardDeviation( count - 1 );
                 default -> throw new IllegalStateException( "Unsupported document accumulator: " + kind );
             };
+        }
+
+
+        private PolyValue standardDeviation( long denominator ) {
+            return denominator > 0 ? PolyDouble.of( Math.sqrt( squaredDeviation / denominator ) ) : PolyNull.NULL;
         }
 
     }

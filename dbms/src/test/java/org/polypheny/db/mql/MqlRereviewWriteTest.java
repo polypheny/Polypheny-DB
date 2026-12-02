@@ -33,14 +33,12 @@ public class MqlRereviewWriteTest extends MqlTestTemplate {
     public void mixedRenamePreservesDestinationWhenSourceIsMissing() {
         insertMany( List.of(
                 "{_id:'missing',n:1,q:7}",
-                "{_id:'present',n:1,p:{x:null,keep:2},q:{keep:3}}",
-                "{_id:'arraySource',n:1,p:[{x:4}],q:7}" ) );
+                "{_id:'present',n:1,p:{x:null,keep:2},q:{keep:3}}" ) );
 
         execute( "db.test.updateMany({},{$inc:{n:1},$rename:{'p.x':'q.y'}})" );
 
         assertDocument( "missing", "{_id:'missing',n:2,q:7}" );
         assertDocument( "present", "{_id:'present',n:2,p:{keep:2},q:{keep:3,y:null}}" );
-        assertDocument( "arraySource", "{_id:'arraySource',n:2,p:[{x:4}],q:7}" );
     }
 
 

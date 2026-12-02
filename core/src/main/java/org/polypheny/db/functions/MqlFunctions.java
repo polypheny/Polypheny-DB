@@ -48,6 +48,7 @@ import org.apache.calcite.linq4j.function.Function1;
 import org.apache.commons.lang3.NotImplementedException;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
+import org.bson.types.Decimal128;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
@@ -72,6 +73,8 @@ import org.polypheny.db.type.entity.relational.PolyMap;
 import org.polypheny.db.type.entity.spatial.GeometryTopologicalException;
 import org.polypheny.db.type.entity.spatial.InvalidGeometryException;
 import org.polypheny.db.type.entity.spatial.PolyGeometry;
+import org.polypheny.db.type.entity.temporal.PolyBsonTemporal;
+import org.polypheny.db.type.entity.temporal.PolyTimestamp;
 import org.polypheny.db.util.Pair;
 
 
@@ -134,10 +137,41 @@ public class MqlFunctions {
     }
 
 
+    private static boolean isNullish( PolyValue value ) {
+        return value == null || value.isNull() || isUnsetValue( value );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docAdd( PolyValue[] values ) {
+        MqlNumericAccumulator total = new MqlNumericAccumulator();
+        PolyValue date = null;
+        for ( PolyValue value : values ) {
+            if ( isNullish( value ) ) {
+                return PolyNull.NULL;
+            }
+            if ( value instanceof PolyTimestamp || value instanceof PolyBsonTemporal temporal && !temporal.logicalTimestamp ) {
+                if ( date != null ) {
+                    throw new GenericRuntimeException( "$add requires numbers or a single date" );
+                }
+                date = value;
+                total.add( PolyLong.of( temporalValue( value, false ) ) );
+            } else if ( value instanceof PolyNumber && !value.isTemporal() ) {
+                total.add( value );
+            } else {
+                throw new GenericRuntimeException( "$add requires numbers or a single date" );
+            }
+        }
+        if ( date == null ) {
+            return total.sum();
+        }
+        return date instanceof PolyBsonTemporal ? new PolyBsonTemporal( false, total.dateMillis() ) : PolyTimestamp.of( total.dateMillis() );
+    }
+
+
     @SuppressWarnings("unused")
     public static PolyValue docDivide( PolyValue dividend, PolyValue divisor ) {
-        if ( dividend == null || dividend.isNull() || isUnsetValue( dividend )
-                || divisor == null || divisor.isNull() || isUnsetValue( divisor ) ) {
+        if ( isNullish( dividend ) || isNullish( divisor ) ) {
             return PolyNull.NULL;
         }
         if ( !(dividend instanceof PolyNumber left) || !(divisor instanceof PolyNumber right) ) {
@@ -154,9 +188,114 @@ public class MqlFunctions {
     }
 
 
+    @SuppressWarnings("unused")
+    public static PolyValue docMod( PolyValue dividend, PolyValue divisor ) {
+        if ( isNullish( dividend ) || isNullish( divisor ) ) {
+            return PolyNull.NULL;
+        }
+        if ( !(dividend instanceof PolyNumber left) || !(divisor instanceof PolyNumber right) || left.isTemporal() || right.isTemporal() ) {
+            throw new GenericRuntimeException( "$mod requires numeric operands" );
+        }
+        if ( left instanceof PolyBigDecimal || right instanceof PolyBigDecimal ) {
+            BigDecimal decimalDivisor = decimal128Operand( right );
+            if ( decimalDivisor.signum() == 0 ) {
+                throw new GenericRuntimeException( "$mod cannot divide by zero" );
+            }
+            return PolyBigDecimal.of( decimal128Operand( left ).remainder( decimalDivisor ).round( MathContext.DECIMAL128 ) );
+        }
+        double d = right.doubleValue();
+        if ( d == 0 ) {
+            throw new GenericRuntimeException( "$mod cannot divide by zero" );
+        }
+        // MongoDB 4.4 uses an integer remainder for an integral double divisor that fits in int32.
+        if ( isBinaryFloatingPoint( left ) || isBinaryFloatingPoint( right )
+                && (d != Math.rint( d ) || d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) ) {
+            return PolyDouble.of( left.doubleValue() % d );
+        }
+        return integralResult( left, right, left.longValue() % right.longValue() );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docPower( PolyValue base, PolyValue exponent ) {
+        if ( isNullish( base ) || isNullish( exponent ) ) {
+            return PolyNull.NULL;
+        }
+        if ( !(base instanceof PolyNumber left) || !(exponent instanceof PolyNumber right) || left.isTemporal() || right.isTemporal() ) {
+            throw new GenericRuntimeException( "$pow requires numeric operands" );
+        }
+        double b = left.doubleValue();
+        double e = right.doubleValue();
+        if ( left instanceof PolyBigDecimal || right instanceof PolyBigDecimal ) {
+            BigDecimal decimalBase = decimal128Operand( left );
+            BigDecimal decimalExponent = decimal128Operand( right );
+            if ( decimalBase.signum() == 0 && decimalExponent.signum() < 0 ) {
+                throw new GenericRuntimeException( "$pow cannot raise zero to a negative exponent" );
+            }
+            try {
+                int power = decimalExponent.intValueExact();
+                if ( power >= -999_999_999 && power <= 999_999_999 ) {
+                    BigDecimal result = decimalBase.pow( power, MathContext.DECIMAL128 );
+                    return PolyBigDecimal.of( new Decimal128( result ).bigDecimalValue() );
+                }
+            } catch ( ArithmeticException | NumberFormatException ignored ) {
+                // BigDecimal.pow is limited to integral powers and the result must fit Decimal128.
+            }
+            double result = Math.pow( b, e );
+            return Double.isFinite( result ) ? PolyBigDecimal.of( result ) : PolyDouble.of( result );
+        }
+        if ( b == 0 && e < 0 ) {
+            throw new GenericRuntimeException( "$pow cannot raise zero to a negative exponent" );
+        }
+        if ( isBinaryFloatingPoint( left ) || isBinaryFloatingPoint( right ) ) {
+            return PolyDouble.of( Math.pow( b, e ) );
+        }
+        try {
+            return integralResult( left, right, integralPower( left.longValue(), right.longValue() ) );
+        } catch ( ArithmeticException ignored ) {
+            return PolyDouble.of( Math.pow( b, e ) );
+        }
+    }
+
+
+    private static long integralPower( long base, long exponent ) {
+        if ( base == 1 || exponent == 0 ) {
+            return 1;
+        }
+        if ( base == -1 ) {
+            return (exponent & 1) == 0 ? 1 : -1;
+        }
+        if ( exponent < 0 ) {
+            throw new ArithmeticException( "Negative exponent" );
+        }
+        long result = 1;
+        while ( exponent > 0 ) {
+            if ( (exponent & 1) != 0 ) {
+                result = Math.multiplyExact( result, base );
+            }
+            exponent >>>= 1;
+            if ( exponent != 0 ) {
+                base = Math.multiplyExact( base, base );
+            }
+        }
+        return result;
+    }
+
+
+    private static PolyNumber integralResult( PolyNumber left, PolyNumber right, long result ) {
+        return left instanceof PolyLong || right instanceof PolyLong || result < Integer.MIN_VALUE || result > Integer.MAX_VALUE
+                ? PolyLong.of( result ) : PolyInteger.of( (int) result );
+    }
+
+
+    private static boolean isBinaryFloatingPoint( PolyNumber number ) {
+        return number instanceof PolyDouble || number instanceof PolyFloat;
+    }
+
+
     private static BigDecimal decimal128Operand( PolyNumber number ) {
         // MongoDB promotes a binary floating-point operand to Decimal128 at 15 significant digits.
-        return number instanceof PolyDouble || number instanceof PolyFloat
+        return isBinaryFloatingPoint( number )
                 ? new BigDecimal( number.doubleValue(), new MathContext( 15, java.math.RoundingMode.HALF_EVEN ) )
                 : number.bigDecimalValue();
     }
@@ -377,9 +516,6 @@ public class MqlFunctions {
             return PolyList.of( list.stream().map( element -> addProjectionField( element, path, index, value ) ).toList() );
         }
         boolean remove = isUnsetValue( value );
-        if ( remove && !(input instanceof PolyDocument) ) {
-            return input;
-        }
         PolyDocument document = input instanceof PolyDocument doc ? new PolyDocument( doc ) : new PolyDocument();
         PolyString field = path.get( index );
         if ( index == path.size() - 1 ) {
@@ -510,7 +646,13 @@ public class MqlFunctions {
     private static PolyValue removeValue( PolyDocument doc, List<PolyString> path, boolean allowArray ) {
         PolyValue parent = doc;
         for ( int i = 0; i < path.size() - 1; i++ ) {
+            if ( !allowArray && parent instanceof PolyList<?> ) {
+                throw new GenericRuntimeException( "$rename cannot rename a field in an array" );
+            }
             parent = updatePathValue( parent, path.get( i ), allowArray );
+        }
+        if ( !allowArray && parent instanceof PolyList<?> ) {
+            throw new GenericRuntimeException( "$rename cannot rename a field in an array" );
         }
         PolyString name = path.get( path.size() - 1 );
         if ( parent instanceof PolyDocument document ) {
@@ -553,6 +695,19 @@ public class MqlFunctions {
         for ( int i = 0; i < path.size(); i++ ) {
             PolyString name = path.get( i );
             boolean last = i == path.size() - 1;
+            if ( allowArray && name.value.equals( "$[]" ) ) {
+                if ( !(parent instanceof PolyList<?> array) ) {
+                    throw new GenericRuntimeException( "$[] requires an array to update" );
+                }
+                List<PolyValue> elements = array.asList();
+                if ( last ) {
+                    Collections.fill( elements, value );
+                } else {
+                    List<PolyString> childPath = path.subList( i + 1, path.size() );
+                    elements.forEach( element -> updateValue( value, element, childPath, true ) );
+                }
+                return;
+            }
             if ( parent instanceof PolyDocument doc ) {
                 if ( last ) {
                     doc.put( name, value );
@@ -753,6 +908,9 @@ public class MqlFunctions {
         return typeNumbers.stream().mapToInt( PolyInteger::intValue ).anyMatch( type -> {
             if ( type == 10 ) {
                 return value.isNull();
+            }
+            if ( value instanceof PolyBsonTemporal temporal ) {
+                return type == (temporal.logicalTimestamp ? 17 : 9);
             }
             Class<?> valueClass = DocumentUtil.getBsonClass( type ).right;
             return !value.isNull() && valueClass != null && valueClass.isInstance( value );
@@ -1229,12 +1387,19 @@ public class MqlFunctions {
             return candidates.stream().map( SortKeyPath::sortValue ).toList();
         }
 
-        // A candidate tuple evaluates all paths through the same element of a shared array.
         PolyList<?> expandedArray = array;
+        // Positional paths use the same fixed element for each candidate tuple, but their array still counts above.
+        List<SortKeyPath> positional = candidates.stream().map( candidate ->
+                candidate.array() == expandedArray ? candidate.selectPosition( expandedArray ) : candidate ).toList();
+        if ( positional.stream().noneMatch( candidate -> candidate.array() == expandedArray ) ) {
+            return compoundSortKeys( positional, descending );
+        }
+
+        // The remaining paths evaluate all fields through the same element of a shared array.
         List<BsonSortKey> best = null;
         Iterable<? extends PolyValue> elements = array.isEmpty() ? List.of( PolyNull.NULL ) : array;
         for ( PolyValue element : elements ) {
-            List<SortKeyPath> selected = candidates.stream().map( candidate ->
+            List<SortKeyPath> selected = positional.stream().map( candidate ->
                     candidate.array() == expandedArray ? candidate.select( element, expandedArray.isEmpty() ) : candidate ).toList();
             List<BsonSortKey> keys = compoundSortKeys( selected, descending );
             if ( best == null || compareSortTuples( keys, best, descending ) < 0 ) {
@@ -1296,23 +1461,8 @@ public class MqlFunctions {
         private SortKeyPath advance() {
             PolyValue current = value;
             int next = offset;
-            while ( next < path.size() ) {
-                PolyString field = path.get( next );
-                if ( current instanceof PolyDocument document ) {
-                    current = document.get( field );
-                } else if ( current instanceof PolyList<?> list ) {
-                    int index = matchArrayIndex( field.value );
-                    if ( index < 0 ) {
-                        break;
-                    }
-                    current = index < list.size() ? list.get( index ) : null;
-                    if ( next + 1 == path.size() && current instanceof PolyList<?> ) {
-                        return new SortKeyPath( null, path, next + 1, new BsonSortKey( current, false ) );
-                    }
-                } else {
-                    break;
-                }
-                next++;
+            while ( next < path.size() && current instanceof PolyDocument document ) {
+                current = document.get( path.get( next++ ) );
             }
             return next == offset ? this : new SortKeyPath( current, path, next, null );
         }
@@ -1320,6 +1470,26 @@ public class MqlFunctions {
 
         private PolyList<?> array() {
             return value instanceof PolyList<?> list ? list : null;
+        }
+
+
+        private SortKeyPath selectPosition( PolyList<?> array ) {
+            if ( offset == path.size() ) {
+                return this;
+            }
+            PolyString field = path.get( offset );
+            int index = matchArrayIndex( field.value );
+            if ( index < 0 || index >= array.size() ) {
+                return this;
+            }
+            if ( array.stream().anyMatch( child -> child instanceof PolyDocument doc && doc.containsKey( field ) ) ) {
+                throw new GenericRuntimeException( "Ambiguous field name found in array: " + field.value );
+            }
+            PolyValue element = array.get( index );
+            if ( offset + 1 == path.size() && element instanceof PolyList<?> ) {
+                return new SortKeyPath( null, path, offset + 1, new BsonSortKey( element, false ) );
+            }
+            return new SortKeyPath( element, path, offset + 1, null );
         }
 
 
@@ -1380,7 +1550,8 @@ public class MqlFunctions {
             case ARRAY -> compareBsonArrays( left.asList(), right.asList() );
             case BINARY -> compareBsonBinary( left.asBinary().value, right.asBinary().value );
             case BOOLEAN -> Boolean.compare( left.asBoolean().value, right.asBoolean().value );
-            case DATE, TIMESTAMP -> Long.compare( left.asTemporal().getMillisSinceEpoch(), right.asTemporal().getMillisSinceEpoch() );
+            case DATE -> Long.compare( temporalValue( left, false ), temporalValue( right, false ) );
+            case TIMESTAMP -> Long.compareUnsigned( temporalValue( left, true ), temporalValue( right, true ) );
         };
     }
 
@@ -1402,8 +1573,18 @@ public class MqlFunctions {
             case BOOLEAN -> BsonComparisonType.BOOLEAN;
             case DATE -> value.asTemporal().getMillisSinceEpoch() == null ? BsonComparisonType.NULL : BsonComparisonType.DATE;
             case TIMESTAMP -> value.asTemporal().getMillisSinceEpoch() == null ? BsonComparisonType.NULL : BsonComparisonType.TIMESTAMP;
+            case BSON_TEMPORAL -> ((PolyBsonTemporal) value).logicalTimestamp ? BsonComparisonType.TIMESTAMP : BsonComparisonType.DATE;
             default -> throw new GenericRuntimeException( "Unsupported value type in MQL expression comparison: " + value.getType() );
         };
+    }
+
+
+    private static long temporalValue( PolyValue value, boolean timestamp ) {
+        if ( value instanceof PolyBsonTemporal temporal ) {
+            return temporal.value;
+        }
+        long millis = value.asTemporal().getMillisSinceEpoch();
+        return timestamp ? Math.floorDiv( millis, 1000 ) << 32 : millis;
     }
 
 
@@ -1492,33 +1673,88 @@ public class MqlFunctions {
     }
 
 
-    /**
-     * Extracts the specified range of elements from a provided array/list.
-     * If the provided object/document is not a list/array, null is returned
-     *
-     * @param input the object/document, which should have type array
-     * @param skip the elements to skip
-     * @param elements how many elements are returned
-     * @return the sliced elements
-     */
-    @SuppressWarnings("UnusedDeclaration")
-    public static PolyValue docSlice( PolyValue input, PolyNumber skip, PolyNumber elements ) {
-        if ( !(input.isList()) ) {
-            return null;
-        } else {
-            PolyList<PolyValue> list = input.asList();
-            // if elements is negative the selection starts from the end
-            int end;
-            int start;
-            if ( elements.intValue() > 0 ) {
-                start = Math.min( skip.intValue(), list.size() );
-                end = Math.min( list.size(), skip.intValue() + elements.intValue() );
-            } else {
-                end = Math.max( 0, list.size() - skip.intValue() );
-                start = Math.max( 0, end + elements.intValue() );
-            }
-            return PolyList.copyOf( list.subList( start, end ) );
+    @SuppressWarnings("unused")
+    public static PolyValue docSlice( PolyValue... args ) {
+        PolyValue input = args[0];
+        PolyValue positionOrCount = args[1];
+        if ( isNullish( input ) || isNullish( positionOrCount ) ) {
+            return PolyNull.NULL;
         }
+        if ( !input.isList() ) {
+            throw new GenericRuntimeException( "$slice requires an array as its first argument" );
+        }
+        int position = sliceInteger( positionOrCount );
+        if ( args.length == 2 ) {
+            return sliceArray( input.asList(), null, position );
+        }
+        if ( isNullish( args[2] ) ) {
+            return PolyNull.NULL;
+        }
+        int count = sliceInteger( args[2] );
+        if ( count <= 0 ) {
+            throw new GenericRuntimeException( "$slice requires a positive count when a position is specified" );
+        }
+        return sliceArray( input.asList(), position, count );
+    }
+
+
+    private static int sliceInteger( PolyValue value ) {
+        if ( value instanceof PolyNumber number && Double.isFinite( number.doubleValue() ) ) {
+            try {
+                return number.bigDecimalValue().intValueExact();
+            } catch ( ArithmeticException ignored ) {
+                // A fractional or out-of-range value is invalid.
+            }
+        }
+        throw new GenericRuntimeException( "$slice position and count must be 32-bit integers" );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue projectSlices( PolyValue input, PolyValue specifications ) {
+        for ( Entry<PolyString, PolyValue> specification : specifications.asDocument().entrySet() ) {
+            String[] path = specification.getKey().value.split( "\\.", -1 );
+            PolyList<PolyValue> args = specification.getValue().asList();
+            Integer position = args.size() == 1 ? null : args.get( 0 ).asNumber().intValue();
+            input = projectSlice( input, path, 0, position, args.get( args.size() - 1 ).asNumber().intValue() );
+        }
+        return input;
+    }
+
+
+    private static PolyValue projectSlice( PolyValue input, String[] path, int depth, Integer position, int count ) {
+        if ( input instanceof PolyList<?> list && list.value != null ) {
+            return PolyList.copyOf( list.stream().map( element -> projectSlice( element, path, depth, position, count ) ).toList() );
+        }
+        if ( !(input instanceof PolyDocument doc) ) {
+            return input;
+        }
+        PolyString field = PolyString.of( path[depth] );
+        PolyValue value = doc.get( field );
+        PolyValue sliced = depth + 1 == path.length
+                ? (value instanceof PolyList<?> list && list.value != null ? sliceArray( value.asList(), position, count ) : value)
+                : projectSlice( value, path, depth + 1, position, count );
+        if ( sliced == value ) {
+            return input;
+        }
+        PolyDocument projected = new PolyDocument( doc );
+        projected.put( field, sliced );
+        return projected;
+    }
+
+
+    private static PolyList<PolyValue> sliceArray( PolyList<PolyValue> values, Integer position, int count ) {
+        int size = values.size();
+        int start;
+        int end;
+        if ( position == null ) {
+            start = count < 0 ? Math.max( 0, size + count ) : 0;
+            end = count < 0 ? size : Math.min( size, count );
+        } else {
+            start = position < 0 ? Math.max( 0, size + position ) : Math.min( size, position );
+            end = (int) Math.min( size, (long) start + count );
+        }
+        return PolyList.copyOf( values.subList( start, end ) );
     }
 
 
