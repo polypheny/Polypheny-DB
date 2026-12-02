@@ -17,8 +17,10 @@
 package org.polypheny.db.crossmodel;
 
 import static java.lang.String.format;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMultiset;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,6 +29,9 @@ import org.polypheny.db.TestHelper;
 import org.polypheny.db.cypher.CypherTestTemplate;
 import org.polypheny.db.cypher.CypherTestTemplate.Row;
 import org.polypheny.db.cypher.helper.TestNode;
+import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.graph.PolyNode;
 import org.polypheny.db.util.Pair;
 
 public class LpgOnRelationalTest extends CrossModelTestTemplate {
@@ -121,6 +126,57 @@ public class LpgOnRelationalTest extends CrossModelTestTemplate {
                 CypherTestTemplate.execute( format( "MATCH (n:%s) RETURN n", "random" ), SCHEMA_NAME ),
                 true,
                 false );
+    }
+
+
+    @Test
+    public void readsAllRowsAndPropertiesAcrossRelationalAllocations() {
+        String table = SCHEMA_NAME + ".events";
+        String store = "crossmodelevents";
+        executeStatements( ( statement, connection ) -> {
+            TestHelper.addHsqldb( store, statement );
+            try {
+                statement.executeUpdate( "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, code VARCHAR(8), quantity INTEGER) ON STORE hsqldb" );
+                try {
+                    statement.executeUpdate( "INSERT INTO " + table + " VALUES (1, 'a', 11), (2, 'b', 22), (3, 'c', 33), (4, 'd', 44)" );
+                    connection.commit();
+                    assertEventNodes();
+
+                    statement.executeUpdate( "ALTER TABLE " + table + " PARTITION BY HASH (code) PARTITIONS 2" );
+                    connection.commit();
+                    assertEventNodes();
+
+                    statement.executeUpdate( "ALTER TABLE " + table + " ADD PLACEMENT (id, code, quantity) ON STORE " + store );
+                    connection.commit();
+                    assertEventNodes();
+
+                    statement.executeUpdate( "ALTER TABLE " + table + " MODIFY PLACEMENT DROP COLUMN code ON STORE " + store );
+                    statement.executeUpdate( "ALTER TABLE " + table + " MODIFY PLACEMENT DROP COLUMN quantity ON STORE hsqldb" );
+                    connection.commit();
+                    assertEventNodes();
+                } finally {
+                    statement.executeUpdate( "DROP TABLE " + table );
+                }
+            } finally {
+                TestHelper.dropAdapter( store, statement );
+            }
+        } );
+    }
+
+
+    private static void assertEventNodes() {
+        String[][] rows = CypherTestTemplate.execute( "MATCH (n:events) RETURN n", SCHEMA_NAME ).getData();
+        ImmutableMultiset.Builder<List<?>> actual = ImmutableMultiset.builder();
+        for ( String[] row : rows ) {
+            PolyNode node = PolyValue.fromTypedJson( row[0], PolyNode.class );
+            actual.add( List.of(
+                    node.properties.get( PolyString.of( "id" ) ).asNumber().IntValue(),
+                    node.properties.get( PolyString.of( "code" ) ).asString().value,
+                    node.properties.get( PolyString.of( "quantity" ) ).asNumber().IntValue() ) );
+        }
+        assertEquals( ImmutableMultiset.of(
+                List.of( 1, "a", 11 ), List.of( 2, "b", 22 ),
+                List.of( 3, "c", 33 ), List.of( 4, "d", 44 ) ), actual.build() );
     }
 
 }
