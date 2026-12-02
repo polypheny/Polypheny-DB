@@ -17,28 +17,33 @@
 package org.polypheny.db.algebra.rules;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.logical.common.LogicalMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
-import org.polypheny.db.algebra.mapping.RelFieldMappingContext;
-import org.polypheny.db.algebra.mapping.RelFieldMappingTransformers;
-import org.polypheny.db.algebra.type.AlgDataTypeField;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
+import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformers;
+import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
+import org.polypheny.db.algebra.mapping.RelColumnMappingTransformers;
+import org.polypheny.db.algebra.type.AlgDataType;
+import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
+import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexNode;
 
 
 /**
- * Makes an allocation's physical scan produce columns in the logical table's expected shape.
+ * Applies relational column and document field mappings to an allocation's physical scan.
  * Applied after routing has selected an allocation.
  */
 public final class MappingTransformRule extends AlgOptRule {
@@ -46,17 +51,30 @@ public final class MappingTransformRule extends AlgOptRule {
     public static final MappingTransformRule REL_INSTANCE = new MappingTransformRule( LogicalRelMappingTransform.class );
     public static final MappingTransformRule DOC_INSTANCE = new MappingTransformRule( LogicalDocumentMappingTransform.class );
 
-    private final RelFieldMappingTransformers transformers;
+    private final RelColumnMappingTransformers relTransformers;
+    private final DocumentFieldMappingTransformers docTransformers;
 
 
     public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass ) {
-        this( transformClass, RelFieldMappingTransformers.DEFAULT );
+        this( transformClass, RelColumnMappingTransformers.DEFAULT, DocumentFieldMappingTransformers.DEFAULT );
     }
 
 
-    public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass, RelFieldMappingTransformers transformers ) {
+    public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass, RelColumnMappingTransformers transformers ) {
+        this( transformClass, transformers, DocumentFieldMappingTransformers.DEFAULT );
+    }
+
+
+    public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass, DocumentFieldMappingTransformers transformers ) {
+        this( transformClass, RelColumnMappingTransformers.DEFAULT, transformers );
+    }
+
+
+    public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass, RelColumnMappingTransformers relTransformers,
+            DocumentFieldMappingTransformers docTransformers ) {
         super( operand( transformClass, any() ), AlgFactories.LOGICAL_BUILDER, MappingTransformRule.class.getSimpleName() + "_" + transformClass.getSimpleName() );
-        this.transformers = transformers;
+        this.relTransformers = relTransformers;
+        this.docTransformers = docTransformers;
     }
 
 
@@ -78,8 +96,34 @@ public final class MappingTransformRule extends AlgOptRule {
 
 
     private AlgNode applyDocument( LogicalDocumentMappingTransform transform ) {
+        var projections = projectFields( transform );
+        if ( isIdentity( projections ) ) {
+            return transform.getInput();
+        }
+        return new LogicalDocumentProject(
+                transform.getCluster(), transform.getTraitSet(), transform.getInput(),
+                Collections.singletonMap( null, projections.get( 0 ) ),
+                List.of(),
+                Map.of() );
+    }
+
+
+    public List<RexNode> projectFields( LogicalDocumentMappingTransform transform ) {
         transform.getBinding().validate( transform.getMapping() );
-        return transform.getInput();
+        return List.of( projectDocument( transform.getMapping(), transform.getInput().getTupleType(), transform.getCluster().getRexBuilder() ) );
+    }
+
+
+    public RexNode projectDocument( SchemaMapping mapping, AlgDataType inputType, RexBuilder rexBuilder ) {
+        var context = new DocumentMappingExpressionBuilder( mapping, inputType, rexBuilder );
+        List<RexNode> fields = new ArrayList<>();
+        for ( var rule : mapping.rules() ) {
+            if ( !(rule instanceof DocumentCopyEntireMappingRule) ) {
+                docTransformers.requireSupported( rule );
+                fields.add( docTransformers.transform( rule, context ) );
+            }
+        }
+        return context.project( fields );
     }
 
 
@@ -100,37 +144,18 @@ public final class MappingTransformRule extends AlgOptRule {
 
 
     public List<RexNode> projectFields( LogicalRelMappingTransform transform ) {
-        var mapping = transform.getMapping();
         AlgNode input = transform.getInput();
-
-        // create context
-        RelFieldMappingContext context = new RelFieldMappingContext( mapping, transform.getBinding(), input.getTupleType(),
+        var context = new RelMappingExpressionBuilder( transform.getMapping(), transform.getBinding(), input.getTupleType(), transform.getTupleType(),
                 input.getCluster().getRexBuilder(), input.getCluster().getSnapshot() );
-
-        // get rules
-        Map<Long, ColumnMappingRule> rules = new HashMap<>();
-        for ( var rule : mapping.rules() ) {
-            if ( !(rule instanceof ColumnMappingRule columnRule) ) {
-                throw MappingError.Unsupported.rule( mapping.id(), rule.getClass().getName() );
-            }
-            transformers.requireSupported( columnRule );
-            if ( rules.putIfAbsent( columnRule.targetLogicalColumnId(), columnRule ) != null ) {
-                throw MappingError.Duplicate.logicalColumn( mapping.id(), columnRule.targetLogicalColumnId() );
+        List<RexNode> fields = new ArrayList<>();
+        for ( var rule : context.getFieldRules() ) {
+            relTransformers.requireSupported( rule );
+            var targetField = context.resolveTargetField( rule.targetLogicalColumnId() );
+            if ( targetField != null ) {
+                fields.add( relTransformers.transform( rule, targetField, context ) );
             }
         }
-
-        // Store rules expressions to projects
-        // Resolve each logical column's position in the physical scan.
-        List<RexNode> projects = new ArrayList<>();
-        for ( AlgDataTypeField targetField : transform.getTupleType().getFields() ) {
-            ColumnMappingRule rule = targetField.getId() == null ? null : rules.get( targetField.getId() );
-            if ( rule == null ) {
-                throw MappingError.Missing.requestedColumnRule( mapping.id(), transform.getBinding().allocationId() );
-            }
-            projects.add( transformers.transform( rule, targetField, context ) );
-        }
-
-        return projects;
+        return context.project( fields );
     }
 
 

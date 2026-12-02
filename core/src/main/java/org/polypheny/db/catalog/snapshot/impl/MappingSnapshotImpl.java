@@ -86,7 +86,7 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
 
 
     private static void validateDocumentRules( SchemaMapping mapping ) {
-        DocumentMappingBinding.validateIdentity( mapping );
+        DocumentMappingBinding.validateRules( mapping );
     }
 
 

@@ -324,7 +324,7 @@ public class PolyAlgToAlgConverter {
         }
         // TODO: handle other special kinds of calls (Kind.NEW_SPECIFICATION can also specify cast type...)
         List<RexNode> operands = exp.getChildExps().stream().map( e -> convertRexNode( e, ctx ) ).toList();
-        if ( operator.getOperatorName() == OperatorName.MAPPING_CONVERT ) {
+        if ( operator.getOperatorName() == OperatorName.REL_MAPPING_CONVERT ) {
             AlgDataType targetType = exp.getAlgDataType();
             if ( targetType == null ) {
                 throw MappingError.Missing.conversionResultType();

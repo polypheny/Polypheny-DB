@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
+import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
 import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -40,10 +41,11 @@ import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalCollection;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.exceptions.MappingAlgebraException;
@@ -83,6 +85,7 @@ class DocumentMappingCatalogTest {
             PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
         }
         Catalog.mode = RunMode.TEST;
+        DocProjectionTestSupport.ensureCodegenLanguages();
         Catalog.memoryCatalog = true;
         catalog = new PolyCatalog();
         Catalog.setAndGetInstance( catalog );
@@ -120,7 +123,8 @@ class DocumentMappingCatalogTest {
     @Test
     void rejectsInvalidRulesAndModelsWithoutPublishingChanges() {
         var before = catalog.getSnapshot();
-        for ( var rules : List.<List<MappingRule>>of( List.of(), List.of( new DocumentCopyEntireMappingRule(), new DocumentCopyEntireMappingRule() ),
+        for ( var rules : List.<List<MappingRule>>of( List.of( new DocumentCopyFieldMappingRule( List.of(), List.of() ) ),
+                List.of( new DocumentCopyEntireMappingRule(), new DocumentCopyEntireMappingRule() ),
                 List.of( new RelCopyColumnMappingRule( 99 ) ) ) ) {
             var invalid = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
                     DataModel.DOCUMENT, DataModel.DOCUMENT, List.copyOf( rules ), allocation.id );
@@ -169,6 +173,24 @@ class DocumentMappingCatalogTest {
         var hep = new HepPlanner( new HepProgramBuilder().addRuleInstance( MappingTransformRule.DOC_INSTANCE ).build() );
         hep.setRoot( transform );
         assertTrue( hep.findBestExp() instanceof LogicalDocumentScan );
+    }
+
+
+    @Test
+    void fieldRulesBecomeAnOrdinaryDocumentProjection() {
+        var configured = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id, DataModel.DOCUMENT, DataModel.DOCUMENT,
+                List.of( new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "name" ) ) ), allocation.id );
+        catalog.addSchemaMapping( configured );
+        var planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+        var cluster = AlgCluster.create( planner, new RexBuilder( AlgDataTypeFactory.DEFAULT ), null, catalog.getSnapshot() );
+        var scan = LogicalDocumentScan.create( cluster, physical );
+        var transform = LogicalDocumentMappingTransform.create( scan, configured, DocumentMappingBinding.create( configured, allocation, adapter ) );
+        var result = MappingTransformRule.DOC_INSTANCE.apply( transform );
+        assertTrue( result instanceof org.polypheny.db.algebra.logical.document.LogicalDocumentProject );
+        assertSame( scan, result.getInput( 0 ) );
+        assertTrue( org.polypheny.db.plan.AlgOptUtil.areRowTypesEqual( transform.getTupleType(), result.getTupleType(), false ) );
     }
 
 

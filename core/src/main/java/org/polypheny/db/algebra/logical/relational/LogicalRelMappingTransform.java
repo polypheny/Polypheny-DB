@@ -23,7 +23,7 @@ import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.relational.RelAlg;
 import org.polypheny.db.algebra.logical.common.LogicalMappingTransform;
-import org.polypheny.db.algebra.mapping.RelFieldMappingContext;
+import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.RelMappingBinding;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
 import org.polypheny.db.algebra.polyalg.PolyAlgMetadata;
@@ -60,7 +60,7 @@ public final class LogicalRelMappingTransform extends LogicalMappingTransform im
 
 
     public static LogicalRelMappingTransform create( AlgNode input, SchemaMapping mapping, RelMappingBinding binding, AlgDataType targetType ) {
-        new RelFieldMappingContext( mapping, binding, input.getTupleType(),
+        new RelMappingExpressionBuilder( mapping, binding, input.getTupleType(),
                 input.getCluster().getRexBuilder(), input.getCluster().getSnapshot() ).validatePhysicalNames();
         // A mapping can reorder fields, so input collations must not be copied.
         return new LogicalRelMappingTransform( input, input.getCluster().traitSetOf( Convention.NONE ), mapping, binding, targetType );
@@ -108,7 +108,7 @@ public final class LogicalRelMappingTransform extends LogicalMappingTransform im
         metadata.addBadge( getMapping().name(), "mapping", PolyAlgMetadata.BadgeLevel.INFO );
         var inputFields = getInput().getTupleType().getFieldNames();
         for ( var project : MappingTransformRule.REL_INSTANCE.projectFields( this ) ) {
-            if ( project instanceof RexCall call && call.isA( Kind.MAPPING_CONVERT ) ) {
+            if ( project instanceof RexCall call && call.isA( Kind.REL_MAPPING_CONVERT ) ) {
                 var description = PolyAlgUtils.describeMappingConversion( call, inputFields );
                 metadata.addBadge( description, "conversion", PolyAlgMetadata.BadgeLevel.INFO );
             }

@@ -32,6 +32,7 @@ import org.polypheny.db.algebra.constant.FunctionCategory;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.Modality;
 import org.polypheny.db.algebra.json.JsonConstructorNullClause;
+import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.ChainedOperatorTable;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.operators.OperatorTable;
@@ -121,7 +122,6 @@ import org.polypheny.db.sql.language.fun.SqlLikeOperator;
 import org.polypheny.db.sql.language.fun.SqlLiteralChainOperator;
 import org.polypheny.db.sql.language.fun.SqlMapQueryConstructor;
 import org.polypheny.db.sql.language.fun.SqlMapValueConstructor;
-import org.polypheny.db.sql.language.fun.SqlMappingConvertOperator;
 import org.polypheny.db.sql.language.fun.SqlMetaFunction;
 import org.polypheny.db.sql.language.fun.SqlMinMaxAggFunction;
 import org.polypheny.db.sql.language.fun.SqlMonotonicBinaryOperator;
@@ -1431,7 +1431,7 @@ public class SqlLanguagePlugin extends PolyPlugin {
 
         register( OperatorName.THROW, new SqlThrowOperator() );
 
-        register( OperatorName.MAPPING_CONVERT, new SqlMappingConvertOperator() );
+        register( OperatorName.REL_MAPPING_CONVERT, RelMappingConvertOperator.INSTANCE );
 
         register( OperatorName.JSON_VALUE_EXPRESSION, new SqlJsonValueExpressionOperator( "JSON_VALUE_EXPRESSION", false ) );
 

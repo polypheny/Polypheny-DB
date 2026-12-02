@@ -40,8 +40,8 @@ import org.polypheny.db.PolyphenyDb;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.adapter.DataContext;
-import org.polypheny.db.algebra.mapping.RelConversionColumnTransformer;
-import org.polypheny.db.algebra.mapping.RelFieldMappingContext;
+import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
+import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.RelMappingBinding;
 import org.polypheny.db.algebra.type.AlgDataTypeFieldImpl;
 import org.polypheny.db.catalog.Catalog;
@@ -380,14 +380,14 @@ class CsvMappingIntegrationTest {
         when( snapshot.rel() ).thenReturn( relational );
         when( relational.getTable( 3 ) ).thenReturn( Optional.of( new LogicalTable( 3, "amounts", 1, EntityType.SOURCE, null, false ) ) );
         when( snapshot.getNamespace( 1 ) ).thenReturn( Optional.of( new LogicalNamespace( 1, "public", DataModel.RELATIONAL, false, false ) ) );
-        var context = new RelFieldMappingContext( mapping, binding, input, rex, snapshot );
+        var context = new RelMappingExpressionBuilder( mapping, binding, input, rex, snapshot );
         var row = mock( DataContext.class );
         var executor = new RexExecutorImpl( row );
 
         for ( boolean nullable : new boolean[]{ true, false } ) {
             var type = factory.createTypeWithNullability( factory.createPolyType( PolyType.INTEGER ), nullable );
             var target = new AlgDataTypeFieldImpl( column.id, column.logicalName, null, 0, type );
-            var expression = new RelConversionColumnTransformer().transform( rule, target, context );
+            var expression = new RelConvertColumnTransformer().transform( rule, target, context );
             var function = executor.getExecutable( rex, List.of( expression ), input ).getFunction();
             when( row.get( "inputRecord" ) ).thenReturn( new PolyValue[]{ PolyString.of( "42" ) } );
             assertEquals( PolyInteger.of( 42 ), function.apply( row )[0] );

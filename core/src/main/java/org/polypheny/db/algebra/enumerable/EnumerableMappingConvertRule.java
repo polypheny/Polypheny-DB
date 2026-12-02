@@ -34,7 +34,7 @@ public final class EnumerableMappingConvertRule extends AlgOptRule {
     private EnumerableMappingConvertRule() {
         super( operand( EnumerableCalc.class, null,
                 calc -> !(calc instanceof EnumerableMappingConvert)
-                        && calc.getProgram().getExprList().stream().anyMatch( expression -> expression.isA( Kind.MAPPING_CONVERT ) ),
+                        && calc.getProgram().getExprList().stream().anyMatch( expression -> expression.isA( Kind.MAPPING_CONVERSION ) ),
                 any() ), AlgFactories.LOGICAL_BUILDER, "EnumerableMappingConvertRule" );
     }
 

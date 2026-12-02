@@ -20,21 +20,28 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 
 /**
- * Handles all existing mapping rules
+ * The repository exposes mapping rules definitions and corresponding transformer lists,
+ * provides different lookups
  */
 public final class RuleRepository {
 
     private static final List<Registration<?>> RULES = List.of(
-            new Registration<>( RelCopyColumnMappingRule.DEFINITION, new RelDirectColumnTransformer() ),
-            new Registration<>( RelConvertColumnMappingRule.DEFINITION, new RelConversionColumnTransformer() ),
-            new Registration<>( DocumentCopyEntireMappingRule.DEFINITION ) );
+            new Registration<>( RelCopyColumnMappingRule.DEFINITION, new RelCopyColumnTransformer(), null ),
+            new Registration<>( RelConvertColumnMappingRule.DEFINITION, new RelConvertColumnTransformer(), null ),
+            new Registration<>( DocumentCopyEntireMappingRule.DEFINITION, null, null ),
+            new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, new DocumentCopyFieldTransformer() ),
+            new Registration<>( DocumentConvertFieldMappingRule.DEFINITION, null, new DocumentConvertFieldTransformer() ),
+            new Registration<>( DocumentExcludeFieldMappingRule.DEFINITION, null, new DocumentExcludeFieldTransformer() ) );
 
     private static final List<RuleDefinition<?>> DEFINITIONS = RULES.stream().<RuleDefinition<?>>map( Registration::definition ).toList();
 
@@ -58,17 +65,18 @@ public final class RuleRepository {
     }
 
 
-    public static List<RelFieldMappingTransformer<?>> relFieldTransformers() {
-        return RULES.stream().<RelFieldMappingTransformer<?>>flatMap( rule -> Stream.ofNullable( rule.relTransformer() ) ).toList();
+    public static List<RelColumnMappingTransformer<?>> relColumnTransformers() {
+        return RULES.stream().<RelColumnMappingTransformer<?>>flatMap( rule -> Stream.ofNullable( rule.relTransformer() ) ).toList();
     }
 
 
-    private record Registration<R extends MappingRule>( RuleDefinition<R> definition, @Nullable RelFieldMappingTransformer<R> relTransformer ) {
+    public static List<DocumentFieldMappingTransformer<?>> docFieldTransformers() {
+        return RULES.stream().<DocumentFieldMappingTransformer<?>>flatMap( rule -> Stream.ofNullable( rule.docTransformer() ) ).toList();
+    }
 
-        private Registration( RuleDefinition<R> definition ) {
-            this( definition, null );
-        }
 
+    private record Registration<R extends MappingRule>( RuleDefinition<R> definition, @Nullable RelColumnMappingTransformer<R> relTransformer,
+                                                        @Nullable DocumentFieldMappingTransformer<R> docTransformer ) {
     }
 
 }

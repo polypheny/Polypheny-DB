@@ -1761,7 +1761,15 @@ public enum OperatorName {
 
     EXTRACT_NAME( LangFunctionOperator.class ),
 
-    MAPPING_CONVERT( Operator.class );
+    // MAPPINGS
+
+    REL_MAPPING_CONVERT( Operator.class ),
+
+    DOCUMENT_MAPPING_CONVERT( Operator.class ),
+
+    DOCUMENT_MAPPING_READ( Operator.class ),
+
+    DOCUMENT_MAPPING_PROJECT( Operator.class );
 
 
     final public static List<OperatorName> MQL_OPERATORS = Arrays.asList(

@@ -45,7 +45,7 @@ public final class EnumerableMappingConvert extends EnumerableCalc {
 
     EnumerableMappingConvert( AlgTraitSet traits, AlgNode input, RexProgram program ) {
         super( input.getCluster(), traits, input, program );
-        conversions = program.getExprList().stream().filter( expression -> expression.isA( Kind.MAPPING_CONVERT ) )
+        conversions = program.getExprList().stream().filter( expression -> expression.isA( Kind.MAPPING_CONVERSION ) )
                 .map( RexCall.class::cast ).toList();
     }
 

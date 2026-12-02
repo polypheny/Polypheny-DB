@@ -19,6 +19,7 @@ package org.polypheny.db.ddl;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -26,6 +27,9 @@ import kong.unirest.HttpResponse;
 import kong.unirest.Unirest;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.net.ServerSocket;
+import java.sql.Connection;
+import java.sql.DriverManager;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -35,26 +39,64 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.polypheny.db.PolyphenyDb;
 import org.polypheny.db.TestHelper;
-import org.polypheny.db.TestHelper.JdbcConnection;
-import org.polypheny.db.TestHelper.MongoConnection;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.config.RuntimeConfig;
+import org.polypheny.db.config.ConfigManager;
 import org.polypheny.db.webui.HttpServer;
+import org.polypheny.db.webui.models.results.DocResult;
 
 
 @Tag("adapter")
 class DocumentMappingIntegrationTest {
 
+    private static int jdbcPort = 20590;
+    private static int queryPort = 13137;
+
     @BeforeAll
-    static void startDatabase() {
+    static void startDatabase() throws Exception {
+        Runnable interfaceSetup = null;
+        if ( Boolean.getBoolean( "polypheny.test.isolateDocumentMappingPorts" ) ) {
+            int webPort = availablePort();
+            do {
+                jdbcPort = availablePort();
+            } while ( jdbcPort == webPort );
+            do {
+                queryPort = availablePort();
+            } while ( queryPort == webPort || queryPort == jdbcPort );
+            var configFile = ConfigManager.class.getDeclaredField( "configFile" );
+            configFile.setAccessible( true );
+            configFile.set( null, Class.forName( "com.typesafe.config.ConfigFactory" ).getMethod( "parseString", String.class )
+                    .invoke( null, "\"runtime/webuiServerPort\"=" + webPort ) );
+            var externalConfig = ConfigManager.class.getDeclaredField( "usesExternalConfigFile" );
+            externalConfig.setAccessible( true );
+            externalConfig.setBoolean( null, true );
+            interfaceSetup = () -> {
+                Catalog.getInstance().createQueryInterface( "mapping_test_prism", "Prism Interface (Plain transport)", Map.of( "port", Integer.toString( jdbcPort ) ) );
+                Catalog.getInstance().createQueryInterface( "mapping_test_http", "HTTP Interface",
+                        Map.of( "port", Integer.toString( queryPort ), "maxUploadSizeMb", "10000" ) );
+            };
+            Catalog.afterInit( interfaceSetup );
+        }
         boolean noDocker = PolyphenyDb.noAutoDocker;
         try {
             PolyphenyDb.noAutoDocker = true;
             TestHelper.getInstance();
         } finally {
             PolyphenyDb.noAutoDocker = noDocker;
+            if ( interfaceSetup != null ) {
+                var callbacks = Catalog.class.getDeclaredField( "afterInit" );
+                callbacks.setAccessible( true );
+                ((List<?>) callbacks.get( null )).remove( interfaceSetup );
+            }
+        }
+    }
+
+
+    private static int availablePort() throws Exception {
+        try ( var socket = new ServerSocket( 0 ) ) {
+            return socket.getLocalPort();
         }
     }
 
@@ -66,8 +108,8 @@ class DocumentMappingIntegrationTest {
         String targetNamespace = "doclogical" + suffix;
         Path file = directory.resolve( "customers.json" );
         String contents = """
-                [{"_id":"one","customer":{"name":"Ada"},"items":[1,2],"optional":null},
-                 {"_id":"two","customer":{"name":"Bob"},"active":true}]
+                [{"_id":"one","customer":{"name":"Ada"},"amount":"42.50","items":[1,2],"optional":null},
+                 {"_id":"two","customer":{"name":"Bob"},"amount":"7.00","active":true}]
                 """;
         Files.writeString( file, contents );
         try {
@@ -102,13 +144,48 @@ class DocumentMappingIntegrationTest {
             assertNotEquals( source.id, created.get( "targetEntityId" ).asLong() );
             assertFalse( created.has( "columns" ) );
             assertEquals( initial, documents( targetNamespace, "logical_customers" ) );
-            assertEquals( 1, MongoConnection.executeGetResponse( "db.logical_customers.find({\"customer.name\":\"Ada\"})", targetNamespace ).getData().length );
+            assertEquals( 1, query( "db.logical_customers.find({\"customer.name\":\"Ada\"})", targetNamespace ).getData().length );
 
             contents = contents.replace( "\"active\":true", "\"active\":true,\"later\":{\"value\":42}" );
             Files.writeString( file, contents );
             initial = documents( adapter, "customers" );
             assertEquals( 42, initial.get( 1 ).get( "later" ).get( "value" ).asInt() );
             assertEquals( initial, documents( targetNamespace, "logical_customers" ) );
+
+            var fieldDraft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+            var copyName = Map.of( "action", "COPY", "sourcePath", List.of( "customer", "name" ), "targetPath", List.of( "buyer", "name" ) );
+            var amount = Map.of( "action", "CONVERT", "sourcePath", List.of( "amount" ), "targetPath", List.of( "amount" ),
+                    "targetType", "DECIMAL", "precision", 12, "scale", 2 );
+            var exclude = Map.of( "action", "EXCLUDE", "sourcePath", List.of( "items" ) );
+            var fields = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                    "expectedRevision", fieldDraft.get( "revision" ).asText(), "mappingName", "Fields " + suffix,
+                    "logicalCollectionName", "mapped_fields", "targetNamespaceId", namespaceId,
+                    "documentRules", Map.of( "mode", "ENTIRE_DOCUMENT", "fields", List.of( copyName, amount, exclude ) ) ) );
+            long fieldsId = fields.get( "mappingId" ).asLong();
+            var transformed = documents( targetNamespace, "mapped_fields" );
+            assertEquals( "Ada", transformed.get( 0 ).get( "buyer" ).get( "name" ).asText() );
+            assertFalse( transformed.get( 0 ).get( "customer" ).has( "name" ) );
+            assertFalse( transformed.get( 0 ).has( "items" ) );
+            assertTrue( transformed.get( 0 ).get( "amount" ).isNumber() );
+            assertEquals( 42.5, transformed.get( 0 ).get( "amount" ).asDouble() );
+            assertEquals( 1, query( "db.mapped_fields.find({\"buyer.name\":\"Ada\"})", targetNamespace ).getData().length );
+            assertEquals( fields.get( "documentRules" ), post( "/getMapping", Map.of( "mappingId", fieldsId ) ).get( "documentRules" ) );
+
+            var selected = post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", fieldsId,
+                    "expectedRevision", fields.get( "revision" ).asText(), "mappingName", "Fields " + suffix, "logicalCollectionName", "mapped_fields",
+                    "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", List.of(
+                            Map.of( "action", "COPY", "sourcePath", List.of( "customer", "name" ), "targetPath", List.of( "buyer", "name" ) ),
+                            Map.of( "action", "CONVERT", "sourcePath", List.of( "amount" ), "targetPath", List.of( "amount" ), "targetType", "DECIMAL", "precision", 12, "scale", 2 ) ) ) ) );
+            transformed = documents( targetNamespace, "mapped_fields" );
+            assertEquals( 2, transformed.get( 0 ).size() );
+            assertEquals( 2, transformed.get( 1 ).size() );
+            assertFalse( transformed.get( 0 ).has( "_id" ) );
+            assertFalse( transformed.get( 1 ).has( "_id" ) );
+            assertEquals( "Bob", transformed.get( 1 ).get( "buyer" ).get( "name" ).asText() );
+            assertEquals( "SELECTED_FIELDS", selected.get( "documentRules" ).get( "mode" ).asText() );
+            assertEquals( initial, documents( adapter, "customers" ) );
+            assertEquals( initial, documents( targetNamespace, "logical_customers" ) );
+            post( "/removeMapping", Map.of( "mappingId", fieldsId, "expectedRevision", selected.get( "revision" ).asText() ) );
 
             var update = Map.of( "adapterId", adapterId, "mappingId", mappingId, "expectedRevision", created.get( "revision" ).asText(),
                     "mappingName", "Renamed " + suffix, "logicalCollectionName", "renamed_customers" );
@@ -148,7 +225,7 @@ class DocumentMappingIntegrationTest {
 
 
     private static List<JsonNode> documents( String namespace, String collection ) throws Exception {
-        var result = MongoConnection.executeGetResponse( "db." + collection + ".find({})", namespace );
+        var result = query( "db." + collection + ".find({})", namespace );
         var rows = new java.util.ArrayList<JsonNode>();
         for ( String row : result.getData() ) {
             rows.add( HttpServer.mapper.readTree( row ) );
@@ -198,10 +275,25 @@ class DocumentMappingIntegrationTest {
 
 
     private static void execute( String sql ) throws Exception {
-        try ( JdbcConnection jdbc = new JdbcConnection( false ); var statement = jdbc.getConnection().createStatement() ) {
+        Class.forName( "org.polypheny.jdbc.PolyphenyDriver" );
+        try ( Connection connection = DriverManager.getConnection( "jdbc:polypheny://localhost:" + jdbcPort + "/?strict=false", "pa", "" );
+                var statement = connection.createStatement() ) {
+            connection.setAutoCommit( false );
             statement.execute( sql );
-            jdbc.getConnection().commit();
+            connection.commit();
         }
+    }
+
+
+    private static DocResult query( String query, String namespace ) throws Exception {
+        var response = Unirest.post( "http://127.0.0.1:" + queryPort + "/mongo" )
+                .header( "Content-Type", "application/json" ).basicAuth( "pa", "" )
+                .body( HttpServer.mapper.writeValueAsString( Map.of( "query", query, "namespace", namespace ) ) ).asString();
+        assertEquals( 200, response.getStatus(), response.getBody() );
+        var results = HttpServer.mapper.readValue( response.getBody(), DocResult[].class );
+        assertEquals( 1, results.length, response.getBody() );
+        assertNull( results[0].error, response.getBody() );
+        return results[0];
     }
 
 }

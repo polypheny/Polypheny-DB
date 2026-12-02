@@ -24,7 +24,7 @@ import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.constant.Kind;
-import org.polypheny.db.algebra.mapping.RelConversionColumnTransformer;
+import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.exceptions.MappingError;
@@ -93,7 +93,7 @@ final class RelMappingConversionValidator {
         int count = Math.min( rows.size(), SAMPLE_SIZE );
         for ( int i = 0; i < count; i++ ) {
             try {
-                RelConversionColumnTransformer.convert( rows.get( i ).get( sourceIndex ), PolyString.of( target.name ),
+                RelConvertColumnTransformer.convert( rows.get( i ).get( sourceIndex ), PolyString.of( target.name ),
                         state.mapping().name(), state.namespace().name + "." + state.table().name, sourceType, targetType, context );
             } catch ( MappingExecutionException error ) {
                 errors.add( new MappingModel.ConversionFailure( i + 1,

@@ -1,0 +1,143 @@
+/*
+ * Copyright 2019-2026 The Polypheny Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.polypheny.db.algebra.mapping;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.polypheny.db.algebra.type.AlgDataTypeSystem;
+import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.catalog.exceptions.MappingError;
+import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.PolyTypeUtil;
+
+/**
+ * Validates whether the document configured rules form a valid rule set
+ */
+public final class DocumentMappingRulesValidator {
+
+    public static final List<PolyType> TARGET_TYPES = List.of( PolyType.BOOLEAN, PolyType.INTEGER, PolyType.BIGINT, PolyType.DECIMAL,
+            PolyType.DOUBLE, PolyType.VARCHAR, PolyType.DATE, PolyType.TIME, PolyType.TIMESTAMP );
+
+
+    private DocumentMappingRulesValidator() {
+    }
+
+
+    public static void validate( List<MappingRule> rules ) {
+        if ( rules == null || rules.size() > 1000 ) {
+            throw MappingError.Validation.fields( Map.of( "rules", "Specify at most 1000 document rules." ) );
+        }
+        Map<String, String> errors = new LinkedHashMap<>();
+        boolean entire = SchemaMapping.hasRule( rules, DocumentCopyEntireMappingRule.class );
+        if ( rules.stream().filter( DocumentCopyEntireMappingRule.class::isInstance ).count() > 1 ) {
+            errors.put( "rules", "Choose the entire-document mode only once." );
+        }
+        List<List<String>> targets = new ArrayList<>();
+        for ( int i = 0; i < rules.size(); i++ ) {
+            MappingRule rule = rules.get( i );
+            String key = "rules." + i;
+            if ( rule instanceof DocumentCopyEntireMappingRule ) {
+                continue;
+            }
+            List<String> sourcePath;
+            List<String> targetPath;
+            if ( rule instanceof DocumentCopyFieldMappingRule copy ) {
+                sourcePath = copy.sourcePath();
+                targetPath = copy.targetPath();
+            } else if ( rule instanceof DocumentConvertFieldMappingRule conversion ) {
+                sourcePath = conversion.sourcePath();
+                targetPath = conversion.targetPath();
+            } else if ( rule instanceof DocumentExcludeFieldMappingRule exclude ) {
+                sourcePath = exclude.sourcePath();
+                targetPath = List.of();
+            } else {
+                errors.put( key, "Choose a supported document field rule." );
+                continue;
+            }
+            validatePath( sourcePath, key + ".sourcePath", errors );
+            if ( rule instanceof DocumentExcludeFieldMappingRule ) {
+                if ( !entire ) {
+                    errors.put( key + ".action", "Exclude is only available in entire-document mode." );
+                }
+            } else {
+                validatePath( targetPath, key + ".targetPath", errors );
+                if ( rule instanceof DocumentConvertFieldMappingRule conversion ) {
+                    if ( conversion.targetType() == null ) {
+                        errors.put( key + ".targetType", "Choose a target type for Convert." );
+                    }
+                    validateType( conversion, key, errors );
+                }
+                for ( var other : targets ) {
+                    if ( overlaps( targetPath, other ) ) {
+                        errors.put( key + ".targetPath", "Target paths must not overlap another field rule's target." );
+                    }
+                }
+                targets.add( targetPath );
+            }
+        }
+        if ( !errors.isEmpty() ) {
+            throw MappingError.Validation.fields( errors );
+        }
+    }
+
+
+    private static void validatePath( List<String> path, String key, Map<String, String> errors ) {
+        if ( path.isEmpty() || path.size() > 32 || path.stream().anyMatch( segment -> segment.isEmpty() || segment.length() > 255
+                || segment.indexOf( '\0' ) >= 0 || segment.equals( "*" ) || segment.matches( "[0-9]+" ) ) ) {
+            errors.put( key, "Enter a field path with 1–32 nonempty segments. Array traversal is not supported." );
+        }
+    }
+
+
+    private static void validateType( DocumentConvertFieldMappingRule field, String key, Map<String, String> errors ) {
+        PolyType type = field.targetType();
+        if ( type == null ) {
+            if ( field.precision() != null || field.scale() != null ) {
+                errors.put( key + ".targetType", "Choose a target type before setting its parameters." );
+            }
+            return;
+        }
+        if ( !TARGET_TYPES.contains( type ) ) {
+            errors.put( key + ".targetType", "Choose a supported scalar target type." );
+            return;
+        }
+        var system = AlgDataTypeSystem.DEFAULT;
+        int precision = PolyTypeUtil.resolvePrecision( type, field.precision() );
+        int minimum = type == PolyType.TIME || type == PolyType.TIMESTAMP ? 0 : 1;
+        if ( field.precision() != null && (!type.allowsPrec() || precision < minimum || precision > system.getMaxPrecision( type )) ) {
+            errors.put( key + ".precision", "Enter a valid precision or length for the target type." );
+        }
+        if ( field.scale() != null && (type != PolyType.DECIMAL || field.scale() < 0 || field.scale() > precision
+                || field.scale() > system.getMaxScale( type )) ) {
+            errors.put( key + ".scale", "Enter a decimal scale between zero and the precision." );
+        }
+    }
+
+
+    private static boolean overlaps( List<String> left, List<String> right ) {
+        return !left.isEmpty() && !right.isEmpty() && left.subList( 0, Math.min( left.size(), right.size() ) )
+                .equals( right.subList( 0, Math.min( left.size(), right.size() ) ) );
+    }
+
+}

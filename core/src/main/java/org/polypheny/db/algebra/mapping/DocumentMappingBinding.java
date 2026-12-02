@@ -21,7 +21,6 @@ import org.polypheny.db.catalog.catalogs.DocAdapterCatalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalCollection;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.logistic.DataModel;
@@ -35,22 +34,22 @@ public record DocumentMappingBinding( long allocationId, long logicalEntityId, l
 
     /**
      * checks that the mapping is physical-to-logical and document-to-document,
-     * contains exactly one DocumentCopyEntireMappingRule, and has no excluded-column settings.
+     * contains supported document rules, and has no relational excluded-column settings.
      */
-    public static void validateIdentity( SchemaMapping mapping ) {
+    public static void validateRules( SchemaMapping mapping ) {
         if ( mapping.kind() != MappingKind.PHYSICAL_TO_LOGICAL
                 || mapping.sourceModel() != DataModel.DOCUMENT || mapping.targetModel() != DataModel.DOCUMENT ) {
             throw MappingError.Unsupported.documentMappingRequired( mapping.id() );
         }
-        if ( mapping.rules().size() != 1 || !(mapping.rules().get( 0 ) instanceof DocumentCopyEntireMappingRule)
-                || !mapping.excludedColumnRules().isEmpty() ) {
+        if ( !mapping.excludedColumnRules().isEmpty() ) {
             throw MappingError.Validation.documentIdentityRequired( mapping.id() );
         }
+        DocumentMappingRulesValidator.validate( mapping.rules() );
     }
 
 
     public static DocumentMappingBinding create( SchemaMapping mapping, AllocationEntity allocation, AdapterCatalog catalog ) {
-        validateIdentity( mapping );
+        validateRules( mapping );
         if ( catalog == null ) {
             throw MappingError.Missing.adapterCatalog( allocation.adapterId );
         }
@@ -84,7 +83,7 @@ public record DocumentMappingBinding( long allocationId, long logicalEntityId, l
      * checks that the binding matches the mapping’s target collection and any explicitly specified source allocation.
      */
     public void validate( SchemaMapping mapping ) {
-        validateIdentity( mapping );
+        validateRules( mapping );
         if ( mapping.targetEntityId() != logicalEntityId
                 || mapping.sourceAllocationId() != null && mapping.sourceAllocationId() != allocationId ) {
             throw MappingError.Algebra.allocationMismatch( mapping.id(), allocationId );

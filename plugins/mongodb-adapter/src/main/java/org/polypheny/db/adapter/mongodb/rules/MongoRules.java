@@ -474,6 +474,10 @@ public class MongoRules {
         public Void visitCall( RexCall call ) {
             Operator operator = call.getOperator();
             if ( operator.getOperatorName() == OperatorName.COALESCE
+                    || operator.getOperatorName() == OperatorName.DOCUMENT_MAPPING_READ
+                    || operator.getOperatorName() == OperatorName.REL_MAPPING_CONVERT
+                    || operator.getOperatorName() == OperatorName.DOCUMENT_MAPPING_CONVERT
+                    || operator.getOperatorName() == OperatorName.DOCUMENT_MAPPING_PROJECT
                     || operator.getKind() == Kind.GEO
                     || operator.getOperatorName() == OperatorName.EXTRACT
                     || operator.getOperatorName() == OperatorName.ABS

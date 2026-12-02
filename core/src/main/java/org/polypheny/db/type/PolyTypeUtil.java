@@ -54,6 +54,7 @@ import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeFamily;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.algebra.type.AlgDataTypeFieldImpl;
+import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.nodes.CallBinding;
 import org.polypheny.db.nodes.Node;
 import org.polypheny.db.nodes.validate.Validator;
@@ -69,6 +70,16 @@ import org.polypheny.db.util.mapping.Mappings;
  * Contains utility methods used during SQL validation or type derivation.
  */
 public abstract class PolyTypeUtil {
+
+    public static int resolvePrecision( PolyType type, Integer precision ) {
+        return precision == null ? AlgDataTypeSystem.DEFAULT.getDefaultPrecision( type ) : precision;
+    }
+
+
+    public static int resolveScale( PolyType type, Integer scale ) {
+        return scale == null ? type.getDefaultScale() : scale;
+    }
+
 
     /**
      * Returns the identity list [0, ..., count - 1].

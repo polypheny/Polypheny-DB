@@ -170,6 +170,8 @@ public class HttpServer implements Runnable {
 
         webuiServer.post( "/getDocumentMappingDraft", crud.mappingCrud::getDocumentMappingDraft );
 
+        webuiServer.post( "/discoverDocumentMappingSchema", crud.mappingCrud::discoverDocumentMappingSchema );
+
         webuiServer.post( "/createDocumentMapping", crud.mappingCrud::createDocumentMapping );
 
         webuiServer.post( "/updateDocumentMapping", crud.mappingCrud::updateDocumentMapping );

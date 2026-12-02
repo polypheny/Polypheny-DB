@@ -112,7 +112,7 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
 
 
     private static DocumentMappingState resolve( Catalog catalog, SchemaMapping mapping ) {
-        DocumentMappingBinding.validateIdentity( mapping );
+        DocumentMappingBinding.validateRules( mapping );
         var snapshot = catalog.getSnapshot();
         var collection = snapshot.doc().getCollection( mapping.targetEntityId() )
                 .orElseThrow( () -> MappingError.Missing.collection( mapping.targetEntityId() ) );
@@ -193,6 +193,11 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
             throw MappingError.Validation.fields( Map.of( "targetNamespaceId", "Choose a visible document namespace." ) );
         }
         Map<String, String> errors = new LinkedHashMap<>();
+        var rules = update.documentRules() == null ? mapping.rules() : update.documentRules().toMappingRules();
+        boolean changesRules = !rules.equals( mapping.rules() );
+        if ( fixedTargetEntityId != null && changesRules ) {
+            errors.put( "rules", "The mapping rules for a shared target collection are fixed." );
+        }
         boolean movesTarget = namespaceId != namespace.id;
         if ( fixedTargetEntityId != null && movesTarget ) {
             errors.put( "targetNamespaceId", "The existing target collection is fixed." );
@@ -220,14 +225,14 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
         if ( !errors.isEmpty() ) {
             throw MappingError.Validation.fields( errors );
         }
-        if ( mapping.id() >= 0 && (movesTarget || !name.equals( collection.name )) ) {
+        if ( mapping.id() >= 0 && (movesTarget || !name.equals( collection.name ) || changesRules) ) {
             var dependencies = SchemaMappingManager.documentDependencies( snapshot, collection.id );
             if ( !dependencies.isEmpty() ) {
                 throw MappingError.Conflict.schemaChangeBlocked( true, dependencies );
             }
         }
         return new DocumentMappingUpdate( adapter.id, mapping.id(), update.expectedRevision(), label, name,
-                namespaceId, update.existingTargetEntityId(), physical.allocationId );
+                namespaceId, update.existingTargetEntityId(), physical.allocationId, DocumentMappingUpdate.Rules.from( rules ) );
     }
 
 

@@ -1360,11 +1360,18 @@ public enum Kind {
     ELEMENT_REF,
 
     /**
-     * Converts a source value to the target field's type in a schema mapping.
+     * Converts a relational source value to the target column's type in a schema mapping.
      */
-    MAPPING_CONVERT;
+    REL_MAPPING_CONVERT,
+
+    /**
+     * Converts a document field value while preserving field presence in a schema mapping.
+     */
+    DOCUMENT_MAPPING_CONVERT;
 
     // Most of the static fields are categories, aggregating several kinds into a set.
+
+    public static final EnumSet<Kind> MAPPING_CONVERSION = EnumSet.of( REL_MAPPING_CONVERT, DOCUMENT_MAPPING_CONVERT );
 
     /**
      * Category consisting of set-query node types.

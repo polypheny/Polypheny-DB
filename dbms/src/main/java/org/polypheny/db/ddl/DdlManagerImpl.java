@@ -4157,7 +4157,7 @@ public class DdlManagerImpl extends DdlManager {
                 AdapterManager.getInstance().getAdapter( source.adapter().id ).orElseThrow( () -> MappingError.Missing.adapter( source.adapter().id ) )
                         .restoreCollection( allocation, List.of( physical ), statement.getPrepareContext() );
                 catalog.addSchemaMapping( new SchemaMapping( mappingId, validated.mappingName(), MappingKind.PHYSICAL_TO_LOGICAL, null, target.id,
-                        DataModel.DOCUMENT, DataModel.DOCUMENT, source.mapping().rules(), allocation.id ) );
+                        DataModel.DOCUMENT, DataModel.DOCUMENT, validated.documentRules().toMappingRules(), allocation.id ) );
             } );
             return DocumentMappingState.load( catalog, mappingId );
         }
@@ -4176,7 +4176,9 @@ public class DdlManagerImpl extends DdlManager {
                 } else if ( !state.collection().name.equals( validated.logicalCollectionName() ) ) {
                     catalog.getLogicalDoc( state.namespace().id ).renameCollection( state.collection(), validated.logicalCollectionName() );
                 }
-                catalog.updateSchemaMapping( SchemaMappingManager.renameMapping( state.mapping(), validated.mappingName() ) );
+                var mapping = state.mapping();
+                catalog.updateSchemaMapping( new SchemaMapping( mapping.id(), validated.mappingName(), mapping.kind(), mapping.sourceEntityId(),
+                        mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), validated.documentRules().toMappingRules(), mapping.sourceAllocationId() ) );
             } );
             return DocumentMappingState.load( catalog, update.mappingId() );
         }

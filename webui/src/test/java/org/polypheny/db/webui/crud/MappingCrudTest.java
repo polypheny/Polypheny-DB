@@ -23,54 +23,130 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.javalin.http.Context;
+import java.lang.reflect.Proxy;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.adapter.DeployMode;
-import io.javalin.http.Context;
-import java.lang.reflect.Proxy;
-import java.util.concurrent.atomic.AtomicReference;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
-import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
-import org.polypheny.db.catalog.exceptions.MappingError;
-import org.polypheny.db.catalog.exceptions.MappingException;
-import org.polypheny.db.catalog.exceptions.MappingValidationException;
-import org.polypheny.db.catalog.impl.PolyCatalog;
-import org.polypheny.db.catalog.logistic.PlacementType;
-import org.polypheny.db.util.PolyphenyHomeDirManager;
-import org.polypheny.db.util.RunMode;
-import org.polypheny.db.catalog.entity.LogicalAdapter;
 import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;
+import org.polypheny.db.catalog.entity.LogicalAdapter;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
+import org.polypheny.db.catalog.exceptions.MappingError;
+import org.polypheny.db.catalog.exceptions.MappingException;
+import org.polypheny.db.catalog.exceptions.MappingValidationException;
+import org.polypheny.db.catalog.impl.PolyCatalog;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.MappingKind;
+import org.polypheny.db.catalog.logistic.PlacementType;
 import org.polypheny.db.catalog.mapping.RelMappingState;
+import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.util.PolyphenyHomeDirManager;
+import org.polypheny.db.util.RunMode;
 import org.polypheny.db.webui.HttpServer;
 import org.polypheny.db.webui.models.mapping.MappingModel;
 import org.polypheny.db.webui.models.requests.MappingRequest.DetailRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentCreateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentDraftRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentUpdateRequest;
-import org.polypheny.db.webui.models.requests.MappingRequest.RelUpdateRequest;
-import org.polypheny.db.webui.models.requests.MappingRequest.RelCreateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.MappingIdRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelCreateRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelUpdateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.RemoveRequest;
 
 
 class MappingCrudTest {
+
+    @Test
+    void parsesAndSerializesDocumentModesPathsAndConversions() throws Exception {
+        var create = MappingCrud.parseRequest( """
+                {"adapterId":1,"sourceEntityId":2,"expectedRevision":"revision","mappingName":"Customers",
+                 "logicalCollectionName":"customers","targetNamespaceId":3,
+                 "documentRules":{"mode":"ENTIRE_DOCUMENT","fields":[
+                   {"action":"CONVERT","sourcePath":["customer","amount"],"targetPath":["payment","total"],"targetType":"DECIMAL","precision":12,"scale":2},
+                   {"action":"EXCLUDE","sourcePath":["internal"]}]}}
+                """, DocumentCreateRequest.class );
+        var rules = create.toCommand().documentRules().toMappingRules();
+        assertEquals( 3, rules.size() );
+        assertEquals( create.documentRules(), DocumentMappingUpdate.Rules.from( rules ) );
+        var field = (DocumentConvertFieldMappingRule) rules.get( 1 );
+        assertEquals( List.of( "customer", "amount" ), field.sourcePath() );
+        assertEquals( List.of( "payment", "total" ), field.targetPath() );
+        assertEquals( PolyType.DECIMAL, field.targetType() );
+        assertEquals( 2, field.scale() );
+        assertTrue( rules.get( 2 ) instanceof DocumentExcludeFieldMappingRule );
+        var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( create.documentRules() ) );
+        assertEquals( "ENTIRE_DOCUMENT", json.get( "mode" ).asText() );
+        assertEquals( "CONVERT", json.get( "fields" ).get( 0 ).get( "action" ).asText() );
+
+        var update = MappingCrud.parseRequest( """
+                {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                 "documentRules":{"mode":"SELECTED_FIELDS","fields":[{"action":"COPY","sourcePath":["name"],"targetPath":["displayName"]},
+                  {"action":"CONVERT","sourcePath":["amount"],"targetPath":["total"],"targetType":"INTEGER"}]}}
+                """, DocumentUpdateRequest.class );
+        var selectedRules = update.toCommand().documentRules().toMappingRules();
+        assertEquals( 2, selectedRules.size() );
+        assertEquals( update.documentRules(), DocumentMappingUpdate.Rules.from( selectedRules ) );
+        var savedJson = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( DocumentMappingUpdate.Rules.from( selectedRules ) ) );
+        assertEquals( "COPY", savedJson.get( "fields" ).get( 0 ).get( "action" ).asText() );
+        assertEquals( "CONVERT", savedJson.get( "fields" ).get( 1 ).get( "action" ).asText() );
+    }
+
+
+    @Test
+    void rejectsRemovedActionsAndRequiresExplicitConversionSettings() {
+        String request = """
+                {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                 "documentRules":{"mode":"SELECTED_FIELDS","fields":[%s]}}
+                """;
+        for ( String action : List.of( "MOVE", "TRANSFORM" ) ) {
+            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( request.formatted(
+                    "{\"action\":\"" + action + "\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}" ), DocumentUpdateRequest.class ) );
+        }
+        for ( String field : List.of( "{\"action\":\"COPY\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"targetType\":\"INTEGER\"}",
+                "{\"action\":\"CONVERT\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}",
+                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"]}" ) ) {
+            var update = MappingCrud.parseRequest( request.formatted( field ), DocumentUpdateRequest.class );
+            assertThrows( MappingValidationException.class, () -> update.toCommand().documentRules().toMappingRules() );
+        }
+    }
+
+    @Test
+    void rejectsIrrelevantFieldSettingsBeforeCreatingCatalogRules() {
+        String request = """
+                {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                 "documentRules":{"mode":"ENTIRE_DOCUMENT","fields":[%s]}}
+                """;
+        for ( String field : List.of(
+                "{\"action\":\"COPY\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"precision\":12}",
+                "{\"action\":\"COPY\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"scale\":2}",
+                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}",
+                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"],\"targetType\":\"INTEGER\"}",
+                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"],\"precision\":12}",
+                "{\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}" ) ) {
+            var update = MappingCrud.parseRequest( request.formatted( field ), DocumentUpdateRequest.class );
+            assertThrows( MappingValidationException.class, () -> update.toCommand().documentRules().toMappingRules() );
+        }
+    }
+
 
     @Test
     void exposesDocumentSourcesWithTheProductionJsonMapper() throws Exception {

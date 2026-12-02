@@ -87,7 +87,9 @@ import org.polypheny.db.algebra.fun.AggFunction;
 import org.polypheny.db.algebra.fun.TrimFunction.Flag;
 import org.polypheny.db.algebra.fun.TrimFunction.TrimFlagHolder;
 import org.polypheny.db.algebra.fun.UserDefined;
-import org.polypheny.db.algebra.mapping.RelConversionColumnTransformer;
+import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
+import org.polypheny.db.algebra.mapping.DocMappingFunctions;
+import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -293,8 +295,7 @@ public class RexImpTable {
         map.put( OperatorRegistry.get( OperatorName.CASE ), new CaseImplementor() );
         map.put( OperatorRegistry.get( OperatorName.COALESCE ), new CoalesceImplementor() );
         map.put( OperatorRegistry.get( OperatorName.CAST ), new CastOptimizedImplementor() );
-        // How to execute MAPPING_CONVERT
-        map.put( OperatorRegistry.get( OperatorName.MAPPING_CONVERT ), new MappingConvertImplementor() );
+        map.put( OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), new RelMappingConvertImplementor() );
 
         defineImplementor( OperatorRegistry.get( OperatorName.REINTERPRET ), NullPolicy.STRICT, new ReinterpretImplementor(), false );
 
@@ -867,6 +868,9 @@ public class RexImpTable {
 
     private void defineMongoMethods() {
         QueryLanguage mongo = QueryLanguage.from( "mongo" );
+        map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_CONVERT ), new DocumentMappingConvertImplementor() );
+        map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_READ ), new DocumentMappingImplementor() );
+        map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT ), new DocumentMappingImplementor() );
         defineBinary( OperatorRegistry.get( mongo, OperatorName.MQL_ITEM ), ExpressionType.Parameter, NullPolicy.STRICT, "docItem" );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EQ.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GT ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GT.method ), false );
@@ -2408,20 +2412,43 @@ public class RexImpTable {
 
 
     /**
+     * Generates calls for document path reads, conversions, and result construction.
+     */
+    private static class DocumentMappingImplementor implements CallImplementor {
+
+        @Override
+        public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
+            var operands = translator.translateList( call.getOperands() );
+            Expression expression = switch ( call.getOperator().getOperatorName() ) {
+                case DOCUMENT_MAPPING_READ -> Expressions.call( DocMappingFunctions.class, "read", operands );
+                case DOCUMENT_MAPPING_PROJECT -> {
+                    List<Expression> arguments = new ArrayList<>( operands.subList( 0, 5 ) );
+                    arguments.add( Expressions.newArrayInit( PolyValue.class, operands.subList( 5, operands.size() ) ) );
+                    yield Expressions.call( DocMappingFunctions.class, "project", arguments );
+                }
+                default -> throw new IllegalArgumentException( "Unsupported document mapping expression: " + call );
+            };
+            return nullAs.handle( expression );
+        }
+
+    }
+
+
+    /**
      * Handles value conversion when a query runs.
      * Generates the code that converts the source column’s value into the target column’s value for each row
      */
-    private static class MappingConvertImplementor implements CallImplementor {
+    private static class RelMappingConvertImplementor implements CallImplementor {
 
         @Override
         public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
             RexNode input = call.getOperands().get( 0 );
-            Expression value = translator.translate( input );
+            Expression value = Expressions.convert_( translator.translate( input ), PolyValue.class );
             Expression column = translator.translate( call.getOperands().get( 1 ) );
             AlgDataType target = call.getType();
             Expression mappingName = Expressions.field( translator.translate( call.getOperands().get( 2 ) ), "value" );
             Expression targetTableName = Expressions.field( translator.translate( call.getOperands().get( 3 ) ), "value" );
-            Expression converted = Expressions.call( RelConversionColumnTransformer.class, "convert", value, column,
+            Expression converted = Expressions.call( RelConvertColumnTransformer.class, "convert", value, column,
                     mappingName, targetTableName,
                     Expressions.constant( input.getType().toString() ), Expressions.constant( target.toString() ),
                     Expressions.constant( input.getType().getPolyType() ), Expressions.constant( target.getPolyType() ),
@@ -2429,6 +2456,18 @@ public class RexImpTable {
                     Expressions.constant( PolyTypeUtil.equalSansNullability( translator.typeFactory, input.getType(), target ) ),
                     Expressions.constant( target.isNullable() ), translator.getRoot() );
             return nullAs.handle( Expressions.convert_( converted, translator.typeFactory.getJavaClass( target ) ) );
+        }
+
+    }
+
+
+    private static class DocumentMappingConvertImplementor implements CallImplementor {
+
+        @Override
+        public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
+            List<Expression> arguments = new ArrayList<>( translator.translateList( call.getOperands() ) );
+            arguments.add( translator.getRoot() );
+            return nullAs.handle( Expressions.call( DocumentConvertFieldTransformer.class, "convert", arguments ) );
         }
 
     }

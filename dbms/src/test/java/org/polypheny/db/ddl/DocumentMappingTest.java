@@ -52,21 +52,31 @@ import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.adapter.DataSource;
 import org.polypheny.db.adapter.DeployMode;
-import org.polypheny.db.adapter.DocumentDataSource;
 import org.polypheny.db.adapter.DocumentDataSource.ExportedDocument;
+import org.polypheny.db.adapter.DocumentDataSource;
+import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.AlgWriter;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.enumerable.EnumerableAlg;
+import org.polypheny.db.algebra.enumerable.EnumerableCalc;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableInterpretable;
 import org.polypheny.db.algebra.enumerable.EnumerableRules;
 import org.polypheny.db.algebra.enumerable.EnumerableUnion;
+import org.polypheny.db.algebra.enumerable.document.DocumentProjectToCalcRule;
 import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentValues;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnion;
+import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
+import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
+import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformer;
+import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformers;
+import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
 import org.polypheny.db.algebra.mapping.MappingScanBuilder;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
+import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.catalogs.DocAdapterCatalog;
@@ -74,10 +84,11 @@ import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;
 import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalCollection;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
-import org.polypheny.db.catalog.exceptions.MappingDuplicateException;
 import org.polypheny.db.catalog.exceptions.MappingConflictException;
+import org.polypheny.db.catalog.exceptions.MappingDuplicateException;
 import org.polypheny.db.catalog.exceptions.MappingOperationException;
 import org.polypheny.db.catalog.exceptions.MappingRevisionException;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
@@ -90,11 +101,17 @@ import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.ConventionTraitDef;
 import org.polypheny.db.plan.volcano.VolcanoPlanner;
 import org.polypheny.db.prepare.JavaTypeFactoryImpl;
+import org.polypheny.db.prepare.Prepare.PreparedResult;
+import org.polypheny.db.processing.AbstractQueryProcessor;
+import org.polypheny.db.processing.DataContextImpl;
 import org.polypheny.db.processing.QueryProcessor;
+import org.polypheny.db.processing.VolcanoQueryProcessor;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.schema.trait.ModelTraitDef;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Transaction;
+import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
@@ -125,6 +142,7 @@ class DocumentMappingTest {
             PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
         }
         Catalog.mode = RunMode.TEST;
+        DocProjectionTestSupport.ensureCodegenLanguages();
         Catalog.memoryCatalog = true;
         catalog = new PolyCatalog();
         Catalog.setAndGetInstance( catalog );
@@ -241,6 +259,81 @@ class DocumentMappingTest {
         assertNotEquals( original.revision(), saved.revision() );
         assertThrows( MappingRevisionException.class, () -> ddl.updateDocumentMapping( update, statement ) );
         verify( statement.getQueryProcessor(), atLeastOnce() ).resetCaches();
+    }
+
+
+    @Test
+    void savesAndExecutesFieldRulesAndInvalidatesPlansWhenOnlyRulesChange() throws Exception {
+        var draft = DocumentMappingState.draft( catalog, adapterId, source.id, physical.allocationId );
+        var field = new DocumentMappingUpdate.Field( DocumentMappingUpdate.Action.CONVERT, List.of( "amount" ), List.of( "payment", "total" ), PolyType.DECIMAL, 12, 2 );
+        var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, List.of( field ) );
+        var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), "Payments", "payments",
+                targetNamespaceId, null, physical.allocationId, rules ), statement );
+        assertEquals( rules, MappingModel.DocumentDetail.from( created ).documentRules() );
+
+        var planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+        var compilations = new java.util.concurrent.atomic.AtomicInteger();
+        var transformer = new DocumentFieldMappingTransformer<DocumentConvertFieldMappingRule>() {
+            @Override
+            public Class<DocumentConvertFieldMappingRule> ruleType() {
+                return DocumentConvertFieldMappingRule.class;
+            }
+
+
+            @Override
+            public org.polypheny.db.rex.RexNode transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder context ) {
+                compilations.incrementAndGet();
+                return new DocumentConvertFieldTransformer().transform( rule, context );
+            }
+        };
+        planner.addRule( new MappingTransformRule( LogicalDocumentMappingTransform.class, new DocumentFieldMappingTransformers( List.of( transformer ) ) ) );
+        planner.addRule( DocumentProjectToCalcRule.INSTANCE );
+        var cluster = AlgCluster.createDocument( planner, new RexBuilder( new JavaTypeFactoryImpl() ), catalog.getSnapshot() );
+        var document = PolyDocument.fromJson( "{\"_id\":\"one\",\"amount\":\"42.50\",\"other\":true}" ).asDocument();
+        when( adapter.getDocumentScan( anyLong(), any() ) ).thenReturn( new EnumerableDocumentValues( cluster, cluster.traitSet(), List.of( document ), List.of() ) );
+        var snapshot = catalog.getSnapshot();
+        var allocation = snapshot.alloc().getFromLogical( created.collection().id ).get( 0 );
+        var scan = new MappingScanBuilder( snapshot, () -> AlgFactories.LOGICAL_BUILDER.create( cluster, snapshot ) ).build( allocation );
+        planner.setRoot( planner.changeTraits( scan, scan.getTraitSet().replace( EnumerableConvention.INSTANCE ) ) );
+        var plan = assertInstanceOf( EnumerableCalc.class, planner.findBestExp() );
+        int plannedCompilations = compilations.get();
+        assertTrue( plannedCompilations > 0 );
+        var typeFactory = new JavaTypeFactoryImpl();
+        when( transaction.isActive() ).thenReturn( true );
+        var compilationContext = new DataContextImpl( null, Map.of(), snapshot, typeFactory, statement );
+        when( statement.getDataContext() ).thenReturn( compilationContext );
+        var prepareContext = mock( org.polypheny.db.prepare.Context.class );
+        when( prepareContext.getDataContext() ).thenReturn( compilationContext );
+        when( statement.getPrepareContext() ).thenReturn( prepareContext );
+        var processor = new VolcanoQueryProcessor( statement );
+        var implement = AbstractQueryProcessor.class.getDeclaredMethod( "implement", AlgRoot.class, AlgDataType.class );
+        implement.setAccessible( true );
+        var prepared = (PreparedResult<PolyValue>) implement.invoke( processor, AlgRoot.of( plan, Kind.SELECT ), typeFactory.builder().build() );
+        var bindable = prepared.getBindable();
+        for ( int execution = 0; execution < 2; execution++ ) {
+            var context = new DataContextImpl( null, Map.of(), snapshot, typeFactory, statement );
+            var rows = bindable.bind( context ).toList();
+            assertEquals( 1, rows.size() );
+            Object result = rows.get( 0 );
+            assertEquals( PolyDocument.fromJson( "{\"_id\":\"one\",\"payment\":{\"total\":42.50},\"other\":true}" ), result instanceof Object[] values ? values[0] : result );
+        }
+        assertEquals( plannedCompilations, compilations.get() );
+        assertTrue( plan.buildPolyAlgebra( "" ).contains( "E_CALC" ) );
+
+        var selected = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
+                List.of( new DocumentMappingUpdate.Field( DocumentMappingUpdate.Action.CONVERT, field.sourcePath(), field.targetPath(), field.targetType(), 12, 2 ) ) );
+        var updated = ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, created.mapping().id(), created.revision(), created.mapping().name(),
+                created.collection().name, null, null, null, selected ), statement );
+        assertNotEquals( created.revision(), updated.revision() );
+        assertEquals( selected, MappingModel.DocumentDetail.from( updated ).documentRules() );
+        verify( statement.getQueryProcessor(), atLeastOnce() ).resetCaches();
+        var invalid = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
+                List.of( new DocumentMappingUpdate.Field( DocumentMappingUpdate.Action.COPY, field.sourcePath(), field.targetPath(), field.targetType(), 12, 2 ) ) );
+        assertThrows( MappingValidationException.class, () -> ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, updated.mapping().id(), updated.revision(),
+                updated.mapping().name(), updated.collection().name, null, null, null, invalid ), statement ) );
+        assertEquals( updated.mapping(), catalog.getSnapshot().mappings().getMapping( updated.mapping().id() ).orElseThrow() );
     }
 
 

@@ -36,6 +36,8 @@ package org.polypheny.db.sql;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,11 +45,14 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
+import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.exceptions.MappingExecutionException;
 import org.polypheny.db.languages.OperatorRegistry;
+import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexExecutorImpl;
 import org.polypheny.db.rex.RexLiteral;
@@ -69,6 +74,8 @@ public class RexBuilderTest {
         if ( !SqlLanguagePlugin.isInit() ) {
             SqlLanguagePlugin.startup();
         }
+        DocProjectionTestSupport.ensureCodegenLanguages();
+        org.junit.jupiter.api.Assertions.assertSame( RelMappingConvertOperator.INSTANCE, OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ) );
     }
 
 
@@ -89,12 +96,22 @@ public class RexBuilderTest {
 
 
     @Test
+    public void registersOnlyRelationalMappingOperatorsThroughSql() {
+        assertSame( RelMappingConvertOperator.INSTANCE, OperatorRegistry.get( QueryLanguage.from( "sql" ), OperatorName.REL_MAPPING_CONVERT ) );
+        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_READ, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT ) ) {
+            assertNull( OperatorRegistry.get( name ) );
+            assertNull( OperatorRegistry.get( QueryLanguage.from( "sql" ), name ) );
+        }
+    }
+
+
+    @Test
     public void mappingConvertShowsTargetTypeInPlan() {
         var typeFactory = new PolyTypeFactoryImpl( AlgDataTypeSystem.DEFAULT );
         var builder = new RexBuilder( typeFactory );
         var input = builder.makeInputRef( typeFactory.createPolyType( PolyType.VARCHAR ), 0 );
         var fieldName = builder.makeLiteral( "amount" );
-        var operator = OperatorRegistry.get( OperatorName.MAPPING_CONVERT );
+        var operator = OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT );
         var integer = typeFactory.createPolyType( PolyType.INTEGER );
         var nullableInteger = typeFactory.createTypeWithNullability( integer, true );
         var mappingName = builder.makeLiteral( "Amount conversion" );
@@ -102,7 +119,7 @@ public class RexBuilderTest {
         var conversion = builder.makeCall( integer, operator, input, fieldName, mappingName, targetTableName );
         var nullableConversion = builder.makeCall( nullableInteger, operator, input, fieldName, mappingName, targetTableName );
 
-        assertEquals( Kind.MAPPING_CONVERT, conversion.getKind() );
+        assertEquals( Kind.REL_MAPPING_CONVERT, conversion.getKind() );
         assertTrue( conversion.toString().endsWith( ":" + integer.getFullTypeString() ) );
         assertNotEquals( conversion, nullableConversion );
     }
@@ -113,7 +130,7 @@ public class RexBuilderTest {
         var typeFactory = new PolyTypeFactoryImpl( AlgDataTypeSystem.DEFAULT );
         var builder = new RexBuilder( typeFactory );
         var conversion = builder.makeCall( typeFactory.createPolyType( PolyType.INTEGER ),
-                OperatorRegistry.get( OperatorName.MAPPING_CONVERT ), builder.makeLiteral( "42" ), builder.makeLiteral( "amount" ),
+                OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), builder.makeLiteral( "42" ), builder.makeLiteral( "amount" ),
                 builder.makeLiteral( "Amount conversion" ), builder.makeLiteral( "public.amounts" ) );
         var executable = new RexExecutorImpl( null ).getExecutable( builder, List.of( conversion ), typeFactory.builder().build() );
 
@@ -129,7 +146,7 @@ public class RexBuilderTest {
             var inputType = typeFactory.createPolyType( PolyType.VARCHAR, 255 );
             var input = builder.makeLiteral( "Male", inputType, true );
             var targetType = typeFactory.createPolyType( type );
-            var conversion = builder.makeCall( targetType, OperatorRegistry.get( OperatorName.MAPPING_CONVERT ),
+            var conversion = builder.makeCall( targetType, OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ),
                     input, builder.makeLiteral( "date1" ), builder.makeLiteral( "customers mapping" ), builder.makeLiteral( "public.customers_mapped" ) );
             var executable = new RexExecutorImpl( null ).getExecutable( builder, List.of( conversion ), typeFactory.builder().build() );
             var error = assertThrows( MappingExecutionException.class, () -> executable.getFunction().apply( null ) );

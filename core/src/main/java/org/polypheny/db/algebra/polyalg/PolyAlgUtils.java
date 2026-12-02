@@ -282,6 +282,12 @@ public class PolyAlgUtils {
 
 
     public static String describeMappingConversion( RexCall conversion, List<String> inputFieldNames ) {
+        if ( conversion.isA( Kind.DOCUMENT_MAPPING_CONVERT ) ) {
+            var path = ((RexLiteral) conversion.getOperands().get( 1 )).getValue().asList();
+            String sourcePath = String.join( ".", path.stream().map( value -> value.asString().value ).toList() );
+            String targetType = ((RexLiteral) conversion.getOperands().get( 2 )).getValue().asString().value;
+            return sourcePath + " → " + targetType;
+        }
         var source = conversion.getOperands().get( 0 );
         var target = ((RexLiteral) conversion.getOperands().get( 1 )).getValue().asString().value;
         String sourceType = source.getType().toString();
@@ -344,7 +350,7 @@ public class PolyAlgUtils {
                 }
                 sb.append( ")" );
             }
-            if ( call.isA( Kind.MAPPING_CONVERT ) ) {
+            if ( call.isA( Kind.REL_MAPPING_CONVERT ) ) {
                 sb.append( ':' ).append( call.type );
                 if ( !call.type.isNullable() ) {
                     sb.append( " NOT NULL" );

@@ -28,13 +28,18 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.type.PolySerializable;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
 
@@ -72,5 +77,23 @@ class MappingSerializationTest {
     private static SchemaMapping mapping( long id, String name ) {
         return new SchemaMapping( id, name, MappingKind.PHYSICAL_TO_LOGICAL, null, 20,
                 DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 30 ) ), null );
+    }
+
+
+    @Test
+    void roundTripsDocumentRulesWithPathsAndNullableConversionSettings() {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+        var serializer = PolySerializable.buildSerializer( SchemaMapping.class );
+        var fields = List.<MappingRule>of( new DocumentCopyEntireMappingRule(),
+                new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "buyer", "name" ) ),
+                new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "amount" ), PolyType.DECIMAL, 12, 2 ),
+                new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "count" ), PolyType.INTEGER, null, null ),
+                new DocumentExcludeFieldMappingRule( List.of( "internal" ) ) );
+        var original = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L );
+        byte[] bytes = new byte[4096];
+        serializer.encode( new BinaryOutput( bytes ), original );
+        assertEquals( original, serializer.decode( new BinaryInput( bytes ) ) );
     }
 }

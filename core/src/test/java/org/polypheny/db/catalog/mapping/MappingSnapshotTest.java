@@ -147,11 +147,11 @@ class MappingSnapshotTest {
 
 
     @Test
-    void rejectsDocumentMappingWithoutRules() {
+    void acceptsSelectedFieldsMappingWithOnlyTheImplicitIdentifier() {
         SchemaMapping mapping = new SchemaMapping( 101, "mapping_101", MappingKind.PHYSICAL_TO_LOGICAL, null, 201,
                 DataModel.DOCUMENT, DataModel.DOCUMENT, List.of(), null );
 
-        assertInvalid( () -> new MappingSnapshotImpl( List.of( mapping ) ), "requires exactly one whole-document identity rule" );
+        assertEquals( mapping, new MappingSnapshotImpl( List.of( mapping ) ).getMapping( mapping.id() ).orElseThrow() );
     }
 
 

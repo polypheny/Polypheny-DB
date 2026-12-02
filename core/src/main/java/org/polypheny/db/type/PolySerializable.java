@@ -41,7 +41,9 @@ public interface PolySerializable {
     Charset SERIALIZAION_CHARSET = Charsets.ISO_8859_1;
 
     static <C extends Class<T>, T> BinarySerializer<T> buildSerializer( C clazz ) {
-        return SerializerFactory.defaultInstance().builder().with( AtomicLong.class, ctx -> new AtomicLongSerializer() ).build()
+        return SerializerFactory.builder()
+                .with( AtomicLong.class, ctx -> new AtomicLongSerializer() )
+                .build()
                 .create( CLASS_LOADER, clazz );
     }
 

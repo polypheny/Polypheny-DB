@@ -27,7 +27,7 @@ import org.polypheny.db.type.PolyTypeUtil;
 /**
  * Copies an allocation's column unchanged, including an already collection-valued column.
  */
-public final class RelDirectColumnTransformer implements RelFieldMappingTransformer<RelCopyColumnMappingRule> {
+public final class RelCopyColumnTransformer implements RelColumnMappingTransformer<RelCopyColumnMappingRule> {
 
     @Override
     public Class<RelCopyColumnMappingRule> ruleType() {
@@ -40,7 +40,7 @@ public final class RelDirectColumnTransformer implements RelFieldMappingTransfor
      * the target column receives the source column’s value for each row
      */
     @Override
-    public RexNode transform( RelCopyColumnMappingRule rule, AlgDataTypeField targetField, RelFieldMappingContext context ) {
+    public RexNode transform( RelCopyColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
         // get source field
         AlgDataTypeField sourceField = context.resolveSourceField( rule.targetLogicalColumnId() );
 
@@ -55,7 +55,7 @@ public final class RelDirectColumnTransformer implements RelFieldMappingTransfor
         // read this column from the input row
         // this builds part of the query plan
         if ( sourceField.getType().isNullable() != targetField.getType().isNullable() ) {
-            return RelConversionColumnTransformer.project( sourceField, targetField, context );
+            return RelConvertColumnTransformer.project( sourceField, targetField, context );
         }
         return context.getRexBuilder().makeInputRef( sourceField.getType(), sourceField.getIndex() );
     }

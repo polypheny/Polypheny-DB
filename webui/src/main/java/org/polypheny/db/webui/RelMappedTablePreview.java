@@ -30,7 +30,7 @@ import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
-import org.polypheny.db.algebra.mapping.RelConversionColumnTransformer;
+import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
 import org.polypheny.db.algebra.mapping.MappingScanBuilder;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
@@ -122,14 +122,14 @@ final class RelMappedTablePreview {
         for ( var project : projects ) {
             if ( project instanceof RexIndexRef direct ) {
                 values.add( row.get( direct.getIndex() ) );
-            } else if ( project instanceof RexCall call && call.getKind() == Kind.MAPPING_CONVERT ) {
+            } else if ( project instanceof RexCall call && call.getKind() == Kind.REL_MAPPING_CONVERT ) {
                 var source = (RexIndexRef) call.getOperands().get( 0 );
                 var name = ((RexLiteral) call.getOperands().get( 1 )).getValue().asString();
                 var mappingName = ((RexLiteral) call.getOperands().get( 2 )).getValue().asString().value;
                 var targetTableName = ((RexLiteral) call.getOperands().get( 3 )).getValue().asString().value;
                 var value = row.get( source.getIndex() );
                 try {
-                    values.add( RelConversionColumnTransformer.convert( value, name, mappingName, targetTableName, source.getType(), call.getType(), context ) );
+                    values.add( RelConvertColumnTransformer.convert( value, name, mappingName, targetTableName, source.getType(), call.getType(), context ) );
                 } catch ( MappingExecutionException e ) {
                     errors.put( values.size(), e.getMessage() );
                     values.add( null );

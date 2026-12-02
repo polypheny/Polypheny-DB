@@ -529,7 +529,7 @@ public final class SchemaMappingManager {
 
 
     private static void validateDocumentMapping( SchemaMapping mapping, MappingSnapshot mappings, LogicalDocSnapshot docs, AllocSnapshot alloc, Catalog catalog ) {
-        DocumentMappingBinding.validateIdentity( mapping );
+        DocumentMappingBinding.validateRules( mapping );
         var collection = docs.getCollection( mapping.targetEntityId() ).orElseThrow( () -> MappingError.Missing.collection( mapping.targetEntityId() ) );
         var siblings = mappings.getMappingsForLogicalEntity( mapping.targetEntityId() );
         if ( siblings.size() > 1 ) {

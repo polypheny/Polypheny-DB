@@ -97,17 +97,23 @@ public final class MappingRequest {
     }
 
 
+    public record DocumentSchemaRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
+                                         @JsonProperty(value = "sampleSize", required = true) int sampleSize,
+                                         Long mappingId, Long sourceEntityId, Long sourceAllocationId, String expectedRevision ) {
+    }
+
+
     public record DocumentCreateRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
                                          @JsonProperty(value = "sourceEntityId", required = true) long sourceEntityId,
                                          @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
                                          @JsonProperty(value = "mappingName", required = true) String mappingName,
                                          @JsonProperty(value = "logicalCollectionName", required = true) String logicalCollectionName,
                                          @JsonProperty(value = "targetNamespaceId", required = true) long targetNamespaceId,
-                                         Long sourceAllocationId, Long existingTargetEntityId ) {
+                                         Long sourceAllocationId, Long existingTargetEntityId, DocumentMappingUpdate.Rules documentRules ) {
 
         public DocumentMappingUpdate toCommand() {
             return new DocumentMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalCollectionName,
-                    targetNamespaceId, existingTargetEntityId, sourceAllocationId );
+                    targetNamespaceId, existingTargetEntityId, sourceAllocationId, documentRules );
         }
 
     }
@@ -118,10 +124,10 @@ public final class MappingRequest {
                                          @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
                                          @JsonProperty(value = "mappingName", required = true) String mappingName,
                                          @JsonProperty(value = "logicalCollectionName", required = true) String logicalCollectionName,
-                                         Long targetNamespaceId ) {
+                                         Long targetNamespaceId, DocumentMappingUpdate.Rules documentRules ) {
 
         public DocumentMappingUpdate toCommand() {
-            return new DocumentMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalCollectionName, targetNamespaceId, null, null );
+            return new DocumentMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalCollectionName, targetNamespaceId, null, null, documentRules );
         }
 
     }

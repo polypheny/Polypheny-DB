@@ -56,6 +56,7 @@ import org.polypheny.db.webui.models.requests.MappingRequest.DetailRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentCreateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentDraftRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentUpdateRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.DocumentSchemaRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.ListRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.MappingIdRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.OverviewRequest;
@@ -200,6 +201,48 @@ public class MappingCrud {
             var request = read( context, DocumentCreateRequest.class );
             return transact( transaction -> MappingModel.DocumentDetail.from( DdlManager.getInstance()
                     .createDocumentMapping( request.sourceEntityId(), request.toCommand(), transaction.createStatement() ) ) );
+        } );
+    }
+
+
+    public void discoverDocumentMappingSchema( Context context ) {
+        respond( context, () -> {
+            var request = read( context, DocumentSchemaRequest.class );
+            DocumentSchemaDiscovery.validateSampleSize( request.sampleSize() );
+            DocumentMappingState state;
+            var catalog = Catalog.getInstance();
+            synchronized ( catalog ) {
+                if ( request.adapterId() < 0 ) {
+                    throw MappingError.Validation.request();
+                }
+                if ( request.mappingId() != null ) {
+                    if ( request.mappingId() < 0 || request.sourceEntityId() != null || request.sourceAllocationId() != null || request.expectedRevision() == null ) {
+                        throw MappingError.Validation.request();
+                    }
+                    state = DocumentMappingState.load( catalog, request.mappingId() );
+                    state.validateRevision( request.expectedRevision() );
+                } else {
+                    if ( request.sourceEntityId() == null || request.sourceEntityId() < 0 || request.expectedRevision() != null
+                            || request.sourceAllocationId() != null && request.sourceAllocationId() < 0 ) {
+                        throw MappingError.Validation.request();
+                    }
+                    state = DocumentMappingState.draft( catalog, request.adapterId(), request.sourceEntityId(), request.sourceAllocationId() );
+                }
+                if ( state.adapter().id != request.adapterId() ) {
+                    throw MappingError.Missing.resource();
+                }
+                if ( !state.editable() ) {
+                    throw MappingError.Unsupported.editor( state.readOnlyReason() );
+                }
+            }
+            var transaction = crud.getTransaction();
+            try {
+                return DocumentSchemaDiscovery.discover( state, request.sampleSize(), transaction.createStatement() );
+            } finally {
+                if ( transaction.isActive() ) {
+                    transaction.rollback( "Document schema discovery finished" );
+                }
+            }
         } );
     }
 

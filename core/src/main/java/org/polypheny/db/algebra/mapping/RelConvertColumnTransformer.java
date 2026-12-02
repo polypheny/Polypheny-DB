@@ -33,7 +33,7 @@ import org.polypheny.db.type.entity.PolyValue;
 /**
  * Turns a column conversion rule into an expression the query can execute.
  */
-public final class RelConversionColumnTransformer implements RelFieldMappingTransformer<RelConvertColumnMappingRule> {
+public final class RelConvertColumnTransformer implements RelColumnMappingTransformer<RelConvertColumnMappingRule> {
 
     @Override
     public Class<RelConvertColumnMappingRule> ruleType() {
@@ -42,7 +42,7 @@ public final class RelConversionColumnTransformer implements RelFieldMappingTran
 
 
     @Override
-    public RexNode transform( RelConvertColumnMappingRule rule, AlgDataTypeField targetField, RelFieldMappingContext context ) {
+    public RexNode transform( RelConvertColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
         AlgDataTypeField source = context.resolveSourceField( rule.targetLogicalColumnId() );
         AlgDataType targetType = targetField.getType();
         if ( !RelConvertColumnMappingRule.supports( source.getType(), targetType ) ) {
@@ -52,11 +52,11 @@ public final class RelConversionColumnTransformer implements RelFieldMappingTran
     }
 
 
-    static RexNode project( AlgDataTypeField source, AlgDataTypeField target, RelFieldMappingContext context ) {
+    static RexNode project( AlgDataTypeField source, AlgDataTypeField target, RelMappingExpressionBuilder context ) {
         var rex = context.getRexBuilder();
         RexNode input = rex.makeInputRef( source.getType(), source.getIndex() );
-        // build MAPPING_CONVERT expression, that planner adds to projection
-        return rex.makeCall( target.getType(), OperatorRegistry.get( OperatorName.MAPPING_CONVERT ), input, rex.makeLiteral( target.getName() ),
+        // build REL_MAPPING_CONVERT expression, that planner adds to projection
+        return rex.makeCall( target.getType(), OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), input, rex.makeLiteral( target.getName() ),
                 rex.makeLiteral( context.getMapping().name() ), rex.makeLiteral( context.getTargetTableName() ) );
     }
 

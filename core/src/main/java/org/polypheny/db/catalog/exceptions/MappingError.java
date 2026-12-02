@@ -588,6 +588,12 @@ public final class MappingError {
         }
 
 
+        public static MappingExecutionException documentPath( String mappingName, List<String> path, String reason ) {
+            return new MappingExecutionException( "Mapping '%s', document path '%s': %s".formatted( mappingName, String.join( ".", path ), reason ),
+                    null, Map.of(), List.of() );
+        }
+
+
         public static MappingExecutionException conversionFailed( String mappingName, String targetTableName, String column, PolyValue value,
                 String sourceType, String targetType, Throwable cause ) {
             return new MappingExecutionException( "Mapping '%s', target '%s', column '%s': cannot convert value %s from %s to %s."
@@ -644,7 +650,7 @@ public final class MappingError {
 
 
         public static MappingOperationException requestFailed( Throwable cause ) {
-            return new MappingOperationException( "The mapping request could not be completed. Reload the saved version to check its state.", cause, Map.of(), List.of() );
+            return new MappingOperationException( "The mapping request could not be completed.", cause, Map.of(), List.of() );
         }
 
     }

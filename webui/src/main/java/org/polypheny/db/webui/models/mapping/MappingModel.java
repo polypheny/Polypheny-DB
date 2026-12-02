@@ -30,6 +30,7 @@ import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataSource;
 import org.polypheny.db.adapter.RelationalDataSource.ExportedColumn;
 import org.polypheny.db.algebra.mapping.RuleRepository;
+import org.polypheny.db.algebra.mapping.DocumentMappingRulesValidator;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.Catalog;
@@ -43,6 +44,7 @@ import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.catalog.snapshot.Snapshot;
+import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.type.PolyType;
 
 /**
@@ -306,7 +308,8 @@ public final class MappingModel {
                                   boolean namespaceCaseSensitive, String logicalCollectionName, long targetEntityId, long sourceAllocationId,
                                   DataModel sourceModel, DataModel targetModel, MappingKind kind, List<PhysicalSource> physicalSources,
                                   List<Rule> rules, String revision, boolean editable, String readOnlyReason,
-                                  boolean removable, String removalBlockedReason, Long fixedTargetEntityId, Validation validation ) {
+                                  boolean removable, String removalBlockedReason, Long fixedTargetEntityId, Validation validation,
+                                  DocumentMappingUpdate.Rules documentRules, List<PolyType> targetTypeOptions, Map<String, TypeParameters> typeParameters ) {
 
         public static DocumentDetail from( DocumentMappingState state ) {
             var p = state.physical();
@@ -315,7 +318,9 @@ public final class MappingModel {
                     state.mapping().targetEntityId(), p.allocationId, DataModel.DOCUMENT, DataModel.DOCUMENT, state.mapping().kind(),
                     List.of( new PhysicalSource( p.allocationId, p.id, p.namespaceName, p.name ) ),
                     state.mapping().rules().stream().map( Rule::from ).toList(), state.revision(), state.editable(), state.readOnlyReason(),
-                    state.removable(), state.removalBlockedReason(), state.fixedTargetEntityId(), Validation.current() );
+                    state.removable(), state.removalBlockedReason(), state.fixedTargetEntityId(), Validation.current(),
+                    DocumentMappingUpdate.Rules.from( state.mapping().rules() ), DocumentMappingRulesValidator.TARGET_TYPES,
+                    DocumentMappingRulesValidator.TARGET_TYPES.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( Enum::name, TypeParameters::from ) ) );
         }
 
     }
@@ -329,6 +334,16 @@ public final class MappingModel {
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
     public record DocumentSourcesResponse( List<DocumentSource> sources ) {
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record DocumentSchemaField( List<String> path, List<String> types ) {
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record DocumentSchema( List<DocumentSchemaField> fields, int sampledDocuments, boolean truncated ) {
     }
 
 }

@@ -1099,6 +1099,8 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
         final Bindable<PolyValue[]> bindable;
         final String generatedCode;
+        // ensure internal query parameters are available each time the prepared query executes.
+        final Map<String, Object> internalParameters = new LinkedHashMap<>();
         if ( resultConvention == BindableConvention.INSTANCE ) {
             bindable = Interpreters.bindable( root.alg );
             generatedCode = null;
@@ -1116,7 +1118,6 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
             final Conformance conformance = ConformanceEnum.DEFAULT;
 
-            final Map<String, Object> internalParameters = new LinkedHashMap<>();
             internalParameters.put( "_conformance", conformance );
 
             Pair<Bindable<PolyValue[]>, String> implementationPair = EnumerableInterpretable.toBindable(
@@ -1150,7 +1151,10 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
             @Override
             public Bindable<PolyValue[]> getBindable() {
-                return bindable;
+                return dataContext -> {
+                    dataContext.addAll( internalParameters );
+                    return bindable.bind( dataContext );
+                };
             }
 
 

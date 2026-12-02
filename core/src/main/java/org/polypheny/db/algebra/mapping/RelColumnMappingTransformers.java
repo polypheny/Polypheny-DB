@@ -28,17 +28,17 @@ import org.polypheny.db.rex.RexNode;
 /**
  * Register a transformer for each supported field-rule type.
  */
-public final class RelFieldMappingTransformers {
+public final class RelColumnMappingTransformers {
 
     // Get transformers from rule repository
-    public static final RelFieldMappingTransformers DEFAULT = new RelFieldMappingTransformers( RuleRepository.relFieldTransformers() );
+    public static final RelColumnMappingTransformers DEFAULT = new RelColumnMappingTransformers( RuleRepository.relColumnTransformers() );
 
-    private final Map<Class<? extends MappingRule>, RelFieldMappingTransformer<?>> transformers;
+    private final Map<Class<? extends MappingRule>, RelColumnMappingTransformer<?>> transformers;
 
 
-    public RelFieldMappingTransformers( List<? extends RelFieldMappingTransformer<?>> implementations ) {
-        Map<Class<? extends MappingRule>, RelFieldMappingTransformer<?>> registered = new HashMap<>();
-        for ( RelFieldMappingTransformer<?> transformer : implementations ) {
+    public RelColumnMappingTransformers( List<? extends RelColumnMappingTransformer<?>> implementations ) {
+        Map<Class<? extends MappingRule>, RelColumnMappingTransformer<?>> registered = new HashMap<>();
+        for ( RelColumnMappingTransformer<?> transformer : implementations ) {
             if ( registered.putIfAbsent( transformer.ruleType(), transformer ) != null ) {
                 throw MappingError.Duplicate.transformer( transformer.ruleType().getName() );
             }
@@ -60,7 +60,7 @@ public final class RelFieldMappingTransformers {
     /**
      * Create expression for planner node
      */
-    public RexNode transform( MappingRule rule, AlgDataTypeField targetField, RelFieldMappingContext context ) {
+    public RexNode transform( MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
         requireSupported( rule );
         RexNode expression = apply( transformers.get( rule.getClass() ), rule, targetField, context );
         if ( expression == null || !targetField.getType().equals( expression.getType() ) ) {
@@ -73,7 +73,7 @@ public final class RelFieldMappingTransformers {
     /**
      * Create planner node
      */
-    private static <R extends MappingRule> RexNode apply(RelFieldMappingTransformer<R> transformer, MappingRule rule, AlgDataTypeField targetField, RelFieldMappingContext context ) {
+    private static <R extends MappingRule> RexNode apply(RelColumnMappingTransformer<R> transformer, MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
         return transformer.transform( transformer.ruleType().cast( rule ), targetField, context );
     }
 

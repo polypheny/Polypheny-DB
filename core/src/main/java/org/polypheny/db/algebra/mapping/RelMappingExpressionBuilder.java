@@ -16,17 +16,22 @@
 
 package org.polypheny.db.algebra.mapping;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lombok.Getter;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
+import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexNode;
 
 
 /**
@@ -35,7 +40,7 @@ import org.polypheny.db.rex.RexBuilder;
  * - Allocation metadata from RelMappingBinding to validate the column.
  * - The actual input schema to determine the column’s position and type.
  */
-public final class RelFieldMappingContext {
+public final class RelMappingExpressionBuilder {
 
     @Getter
     private final SchemaMapping mapping;
@@ -45,9 +50,19 @@ public final class RelFieldMappingContext {
     private final RexBuilder rexBuilder;
     private final Map<Long, AlgDataTypeField> inputFields;
     private final Snapshot snapshot;
+    private final AlgDataType targetType;
+    private final Map<Long, AlgDataTypeField> targetFields;
+    @Getter
+    private final List<ColumnMappingRule> fieldRules;
 
 
-    public RelFieldMappingContext( SchemaMapping mapping, RelMappingBinding binding, AlgDataType inputType, RexBuilder rexBuilder, Snapshot snapshot ) {
+    public RelMappingExpressionBuilder( SchemaMapping mapping, RelMappingBinding binding, AlgDataType inputType, RexBuilder rexBuilder, Snapshot snapshot ) {
+        this( mapping, binding, inputType, null, rexBuilder, snapshot );
+    }
+
+
+    public RelMappingExpressionBuilder( SchemaMapping mapping, RelMappingBinding binding, AlgDataType inputType, AlgDataType targetType,
+            RexBuilder rexBuilder, Snapshot snapshot ) {
         binding.validate( mapping );
         this.mapping = mapping;
         this.binding = binding;
@@ -63,6 +78,58 @@ public final class RelFieldMappingContext {
             }
         }
         inputFields = Map.copyOf( fields );
+        this.targetType = targetType;
+        if ( targetType == null ) {
+            targetFields = Map.of();
+            fieldRules = List.of();
+            return;
+        }
+        Map<Long, AlgDataTypeField> targets = new HashMap<>();
+        for ( var field : targetType.getFields() ) {
+            if ( field.getId() != null ) {
+                targets.put( field.getId(), field );
+            }
+        }
+        targetFields = Map.copyOf( targets );
+        Map<Long, ColumnMappingRule> rules = new LinkedHashMap<>();
+        for ( var rule : mapping.rules() ) {
+            if ( !(rule instanceof ColumnMappingRule columnRule) ) {
+                throw MappingError.Unsupported.rule( mapping.id(), rule.getClass().getName() );
+            }
+            if ( rules.putIfAbsent( columnRule.targetLogicalColumnId(), columnRule ) != null ) {
+                throw MappingError.Duplicate.logicalColumn( mapping.id(), columnRule.targetLogicalColumnId() );
+            }
+        }
+        fieldRules = List.copyOf( rules.values() );
+    }
+
+
+    public AlgDataTypeField resolveTargetField( long columnId ) {
+        return targetFields.get( columnId );
+    }
+
+
+    /** Orders expressions supplied in mapping-rule order into logical target-column order. */
+    public List<RexNode> project( List<RexNode> fields ) {
+        Objects.requireNonNull( targetType, "Relational projections require a target type." );
+        var projectedRules = fieldRules.stream().filter( rule -> targetFields.containsKey( rule.targetLogicalColumnId() ) ).toList();
+        if ( fields.size() != projectedRules.size() ) {
+            throw new IllegalArgumentException( "Each requested mapping rule must produce one field expression." );
+        }
+        Map<Long, RexNode> expressions = new HashMap<>();
+        for ( int i = 0; i < fields.size(); i++ ) {
+            expressions.put( projectedRules.get( i ).targetLogicalColumnId(), fields.get( i ) );
+        }
+
+        List<RexNode> projects = new ArrayList<>();
+        for ( AlgDataTypeField targetField : targetType.getFields() ) {
+            RexNode expression = targetField.getId() == null ? null : expressions.get( targetField.getId() );
+            if ( expression == null ) {
+                throw MappingError.Missing.requestedColumnRule( mapping.id(), binding.allocationId() );
+            }
+            projects.add( expression );
+        }
+        return projects;
     }
 
 
