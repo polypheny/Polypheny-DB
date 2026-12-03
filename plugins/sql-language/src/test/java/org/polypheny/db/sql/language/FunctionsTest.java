@@ -49,11 +49,13 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.functions.Functions;
 import org.polypheny.db.runtime.PolyphenyDbException;
 import org.polypheny.db.runtime.Utilities;
 import org.polypheny.db.type.entity.PolyBinary;
 import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
@@ -79,6 +81,19 @@ public class FunctionsTest {
     @Test
     public void testCharLength() {
         assertEquals( 3, charLength( PolyString.of( "xyz" ) ).intValue() );
+    }
+
+
+    @Test
+    public void testNumericVectorAndStringCoordinates() {
+        var target = PolyList.of( PolyLong.of( 2 ), PolyInteger.of( 5 ), PolyDouble.of( 4 ) );
+        var input = PolyList.of( PolyInteger.of( 1 ), PolyString.of( "2.5" ), PolyInteger.of( 7 ) );
+        var weights = PolyList.of( PolyInteger.of( 3 ), PolyInteger.of( 2 ), PolyInteger.of( 1 ) );
+        assertEquals( 11.0, Functions.distance( input, target, PolyString.of( "L1" ), weights ).doubleValue() );
+        assertEquals( "2.5", input.get( 1 ).asString().value );
+        assertEquals( 0.0, Functions.l1Distance( PolyList.EMPTY_LIST, PolyList.EMPTY_LIST ).doubleValue() );
+        assertThrows( NumberFormatException.class, () -> Functions.l1Distance( PolyList.of( PolyString.of( "x" ) ), target ) );
+        assertThrows( GenericRuntimeException.class, () -> Functions.l1Distance( PolyList.EMPTY_LIST, PolyList.of( PolyInteger.of( 1 ), PolyBoolean.TRUE ) ) );
     }
 
 

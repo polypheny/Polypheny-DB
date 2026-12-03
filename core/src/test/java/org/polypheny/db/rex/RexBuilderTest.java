@@ -37,21 +37,27 @@ package org.polypheny.db.rex;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFactoryImpl;
 import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
+import org.polypheny.db.type.entity.temporal.PolyTimestamp;
 import org.polypheny.db.util.ByteString;
 import org.polypheny.db.util.Collation;
 import org.polypheny.db.util.DateString;
@@ -107,6 +113,36 @@ public class RexBuilderTest {
         RexNode ensuredNode = builder.ensureType( typeFactory.createPolyType( PolyType.BOOLEAN ), node, true );
 
         assertEquals( node, ensuredNode );
+    }
+
+
+    @Test
+    public void testLiteralDigestTypeModes() {
+        AlgDataType integer = AlgDataTypeFactory.DEFAULT.createPolyType( PolyType.INTEGER );
+        RexLiteral exact = new RexLiteral( PolyBigDecimal.of( new BigDecimal( "-37" ) ), integer, PolyType.DECIMAL );
+        assertEquals( "-37", exact.computeDigest( RexDigestIncludeType.OPTIONAL ) );
+        assertEquals( "-37:INTEGER", exact.computeDigest( RexDigestIncludeType.ALWAYS ) );
+
+        AlgDataType nullable = AlgDataTypeFactory.DEFAULT.createTypeWithNullability( integer, true );
+        RexLiteral missing = new RexLiteral( null, nullable, PolyType.INTEGER );
+        assertEquals( "null", missing.computeDigest( RexDigestIncludeType.NO_TYPE ) );
+        assertEquals( "null:INTEGER", missing.computeDigest( RexDigestIncludeType.OPTIONAL ) );
+
+        AlgDataType timestamp = AlgDataTypeFactory.DEFAULT.createPolyType( PolyType.TIMESTAMP );
+        assertThrows( NullPointerException.class, () -> new RexLiteral( new PolyTimestamp( null ), timestamp, PolyType.TIMESTAMP ) );
+    }
+
+
+    @Test
+    public void testDocumentLiteralDigest() {
+        DocumentType type = new DocumentType();
+        PolyString text = PolyString.of( "a'b" );
+        RexLiteral scalar = new RexLiteral( text, type, PolyType.DOCUMENT );
+        assertEquals( "'a''b':DOCUMENT", scalar.computeDigest( RexDigestIncludeType.OPTIONAL ) );
+
+        PolyDocument document = new PolyDocument( Map.of( PolyString.of( "k" ), text ) );
+        RexLiteral literal = new RexLiteral( document, type, PolyType.DOCUMENT );
+        assertEquals( document + System.lineSeparator() + ":DOCUMENT", literal.computeDigest( RexDigestIncludeType.ALWAYS ) );
     }
 
 

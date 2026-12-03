@@ -38,6 +38,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 
 /**
@@ -170,15 +171,41 @@ public class RexShuttle implements RexVisitor<RexNode> {
      * @return Array of visited expressions
      */
     protected List<RexNode> visitList( List<? extends RexNode> exprs, boolean[] update ) {
-        ImmutableList.Builder<RexNode> clonedOperands = ImmutableList.builder();
-        for ( RexNode operand : exprs ) {
-            RexNode clonedOperand = operand.accept( this );
-            if ( (clonedOperand != operand) && (update != null) ) {
-                update[0] = true;
-            }
-            clonedOperands.add( clonedOperand );
+        if ( exprs instanceof ImmutableList<?> && exprs.size() == 2 ) {
+            RexNode left = exprs.get( 0 );
+            RexNode newLeft = visitOperand( left, update );
+            RexNode right = exprs.get( 1 );
+            RexNode newRight = visitOperand( right, update );
+            return left == newLeft && right == newRight
+                    ? ImmutableList.copyOf( exprs ) : ImmutableList.of( newLeft, newRight );
         }
-        return clonedOperands.build();
+        // Mutable inputs must still be snapshotted as they are visited.
+        ImmutableList.Builder<RexNode> clonedOperands = exprs instanceof ImmutableList<?>
+                ? null : ImmutableList.builderWithExpectedSize( exprs.size() );
+        int index = 0;
+        for ( RexNode operand : exprs ) {
+            RexNode clonedOperand = visitOperand( operand, update );
+            if ( clonedOperand != operand && clonedOperands == null ) {
+                clonedOperands = ImmutableList.builderWithExpectedSize( exprs.size() );
+                for ( int i = 0; i < index; i++ ) {
+                    clonedOperands.add( exprs.get( i ) );
+                }
+            }
+            if ( clonedOperands != null ) {
+                clonedOperands.add( clonedOperand );
+            }
+            index++;
+        }
+        return clonedOperands == null ? ImmutableList.copyOf( exprs ) : clonedOperands.build();
+    }
+
+
+    private RexNode visitOperand( RexNode operand, boolean[] update ) {
+        RexNode result = operand.accept( this );
+        if ( result != operand && update != null ) {
+            update[0] = true;
+        }
+        return Objects.requireNonNull( result );
     }
 
 

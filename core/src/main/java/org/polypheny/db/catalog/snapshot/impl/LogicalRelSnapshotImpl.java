@@ -27,6 +27,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.BinaryOperator;
+import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 import lombok.NonNull;
 import lombok.Value;
@@ -296,15 +297,16 @@ public class LogicalRelSnapshotImpl implements LogicalRelSnapshot {
 
     @Override
     public @NotNull List<LogicalTable> getTables( long namespaceId, @Nullable Pattern name ) {
-
-        LogicalNamespace namespace = namespaces.get( namespaceId );
-        if ( namespace == null ) {
+        List<LogicalTable> candidates = tablesNamespace.get( namespaceId );
+        if ( candidates == null || candidates.isEmpty() ) {
             return List.of();
         }
-
-        return Optional.of( Objects.requireNonNull( tablesNamespace.get( namespaceId ) ).stream().filter( e -> (name == null || (namespace.caseSensitive
-                ? e.name.toLowerCase().matches( name.toRegex() )
-                : e.name.toLowerCase().matches( name.toRegex().toLowerCase() ))) ).toList() ).orElse( List.of() );
+        if ( name == null ) {
+            return List.copyOf( candidates );
+        }
+        String regex = name.toRegex();
+        Matcher matcher = java.util.regex.Pattern.compile( namespaces.get( namespaceId ).caseSensitive ? regex : regex.toLowerCase() ).matcher( "" );
+        return candidates.stream().filter( t -> matcher.reset( t.name.toLowerCase() ).matches() ).toList();
     }
 
 

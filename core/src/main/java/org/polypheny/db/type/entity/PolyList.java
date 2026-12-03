@@ -61,7 +61,6 @@ import org.polypheny.db.type.PolySerializable;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyList.PolyListDeserializer;
 import org.polypheny.db.type.entity.PolyList.PolyListSerializer;
-import org.polypheny.db.util.Pair;
 
 @Slf4j
 @EqualsAndHashCode(callSuper = false)
@@ -212,13 +211,15 @@ public class PolyList<E extends PolyValue> extends PolyValue implements List<E> 
             return -1;
         }
 
-        if ( value.size() != o.asList().value.size() ) {
-            return Long.compare( value.size(), o.asList().value.size() );
+        List<PolyValue> other = o.asList().value;
+        if ( value.size() != other.size() ) {
+            return Integer.compare( value.size(), other.size() );
         }
 
-        for ( Pair<E, ?> pair : Pair.zip( value, o.asList().value ) ) {
-            if ( pair.left.compareTo( (PolyValue) pair.right ) != 0 ) {
-                return pair.left.compareTo( (PolyValue) pair.right );
+        for ( int i = 0; i < value.size(); i++ ) {
+            int result = value.get( i ).compareTo( other.get( i ) );
+            if ( result != 0 ) {
+                return result;
             }
         }
 

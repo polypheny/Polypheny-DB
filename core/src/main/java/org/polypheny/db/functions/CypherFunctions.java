@@ -1069,7 +1069,9 @@ public class CypherFunctions {
         }
 
         double fraction = percentileFraction( rows.get( 0 ).asList().get( 1 ) );
-        List<PolyNumber> values = new ArrayList<>();
+        boolean endpoint = fraction == 0 || fraction == 1;
+        List<PolyNumber> values = endpoint ? null : new ArrayList<>();
+        PolyNumber extreme = null;
         Set<Object> seen = distinct.value ? new HashSet<>() : null;
         for ( PolyValue row : rows ) {
             PolyValue value = row.asList().get( 0 );
@@ -1080,8 +1082,18 @@ public class CypherFunctions {
                 throw new SqlStateException( "InvalidArgumentValue: Percentile functions require numeric values.", "22023" );
             }
             if ( seen == null || seen.add( aggregationKey( number ) ) ) {
-                values.add( number );
+                if ( endpoint ) {
+                    // Stable sorting selects the first tied minimum and the last tied maximum.
+                    if ( extreme == null || (fraction == 0 ? compareNumbers( number, extreme ) < 0 : compareNumbers( number, extreme ) >= 0) ) {
+                        extreme = number;
+                    }
+                } else {
+                    values.add( number );
+                }
             }
+        }
+        if ( endpoint ) {
+            return extreme;
         }
         if ( values.isEmpty() ) {
             return null;

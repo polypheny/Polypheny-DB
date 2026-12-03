@@ -36,8 +36,6 @@ package org.polypheny.db.rex;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.util.Calendar;
@@ -61,7 +59,6 @@ import org.polypheny.db.util.Collation;
 import org.polypheny.db.util.NlsString;
 import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.TimestampString;
-import org.polypheny.db.util.Unsafe;
 import org.polypheny.db.util.Util;
 import org.polypheny.db.util.temporal.TimeUnit;
 
@@ -249,25 +246,18 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
 
     private static String toJavaString( PolyValue value, PolyType typeName, AlgDataType type, RexDigestIncludeType includeType ) {
         assert includeType != RexDigestIncludeType.OPTIONAL : "toJavaString must not be called with includeType=OPTIONAL";
-        String fullTypeString = type.getFullTypeString();
         if ( value == null ) {
-            return includeType == RexDigestIncludeType.NO_TYPE ? "null" : "null:" + fullTypeString;
+            return includeType == RexDigestIncludeType.NO_TYPE ? "null" : "null:" + type.getFullTypeString();
         }
-        StringWriter sw = new StringWriter();
-        PrintWriter pw = new PrintWriter( sw );
-        printAsJava( value, pw, typeName, false );
-        pw.flush();
-
+        StringBuilder digest = new StringBuilder();
+        appendValue( digest, value, typeName );
         if ( includeType != RexDigestIncludeType.NO_TYPE ) {
-            sw.append( ':' );
-            if ( !fullTypeString.endsWith( "NOT NULL" ) ) {
-                sw.append( fullTypeString );
-            } else {
-                // Trim " NOT NULL". Apparently, the literal is not null, so we just print the data type.
-                Unsafe.append( sw, fullTypeString, 0, fullTypeString.length() - 9 );
-            }
+            String fullTypeString = type.getFullTypeString();
+            // The value is present, so omit the trailing " NOT NULL".
+            int end = fullTypeString.endsWith( "NOT NULL" ) ? fullTypeString.length() - 9 : fullTypeString.length();
+            digest.append( ':' ).append( fullTypeString, 0, end );
         }
-        return sw.toString();
+        return digest.toString();
     }
 
 
@@ -353,125 +343,122 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
      * </ul>
      *
      * @param value Value
-     * @param pw Writer to write to
+     * @param digest Destination for the formatted value
      * @param typeName Type family
      */
-    private static void printAsJava( PolyValue value, PrintWriter pw, PolyType typeName, boolean java ) {
+    private static void appendValue( StringBuilder digest, PolyValue value, PolyType typeName ) {
         switch ( typeName ) {
             case VARCHAR:
             case TEXT:
             case CHAR:
                 PolyString string = value.asString();
-                if ( java ) {
-                    Util.printJavaString( pw, value.asString().getValue(), true );
-                } else {
-                    boolean includeCharset = (string.charset != null) && !string.charset.equals( PolyValue.CHARSET );
-                    pw.print( string.toTypedString( includeCharset ) );
-                }
+                boolean includeCharset = (string.charset != null) && !string.charset.equals( PolyValue.CHARSET );
+                digest.append( string.toTypedString( includeCharset ) );
                 break;
             case BOOLEAN:
                 assert value.isBoolean();
-                pw.print( value.asBoolean().value );
+                digest.append( value.asBoolean().value );
                 break;
             case DECIMAL:
                 assert value.isNumber();
-                pw.print( value.asBigDecimal().value );
+                digest.append( value.asBigDecimal().value );
                 break;
             case DOUBLE:
                 assert value.isNumber();
                 double approximation = value.asNumber().doubleValue();
-                pw.print( Double.isFinite( approximation ) ? Util.toScientificNotation( value.asNumber().BigDecimalValue() ) : Double.toString( approximation ) );
+                digest.append( Double.isFinite( approximation ) ? Util.toScientificNotation( value.asNumber().BigDecimalValue() ) : Double.toString( approximation ) );
                 break;
             case BIGINT:
                 assert value.isNumber();
-                pw.print( value.asNumber().bigDecimalValue() );
-                pw.print( 'L' );
+                digest.append( value.asNumber().bigDecimalValue() );
+                digest.append( 'L' );
                 break;
             case INTEGER, SMALLINT, TINYINT:
                 assert value.isNumber();
-                pw.print( value.asNumber().intValue() );
+                digest.append( value.asNumber().intValue() );
                 break;
             case FLOAT, REAL:
                 assert value.isNumber();
-                pw.print( value.asNumber().floatValue() );
-                pw.print( 'R' );
+                digest.append( value.asNumber().floatValue() );
+                digest.append( 'R' );
                 break;
             case BINARY:
             case VARBINARY:
                 assert value.isBinary();
-                pw.print( "X'" );
-                pw.print( value.asBinary().value );
-                pw.print( "'" );
+                digest.append( "X'" );
+                digest.append( value.asBinary().value );
+                digest.append( "'" );
                 break;
             case NULL:
                 assert value == null;
-                pw.print( "null" );
+                digest.append( "null" );
                 break;
             case SYMBOL:
                 assert value.isSymbol();
-                pw.print( "FLAG(" );
-                pw.print( value );
-                pw.print( ")" );
+                digest.append( "FLAG(" );
+                digest.append( value );
+                digest.append( ")" );
                 break;
             case DATE:
                 assert value.isDate();
-                pw.print( value.toJson() );
+                digest.append( value.toJson() );
                 break;
             case TIME:
                 assert value.isTime();
-                pw.print( value.toJson() );
+                digest.append( value.toJson() );
                 break;
             case TIMESTAMP:
                 assert value.isTimestamp();
-                pw.print( value.asTimestamp() );
+                // A timestamp with no internal millisecond value has no textual representation.
+                digest.append( Objects.requireNonNull( value.asTimestamp().toString() ) );
                 break;
             case CYPHER_TEMPORAL:
             case BSON_TEMPORAL:
-                pw.print( value );
+                digest.append( value );
                 break;
             case INTERVAL:
                 assert value.isInterval();
-                pw.print( value.asInterval().getMonths() + "-" + value.asInterval().getMillis() );
+                digest.append( value.asInterval().getMonths() + "-" + value.asInterval().getMillis() );
                 break;
             case ARRAY:
-                pw.print( value.asList().stream().map( e -> e == null ? "" : e.toString() ).toList() );
+                digest.append( value.asList().stream().map( e -> e == null ? "" : e.toString() ).toList() );
                 break;
             case MULTISET:
             case ROW:
                 final List<PolyValue> list = value.asList();
-                pw.print( list.stream().map( PolyValue::toString ).collect( Collectors.toList() ) );
+                digest.append( list.stream().map( PolyValue::toString ).collect( Collectors.toList() ) );
                 break;
             case MAP:
                 final Map<PolyValue, PolyValue> map = value.asMap();
-                pw.print( map.entrySet().stream().map( Object::toString ).collect( Collectors.toList() ) );
+                digest.append( map.entrySet().stream().map( Object::toString ).collect( Collectors.toList() ) );
                 break;
             case NODE:
                 assert value.isNode();
-                pw.print( value );
+                digest.append( value );
                 break;
             case EDGE:
                 assert value.isEdge();
-                pw.print( value );
+                digest.append( value );
                 break;
             case GRAPH:
                 assert value.isGraph();
-                pw.print( value );
+                digest.append( value );
                 break;
             case PATH:
                 assert value.isPath();
-                pw.print( value );
+                digest.append( value );
                 break;
             case DOCUMENT:
                 // assert value.isDocument(); documents can be any PolyValue
                 if ( !value.isDocument() ) {
-                    printAsJava( value, pw, value.getType(), java );
+                    appendValue( digest, value, value.getType() );
                 } else {
-                    pw.println( value );
+                    digest.append( value ).append( System.lineSeparator() );
                 }
                 break;
             case GEOMETRY:
                 assert value.isGeometry();
-                pw.print( value.asGeometry().toWKT() );
+                digest.append( value.asGeometry().toWKT() );
                 break;
             default:
                 assert valueMatchesType( value, typeName, true );

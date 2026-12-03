@@ -1617,6 +1617,24 @@ public class MqlFunctions {
 
 
     private static int compareBsonStrings( String left, String right ) {
+        if ( left == right ) {
+            return 0;
+        }
+        int common = Math.min( left.length(), right.length() );
+        int i = 0;
+        while ( i < common && left.charAt( i ) == right.charAt( i ) ) {
+            i++;
+        }
+        if ( i < common ) {
+            char a = left.charAt( i );
+            char b = right.charAt( i );
+            if ( a < 128 && b < 128 ) {
+                return a - b;
+            }
+        } else if ( left.length() == right.length() ) {
+            return 0;
+        }
+        // Preserve the encoded byte difference for Unicode mismatches and unequal-length prefixes.
         return Arrays.compareUnsigned( left.getBytes( StandardCharsets.UTF_8 ), right.getBytes( StandardCharsets.UTF_8 ) );
     }
 

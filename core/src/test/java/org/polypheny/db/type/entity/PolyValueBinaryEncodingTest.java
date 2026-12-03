@@ -48,6 +48,22 @@ class PolyValueBinaryEncodingTest {
 
 
     @Test
+    void preservesHexWidthsAndLegacySingleNibbleValues() {
+        assertEquals( "", PolyBinary.EMPTY.toHexString() );
+        assertEquals( "00", PolyBinary.of( new byte[]{ 0 } ).toHexString() );
+        assertEquals( "F", PolyBinary.of( new byte[]{ 15 } ).toHexString() );
+        byte[] lowBits = { 1, 0, 0 };
+        assertEquals( "10000", PolyBinary.of( lowBits ).toHexString() );
+        assertEquals( "010000", PolyBinary.of( lowBits, 6 ).toHexString() );
+        assertEquals( "0010000", PolyBinary.of( lowBits, 7 ).toHexString() );
+        assertEquals( "0000", PolyBinary.of( lowBits, 4 ).toHexString() );
+        assertEquals( "", PolyBinary.of( lowBits, 0 ).toHexString() );
+        assertEquals( "010001", PolyBinary.of( new byte[]{ 1, 0, 1 } ).toHexString() );
+        assertEquals( "FF", PolyBinary.of( new byte[]{ -1 } ).toHexString() );
+    }
+
+
+    @Test
     void preservesEncodedBytes() {
         PolyString text = PolyString.of( "漢😀".repeat( 16_384 ) );
         Map<PolyString, PolyString> fields = Map.of( PolyString.of( "field" ), text );

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashSet;
@@ -27,8 +28,15 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper.CypherConnection;
+import org.polypheny.db.functions.CypherFunctions;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyList;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.numerical.PolyDouble;
+import org.polypheny.db.type.entity.numerical.PolyInteger;
+import org.polypheny.db.type.entity.numerical.PolyLong;
 import org.polypheny.db.webui.models.results.GraphResult;
 
 class CypherFunctionsTest extends CypherTestTemplate {
@@ -461,6 +469,26 @@ class CypherFunctionsTest extends CypherTestTemplate {
 
         assertError( "MATCH (n:FunctionMissing) RETURN stDev('x')", "requires a number" );
         assertError( "RETURN stDevP(1, 2)", "requires exactly one argument" );
+    }
+
+
+    @Test
+    void percentileEndpointsPreserveStableNumericTies() {
+        var first = PolyLong.of( 7 );
+        var last = PolyInteger.of( 7 );
+        var nan1 = PolyDouble.of( Double.NaN );
+        var nan2 = PolyDouble.of( Double.NaN );
+        for ( var continuous : List.of( PolyBoolean.TRUE, PolyBoolean.FALSE ) ) {
+            for ( int endpoint : List.of( 0, 1 ) ) {
+                var p = PolyInteger.of( endpoint );
+                var ties = PolyList.of( PolyList.of( first, p ), PolyList.of( PolyNull.NULL, p ), PolyList.of( last, p ) );
+                assertSame( endpoint == 0 ? first : last, CypherFunctions.percentile( ties, null, continuous, PolyBoolean.FALSE ) );
+                assertSame( first, CypherFunctions.percentile( ties, null, continuous, PolyBoolean.TRUE ) );
+                var nonFinite = PolyList.of( PolyList.of( nan1, p ), PolyList.of( last, p ), PolyList.of( nan2, p ) );
+                assertSame( endpoint == 0 ? last : nan2, CypherFunctions.percentile( nonFinite, null, continuous, PolyBoolean.FALSE ) );
+                assertNull( CypherFunctions.percentile( PolyList.of( List.of( PolyList.of( PolyNull.NULL, p ) ) ), null, continuous, PolyBoolean.FALSE ) );
+            }
+        }
     }
 
 

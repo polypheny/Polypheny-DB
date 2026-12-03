@@ -35,6 +35,18 @@ ROUND_THREE = {
     'conversion-graph': ('core', 'util/graph/Graphs'),
     'field-permutation': ('core', 'algebra/core/Project'),
 }
+ROUND_FOUR = {
+    'prism-flags': ('plugins/prism-interface', 'prisminterface/utils/PolyValueSerializer'),
+    'catalog-pattern': ('core', 'catalog/snapshot/impl/LogicalRelSnapshotImpl'),
+    'array-order': ('core', 'type/entity/PolyList'),
+    'binary-text': ('core', 'type/entity/PolyBinary'),
+    'document-fields': ('core', 'algebra/type/DocumentType'),
+    'expression-visit': ('core', 'rex/RexShuttle'),
+    'literal-digest': ('core', 'rex/RexLiteral'),
+    'vector-distance': ('core', 'functions/Functions'),
+    'bson-strings': ('core', 'functions/MqlFunctions'),
+    'percentile-ends': ('core', 'functions/CypherFunctions'),
+}
 
 
 def copy_class_family(candidate, module, name, overlay):
@@ -53,9 +65,11 @@ def main():
     parser.add_argument('baseline', type=Path, help='baseline checkout with build/performance-classpath')
     parser.add_argument('candidate', type=Path, help='candidate checkout with compiled production classes')
     parser.add_argument('output', type=Path, help='destination for the combined CSV samples')
-    parser.add_argument('--round-three', action='store_true', help='isolate the ten third-round changes')
+    rounds = parser.add_mutually_exclusive_group()
+    rounds.add_argument('--round-three', dest='cases', action='store_const', const=ROUND_THREE)
+    rounds.add_argument('--round-four', dest='cases', action='store_const', const=ROUND_FOUR)
     args = parser.parse_args()
-    cases = ROUND_THREE if args.round_three else ROUND_TWO
+    cases = args.cases or ROUND_TWO
     baseline = args.baseline.resolve()
     baseline_cp = (baseline / 'build/performance-classpath').read_text().strip()
     output = args.output.resolve()

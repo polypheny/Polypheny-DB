@@ -270,15 +270,21 @@ public class Functions {
 
     private static List<PolyNumber> toNumberList( PolyValue v ) {
         if ( v.isList() ) {
-            return v.asList().value.stream().map( e -> {
-                if ( e instanceof PolyNumber n ) {
-                    return n;
+            List<PolyValue> elements = v.asList().value;
+            for ( PolyValue element : elements ) {
+                if ( !(element instanceof PolyNumber) ) {
+                    return elements.stream().map( e -> {
+                        if ( e instanceof PolyNumber number ) {
+                            return number;
+                        }
+                        if ( e instanceof PolyString string ) {
+                            return (PolyNumber) PolyDouble.of( Double.parseDouble( string.value ) );
+                        }
+                        throw new GenericRuntimeException( "Cannot convert list element " + e + " to number" );
+                    } ).toList();
                 }
-                if ( e instanceof PolyString s ) {
-                    return (PolyNumber) PolyDouble.of( Double.parseDouble( s.value ) );
-                }
-                throw new GenericRuntimeException( "Cannot convert list element " + e + " to number" );
-            } ).toList();
+            }
+            return v.<PolyNumber>asList().value;
         }
 
         if ( v.isString() ) {

@@ -25,10 +25,9 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
-import com.google.common.io.BaseEncoding;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.BitSet;
+import java.util.HexFormat;
 import java.util.Objects;
 import lombok.Value;
 import org.apache.calcite.linq4j.tree.Expression;
@@ -46,6 +45,7 @@ import org.polypheny.db.util.ByteString;
 public class PolyBinary extends PolyValue {
 
     public static final PolyBinary EMPTY = new PolyBinary( new byte[0], null );
+    private static final HexFormat HEX = HexFormat.of().withUpperCase();
 
     @JsonProperty()
     public byte[] value;
@@ -103,25 +103,19 @@ public class PolyBinary extends PolyValue {
      * Converts this bit string to a hex string, such as "7AB".
      */
     public String toHexString() {
-        String s = BaseEncoding.base16().omitPadding().encode( value );
-        BitSet set = BitSet.valueOf( value );
-        String out = switch ( set.length() ) { // B'1' -> X'1'
-            // B'10' -> X'2'
-            // B'100' -> X'4'
-            case 1, 2, 3, 4 -> // B'1000' -> X'8'
-                    s.substring( 1 ); // B'10000' -> X'10'
-            // B'100000' -> X'20'
-            // B'1000000' -> X'40'
-            case 5, 6, 7, 0 -> // B'10000000' -> X'80', and B'' -> X''
-                    s;
-            default -> s;
-        };
-
-        if ( count != null && count != out.length() ) {
-            if ( count > out.length() ) {
-                return StringUtils.leftPad( out, count, "0" );
+        String out = HEX.formatHex( value );
+        if ( count != null ) {
+            return count > out.length() ? StringUtils.leftPad( out, count, "0" ) : out.substring( out.length() - count );
+        }
+        // Without an explicit width the original bit-set representation omits
+        // the first zero nibble if only the low four bits of byte zero are set.
+        if ( value.length > 0 && value[0] > 0 && value[0] < 16 ) {
+            for ( int i = 1; i < value.length; i++ ) {
+                if ( value[i] != 0 ) {
+                    return out;
+                }
             }
-            return out.substring( out.length() - count );
+            return out.substring( 1 );
         }
         return out;
     }

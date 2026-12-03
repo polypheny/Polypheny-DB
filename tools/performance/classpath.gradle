@@ -4,6 +4,9 @@ gradle.projectsEvaluated {
     if (rootProject.hasProperty('roundTwoPerformance')) {
         modules += [rootProject.project(':dbms'), rootProject.project(':plugins:sql-language')]
     }
+    if (rootProject.hasProperty('roundFourPerformance')) {
+        modules += rootProject.project(':plugins:prism-interface')
+    }
     def classpath = rootProject.files(modules.collect { it.sourceSets.main.runtimeClasspath })
     rootProject.tasks.register('performanceClasspath') {
         dependsOn classpath
