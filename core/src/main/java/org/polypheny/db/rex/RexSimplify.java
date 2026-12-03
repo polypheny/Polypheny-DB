@@ -1510,6 +1510,14 @@ public class RexSimplify {
 
     private RexNode simplifyCast( RexCall e ) {
         RexNode operand = e.getOperands().get( 0 );
+        PolyType targetType = e.getType().getPolyType();
+        if ( (targetType == PolyType.TIME || targetType == PolyType.TIMESTAMP)
+                && operand.getType().getPolyType() == targetType
+                && e.getType().getPrecision() >= 0 && e.getType().getPrecision() < operand.getType().getPrecision()
+                && operand instanceof RexCall && RexUtil.isConstant( operand ) ) {
+            // Keep the precision change and its input for the executing store or coordinator.
+            return e;
+        }
         operand = simplify( operand, UNKNOWN );
         if ( sameTypeOrNarrowsNullability( e.getType(), operand.getType() ) ) {
             return operand;

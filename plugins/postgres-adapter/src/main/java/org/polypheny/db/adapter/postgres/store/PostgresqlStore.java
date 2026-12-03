@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +69,10 @@ import org.polypheny.db.transaction.PolyXid;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFamily;
 import org.polypheny.db.type.VectorType;
+import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.temporal.PolyTime;
+import org.polypheny.db.type.entity.temporal.PolyTimestamp;
 import org.polypheny.db.util.PasswordGenerator;
 
 
@@ -114,6 +119,10 @@ import org.polypheny.db.util.PasswordGenerator;
 public class PostgresqlStore extends AbstractJdbcStore {
 
     private static final int POSTGRESQL_TEXT_VARCHAR_PRECISION = 10 * 1024 * 1024;
+    private static final long POSTGRES_EPOCH_MILLIS = Instant.parse( "2000-01-01T00:00:00Z" ).toEpochMilli();
+    // PostgreSQL's finite timestamp bounds, converted from microseconds since 2000.
+    private static final long MIN_TIMESTAMP_MILLIS = POSTGRES_EPOCH_MILLIS - 211_813_488_000_000L;
+    private static final long END_TIMESTAMP_MILLIS = POSTGRES_EPOCH_MILLIS + 9_223_371_331_200_000L;
     @Getter
     private final List<PolyType> unsupportedTypes = ImmutableList.of( PolyType.ARRAY, PolyType.MAP );
     private String host;
@@ -129,7 +138,54 @@ public class PostgresqlStore extends AbstractJdbcStore {
 
 
     private static String getConnectionUrl( final String dbHostname, final int dbPort, final String dbName ) {
-        return String.format( "jdbc:postgresql://%s:%d/%s", dbHostname, dbPort, dbName );
+        // PgJDBC's binary TIME decoder cannot represent the PostgreSQL value 24:00:00.
+        return String.format( "jdbc:postgresql://%s:%d/%s?binaryTransferDisable=TIME", dbHostname, dbPort, dbName );
+    }
+
+
+    @Override
+    public PolyString normalizeVarcharAssignment( PolyString value, int precision ) {
+        String text = value.value;
+        int length = text.codePointCount( 0, text.length() );
+        return precision >= 0 && length > precision ? trimVarcharAssignmentSpaces( value, text.offsetByCodePoints( 0, precision ) ) : value;
+    }
+
+
+    @Override
+    public boolean supportsTemporalSourceValue( PolyValue value ) {
+        return !value.isTimestamp() || isTimestampInRange( value.asTimestamp().getMillisSinceEpoch() );
+    }
+
+
+    @Override
+    public PolyValue foldTemporalSourcePrecision( PolyValue value, int precision, boolean extractingTime ) {
+        int unit = switch ( precision ) {
+            case 0 -> 1_000;
+            case 1 -> 100;
+            case 2 -> 10;
+            default -> 1;
+        };
+        long millis = value.asTemporal().getMillisSinceEpoch();
+        int remainder = Math.floorMod( millis, unit );
+        if ( remainder == 0 ) {
+            return value;
+        }
+        // PostgreSQL rounds exact halves away from its 2000 epoch (midnight for TIME).
+        boolean roundUp = remainder > unit / 2
+                || (remainder == unit / 2 && (value.isTime() || millis >= POSTGRES_EPOCH_MILLIS));
+        long rounded = Math.addExact( millis, roundUp ? unit - remainder : -remainder );
+        if ( value.isTime() ) {
+            return PolyTime.of( Math.toIntExact( rounded ) );
+        }
+        if ( !extractingTime && !isTimestampInRange( rounded ) ) {
+            throw new ArithmeticException( "Timestamp outside PostgreSQL range" );
+        }
+        return PolyTimestamp.of( rounded );
+    }
+
+
+    private static boolean isTimestampInRange( long millis ) {
+        return millis >= MIN_TIMESTAMP_MILLIS && millis < END_TIMESTAMP_MILLIS;
     }
 
 

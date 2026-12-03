@@ -43,6 +43,7 @@ import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
@@ -200,6 +201,18 @@ public class MonetdbSqlDialect extends SqlDialect {
 
 
     @Override
+    public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
+        return !RexUtil.isTimeToTimestampCast( rexCall ) && !isRand( rexCall ) && super.supportsRexCall( alg, rexCall );
+    }
+
+
+    private static boolean isRand( RexCall call ) {
+        // MonetDB RAND returns an integer, and the seeded form reseeds on each call.
+        return call.getOperator().getOperatorName() == OperatorName.RAND;
+    }
+
+
+    @Override
     public boolean supportsProject( Project project ) {
         MonetdbRexVisitor visitor = new MonetdbRexVisitor();
         project.getProjects().forEach( p -> p.accept( visitor ) );
@@ -286,7 +299,9 @@ public class MonetdbSqlDialect extends SqlDialect {
 
         @Override
         public RexNode visitCall( RexCall call ) {
-            if ( call.getKind() == Kind.FLOOR ) {
+            if ( isRand( call ) ) {
+                supportsRex = false;
+            } else if ( call.getKind() == Kind.FLOOR ) {
                 if ( call.getOperands().size() == 2
                         && call.getOperands().get( 1 ) instanceof RexLiteral type
                         && type.value.isSymbol()

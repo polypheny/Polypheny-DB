@@ -199,7 +199,9 @@ public class JdbcRules {
                 expressions = alg.getChildExps().stream();
             }
 
-            return expressions.noneMatch( e -> UnsupportedRexCallVisitor.containsUnsupportedCall( e, List.of( call -> !dialect.supportsRexCall( alg, call ) ) ) );
+            return expressions.noneMatch( e -> UnsupportedRexCallVisitor.containsUnsupportedCall( e, List.of(
+                    call -> call.getOperator().getOperatorName() == OperatorName.THROW
+                            ? !dialect.supportsDeferredError( call ) : !dialect.supportsRexCall( alg, call ) ) ) );
         }
 
     }
@@ -533,7 +535,7 @@ public class JdbcRules {
         }
 
 
-        private static boolean supports( JdbcConvention out, Project project ) {
+        public static boolean supports( JdbcConvention out, Project project ) {
             return (out.dialect.supportsWindowFunctions()
                     || !RexOver.containsOver( project.getProjects(), null ))
                     && !userDefinedFunctionInProject( project )

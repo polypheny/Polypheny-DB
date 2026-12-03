@@ -46,6 +46,7 @@ import org.polypheny.db.transaction.PUID.Type;
 import org.polypheny.db.transaction.PolyXid;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFamily;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 
 
@@ -65,6 +66,12 @@ public class HsqldbStore extends AbstractJdbcStore {
 
     public HsqldbStore( final long storeId, final String uniqueName, final Map<String, String> settings, final DeployMode mode ) {
         super( storeId, uniqueName, settings, mode, HsqldbSqlDialect.DEFAULT, settings.get( "type" ).equals( "File" ) );
+    }
+
+
+    @Override
+    public PolyString normalizeVarcharAssignment( PolyString value, int precision ) {
+        return trimVarcharAssignmentSpaces( value, precision );
     }
 
 

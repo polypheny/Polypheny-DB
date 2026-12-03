@@ -28,9 +28,11 @@ import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.polypheny.db.adapter.postgres.source.PostgresqlFeature;
+import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.FunctionCategory;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
+import org.polypheny.db.algebra.core.Project;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
@@ -40,6 +42,8 @@ import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.nodes.Call;
 import org.polypheny.db.nodes.TimeUnitRange;
 import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexLiteral;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlCharStringLiteral;
@@ -63,6 +67,7 @@ import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.spatial.PolyGeometry;
 import org.polypheny.db.type.inference.ReturnTypes;
+import org.polypheny.db.util.UnsupportedRexCallVisitor;
 
 /**
  * A <code>SqlDialect</code> implementation for the PostgreSQL database.
@@ -74,6 +79,14 @@ public class PostgresqlSqlDialect extends SqlDialect {
             new SqlIdentifier( List.of( "pg_catalog", "bpcharout" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
     private static final SqlFunction TEXT_IN = new SqlFunction(
             new SqlIdentifier( List.of( "pg_catalog", "textin" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
+    private static final SqlFunction RANDOM = new SqlFunction(
+            new SqlIdentifier( List.of( "pg_catalog", "random" ), ParserPos.ZERO ), ReturnTypes.DOUBLE, null, null, null, FunctionCategory.SYSTEM );
+    private static final SqlFunction CLOCK_TIMESTAMP = new SqlFunction(
+            new SqlIdentifier( List.of( "pg_catalog", "clock_timestamp" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
+    private static final SqlFunction DATE_PART = new SqlFunction(
+            new SqlIdentifier( List.of( "pg_catalog", "date_part" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
+    private static final SqlFunction MAKE_TIMESTAMP = new SqlFunction(
+            new SqlIdentifier( List.of( "pg_catalog", "make_timestamp" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
 
     /**
      * PostgreSQL type system.
@@ -219,8 +232,49 @@ public class PostgresqlSqlDialect extends SqlDialect {
 
 
     @Override
+    public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
+        return !RexUtil.isTimeToTimestampCast( rexCall ) && !isSeededRand( rexCall ) && super.supportsRexCall( alg, rexCall );
+    }
+
+
+    @Override
+    public boolean supportsProject( Project project ) {
+        // Scalar assignment previews check this directly, outside the JDBC conversion rules.
+        return super.supportsProject( project ) && project.getProjects().stream().noneMatch(
+                expression -> UnsupportedRexCallVisitor.containsUnsupportedCall( expression, List.of( PostgresqlSqlDialect::isSeededRand ) ) );
+    }
+
+
+    private static boolean isSeededRand( RexCall rexCall ) {
+        return rexCall.getOperator().getOperatorName() == OperatorName.RAND && !rexCall.getOperands().isEmpty();
+    }
+
+
+    @Override
+    public boolean supportsDeferredError( RexCall rexCall ) {
+        return rexCall.getOperator().getOperatorName() == OperatorName.THROW && rexCall.getType().getPolyType() == PolyType.TIME
+                && rexCall.getOperands().size() == 2 && rexCall.getOperands().get( 1 ) instanceof RexLiteral state
+                && state.getValue() != null && state.getValue().isString() && "22008".equals( state.getValue().asString().value );
+    }
+
+
+    @Override
     public SqlCall rewriteRexCall( RexCall rexCall, SqlCall sqlCall ) {
-        if ( rexCall.getOperator().getOperatorName() == OperatorName.REPLACE ) {
+        OperatorName operator = rexCall.getOperator().getOperatorName();
+        if ( supportsDeferredError( rexCall ) ) {
+            ParserPos pos = sqlCall.getPos();
+            // The volatile clock prevents constant folding before selection of an enclosing CASE branch.
+            SqlNode seconds = (SqlNode) DATE_PART.createCall( pos, SqlLiteral.createCharString( "second", pos ), CLOCK_TIMESTAMP.createCall( pos ) );
+            SqlNode one = SqlLiteral.createExactNumeric( "1", pos );
+            SqlNode zero = SqlLiteral.createExactNumeric( "0", pos );
+            SqlNode invalidTimestamp = (SqlNode) MAKE_TIMESTAMP.createCall( pos,
+                    SqlLiteral.createExactNumeric( "294277", pos ), one, one, zero, zero, seconds );
+            return (SqlCall) OperatorRegistry.get( OperatorName.CAST ).createCall( pos, invalidTimestamp, getCastSpec( rexCall.getType() ) );
+        }
+        if ( operator == OperatorName.RAND && rexCall.getOperands().isEmpty() ) {
+            return (SqlCall) RANDOM.createCall( sqlCall.getPos() );
+        }
+        if ( operator == OperatorName.REPLACE ) {
             for ( int i = 0; i < rexCall.getOperands().size(); i++ ) {
                 AlgDataType operandType = rexCall.getOperands().get( i ).getType();
                 if ( operandType.getPolyType() == PolyType.CHAR && operandType.getPrecision() != 0 ) {

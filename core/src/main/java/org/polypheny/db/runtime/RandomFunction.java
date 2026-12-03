@@ -64,11 +64,11 @@ public class RandomFunction {
     /**
      * Implements the {@code RAND()} SQL function.
      */
-    public double rand() {
+    public PolyDouble rand() {
         if ( random == null ) {
             random = new Random();
         }
-        return random.nextDouble();
+        return PolyDouble.of( random.nextDouble() );
     }
 
 

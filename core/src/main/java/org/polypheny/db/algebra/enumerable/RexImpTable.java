@@ -173,6 +173,10 @@ public class RexImpTable {
         defineMethod( OperatorRegistry.get( OperatorName.EQUALS ), "eq", NullPolicy.STRICT );
         defineBinary( OperatorRegistry.get( OperatorName.NOT_EQUALS ), NotEqual, NullPolicy.STRICT, "ne" );
 
+        defineImplementor( OperatorRegistry.get( OperatorName.THROW ), NullPolicy.NONE,
+                (translator, call, operands) -> Expressions.convert_( Expressions.call( Functions.class, "throwSqlError", operands ),
+                        EnumUtils.javaRowClass( translator.typeFactory, call.getType() ) ), false );
+
         // arithmetic
         defineBinary( OperatorRegistry.get( OperatorName.PLUS ), Add, NullPolicy.STRICT, "plus" );
         defineBinary( OperatorRegistry.get( OperatorName.MINUS ), Subtract, NullPolicy.STRICT, "minus" );
@@ -2535,7 +2539,51 @@ public class RexImpTable {
 
         @Override
         public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
-            return implementRecurse( translator, call, nullAs, 0 );
+            if ( containsThrow( translator, call ) ) {
+                BlockBuilder block = translator.getList();
+                Class<?> type = EnumUtils.javaRowClass( translator.typeFactory, call.getType() );
+                ParameterExpression result = Expressions.parameter( type, block.newName( "caseResult" ) );
+                block.add( Expressions.declare( 0, result, null ) );
+                block.add( lazyBranch( translator, call, result, 0 ) );
+                return nullAs.handle( result );
+            }
+            Expression expression = implementRecurse( translator, call, nullAs, 0 );
+            if ( expression.getType() == Object.class && call.getType().getPolyType() == PolyType.TIME
+                    && (nullAs == NullAs.NULL || nullAs == NullAs.NOT_POSSIBLE) ) {
+                return Types.castIfNecessary( EnumUtils.javaRowClass( translator.typeFactory, call.getType() ), expression );
+            }
+            return expression;
+        }
+
+
+        private boolean containsThrow( RexToLixTranslator translator, RexNode node ) {
+            return translator.deref( node ) instanceof RexCall call
+                    && (call.getOperator().getOperatorName() == OperatorName.THROW
+                    || call.getOperands().stream().anyMatch( operand -> containsThrow( translator, operand ) ));
+        }
+
+
+        private BlockStatement lazyBranch( RexToLixTranslator translator, RexCall call, ParameterExpression result, int i ) {
+            // Keep branch temporaries, including null checks, inside the selected branch.
+            BlockBuilder block = new BlockBuilder( true, translator.getList() );
+            RexToLixTranslator branch = translator.setBlock( block );
+            List<RexNode> operands = call.getOperands();
+            if ( i == operands.size() - 1 ) {
+                assignBranchValue( branch, call, operands.get( i ), result );
+            } else {
+                Expression test = branch.translate( operands.get( i ), NullAs.FALSE );
+                BlockBuilder thenBlock = new BlockBuilder( true, block );
+                assignBranchValue( branch.setBlock( thenBlock ), call, operands.get( i + 1 ), result );
+                block.add( EnumUtils.ifThenElse( test, thenBlock.toBlock(), lazyBranch( branch, call, result, i + 2 ) ) );
+            }
+            return block.toBlock();
+        }
+
+
+        private void assignBranchValue( RexToLixTranslator translator, RexCall call, RexNode value, ParameterExpression result ) {
+            RexNode typedValue = translator.builder.ensureType( call.getType(), value, false );
+            Expression expression = translator.translateWithoutAttach( typedValue, NullAs.NULL, result.getType() );
+            translator.getList().add( Expressions.statement( Expressions.assign( result, Types.castIfNecessary( result.getType(), expression ) ) ) );
         }
 
 

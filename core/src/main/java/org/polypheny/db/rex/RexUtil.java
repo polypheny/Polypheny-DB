@@ -1372,6 +1372,12 @@ public class RexUtil {
     }
 
 
+    public static boolean isTimeToTimestampCast( RexCall call ) {
+        return call.isA( Kind.CAST ) && call.getType().getPolyType() == PolyType.TIMESTAMP
+                && call.getOperands().get( 0 ).getType().getPolyType() == PolyType.TIME;
+    }
+
+
     /**
      * Returns whether the input is a 'loss-less' cast, that is, a cast from which the original value of the field can be certainly recovered.
      *

@@ -18,6 +18,7 @@ package org.polypheny.db;
 
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -48,6 +49,8 @@ import org.polypheny.db.processing.QueryProcessorHelpers;
 import org.polypheny.db.routing.ExecutionTimeMonitor;
 import org.polypheny.db.runtime.Bindable;
 import org.polypheny.db.transaction.Statement;
+import org.polypheny.db.transaction.Statement.InsertReturning;
+import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
@@ -67,6 +70,8 @@ public class PolyImplementation {
     private final ExecutionTimeMonitor executionTimeMonitor;
     private final Convention resultConvention;
     private List<String> fields;
+    private List<List<String>> resultOrigins;
+    private List<Boolean> identityFields = List.of();
     private final PreparedResult<PolyValue> preparedResult;
     private final Statement statement;
 
@@ -131,6 +136,26 @@ public class PolyImplementation {
     }
 
 
+    /**
+     * Executes the INSERT before exposing its projected rows. Mutation and constraint processing
+     * still use the ordinary update-count implementation.
+     */
+    public PolyImplementation withInsertReturning( InsertReturning returning ) {
+        PolyImplementation result = new PolyImplementation(
+                returning.rowType(), dataModel, executionTimeMonitor, null, kind, statement, resultConvention, ResultKind.ROWS );
+        result.resultOrigins = returning.origins();
+        result.bindable = context -> {
+            try ( ResultIterator updated = execute( statement, -1 ) ) {
+                updated.getNextBatch();
+            }
+            List<List<PolyValue>> rows = statement.getInsertedRows();
+            statement.setInsertedRows( List.of() );
+            return Linq4j.asEnumerable( rows ).select( row -> returning.ordinals().stream().map( row::get ).toArray( PolyValue[]::new ) );
+        };
+        return result;
+    }
+
+
     public Enumerable<PolyValue[]> enumerable( DataContext dataContext ) {
         return enumerable( getBindable(), dataContext );
     }
@@ -186,6 +211,21 @@ public class PolyImplementation {
     }
 
 
+    public void setIdentityFields( List<Boolean> fields ) {
+        this.identityFields = List.copyOf( fields );
+    }
+
+
+    public List<List<String>> getFieldOrigins() {
+        if ( resultOrigins != null ) {
+            return resultOrigins;
+        }
+        return preparedResult == null
+                ? Collections.nCopies( getResultRowType().getFieldCount(), null )
+                : preparedResult.getFieldOrigins();
+    }
+
+
     public AlgDataType getResultRowType() {
         if ( kind == Kind.EXPLAIN || (resultKind == ResultKind.UPDATE_COUNT && (kind == Kind.INSERT || kind == Kind.DELETE || kind == Kind.UPDATE)) ) {
             return AlgOptUtil.createDmlRowType( kind, statement.getTransaction().getTypeFactory() );
@@ -218,18 +258,45 @@ public class PolyImplementation {
             return this.iterator;
         }
 
-        if ( isAnalyzed ) {
-            statement.getOverviewDuration().start( "Execution" );
+        boolean materializedUpdate = kind == Kind.UPDATE && statement.getMaterializedDmlRowCount() != null;
+        try {
+            if ( isAnalyzed ) {
+                statement.getOverviewDuration().start( "Execution" );
+            }
+            final Enumerable<PolyValue[]> enumerable = enumerable( bindable, statement.getDataContext() );
+
+            if ( isAnalyzed ) {
+                statement.getOverviewDuration().stop( "Execution" );
+            }
+
+            this.iterator = materializedUpdate ? collectUpdateCounts( enumerable ) : enumerable.iterator();
+            return this.iterator;
+        } catch ( RuntimeException | Error failure ) {
+            if ( materializedUpdate ) {
+                Transaction transaction = statement.getTransaction();
+                if ( transaction.isActive() ) {
+                    // A failed write can have reached several rows, placements or indexes.
+                    // The transaction has no savepoint covering all of those changes.
+                    try {
+                        transaction.rollback( failure.getMessage() );
+                    } catch ( RuntimeException | Error rollbackFailure ) {
+                        failure.addSuppressed( rollbackFailure );
+                    }
+                }
+            }
+            throw failure;
         }
-        final Enumerable<PolyValue[]> enumerable = enumerable( bindable, statement.getDataContext() );
+    }
 
-        if ( isAnalyzed ) {
-            statement.getOverviewDuration().stop( "Execution" );
+
+    private static Iterator<PolyValue[]> collectUpdateCounts( Enumerable<PolyValue[]> enumerable ) {
+        List<PolyValue[]> counts = new ArrayList<>();
+        try ( Enumerator<PolyValue[]> updates = enumerable.enumerator() ) {
+            while ( updates.moveNext() ) {
+                counts.add( updates.current().clone() );
+            }
         }
-
-        this.iterator = enumerable.iterator();
-
-        return this.iterator;
+        return counts.iterator();
     }
 
 
@@ -250,6 +317,11 @@ public class PolyImplementation {
             rowsChanged = num;
         }
 
+        Integer logicalRowsChanged = statement.getMaterializedDmlRowCount();
+        if ( logicalRowsChanged != null && rowsChanged > logicalRowsChanged ) {
+            // A native store reports changes on its own placements. The statement reports logical rows.
+            rowsChanged = logicalRowsChanged;
+        }
         addMonitoringInformation( statement, kind, rowsChanged );
 
         // Some stores do not correctly report the number of changed rows (set to zero to avoid assertion error in the MetaResultSet.count() method)

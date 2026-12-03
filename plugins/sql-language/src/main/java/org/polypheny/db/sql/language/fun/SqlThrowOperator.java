@@ -29,7 +29,7 @@ import org.polypheny.db.type.inference.ReturnTypes;
 /**
  * An internal operator that throws an exception.
  *
- * The exception is thrown with a (localized) error message which is the only input parameter to the operator.
+ * The exception is thrown with a message. A Rex call can also specify a SQLSTATE.
  *
  * The return type is defined as a <code>BOOLEAN</code> to facilitate the use of it in constructs such as the following:
  *
@@ -50,6 +50,13 @@ public class SqlThrowOperator extends SqlSpecialOperator {
                 ReturnTypes.BOOLEAN,
                 null,
                 OperandTypes.CHARACTER );
+    }
+
+
+    @Override
+    public boolean isDeterministic() {
+        // Errors must be raised when the call is reached during execution.
+        return false;
     }
 
 

@@ -20,13 +20,14 @@ import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.function.Predicate;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.PolyImplementation;
 import org.polypheny.db.algebra.AlgRoot;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -105,11 +106,14 @@ public class LanguageManager {
      * Prepares the supplied parsed contexts when the caller has already inspected the query.
      */
     public List<ImplementationContext> anyPrepareQuery( QueryContext context, Statement statement, @Nullable List<ParsedQueryContext> preParsedQueries ) {
-        return anyPrepareQuery( context, statement, preParsedQueries, false );
+        List<ImplementationContext> prepared = new ArrayList<>();
+        visitPreparedQueries( context, statement, preParsedQueries, false, prepared::add );
+        return prepared;
     }
 
 
-    private List<ImplementationContext> anyPrepareQuery( QueryContext context, Statement statement, @Nullable List<ParsedQueryContext> preParsedQueries, boolean commitBeforeDdl ) {
+    private boolean visitPreparedQueries( QueryContext context, Statement statement, @Nullable List<ParsedQueryContext> preParsedQueries,
+            boolean commitBeforeDdl, Predicate<ImplementationContext> visit ) {
         Transaction transaction = statement.getTransaction();
         if ( transaction.isAnalyze() ) {
             transaction.getQueryAnalyzer().visitInformationTarget( context.getInformationTarget() );
@@ -139,7 +143,7 @@ public class LanguageManager {
                 }
                 cancelTransaction( transaction, String.format( "Error on preparing query: %s", e.getMessage() ) );
                 context.removeTransaction( transaction );
-                return List.of( ImplementationContext.ofError( e, ParsedQueryContext.fromQuery( context.getQuery(), null, context ), statement ) );
+                return visit.test( ImplementationContext.ofError( e, ParsedQueryContext.fromQuery( context.getQuery(), null, context ), statement ) );
             }
 
             if ( transaction.isAnalyze() ) {
@@ -149,11 +153,15 @@ public class LanguageManager {
         }
 
         if ( context instanceof TranslatedQueryContext ) {
-            return implementTranslatedQuery( statement, transaction, (TranslatedQueryContext) context );
+            for ( ImplementationContext implementation : implementTranslatedQuery( statement, transaction, (TranslatedQueryContext) context ) ) {
+                if ( !visit.test( implementation ) ) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         Processor processor = context.getLanguage().processorSupplier().get();
-        List<ImplementationContext> implementationContexts = new ArrayList<>();
         boolean previousDdl = false;
         int i = 0;
         String changedNamespace = null;
@@ -170,11 +178,12 @@ public class LanguageManager {
                 parsed = parsed.toBuilder().namespaceId( Catalog.snapshot().getNamespace( changedNamespace ).map( n -> n.id ).orElse( parsed.getNamespaceId() ) ).build();
             }
 
+            ImplementationContext implementationContext;
             try {
                 // test if parsing was successful
                 if ( parsed.getQueryNode().isEmpty() ) {
                     Exception e = new GenericRuntimeException( "Error during parsing of query \"%s\"".formatted( context.getQuery() ) );
-                    return handleParseException( statement, parsed, transaction, e, implementationContexts );
+                    return visit.test( handleParseException( statement, parsed, transaction, e ) );
                 }
 
                 PolyImplementation implementation;
@@ -182,12 +191,11 @@ public class LanguageManager {
                 if ( parsed.getQueryNode().get().isDdl() ) {
                     // check if statement is executable
                     if ( !(parsed.getQueryNode().get() instanceof ExecutableStatement) ) {
-                        return handleParseException(
+                        return visit.test( handleParseException(
                                 statement,
                                 parsed,
                                 transaction,
-                                new GenericRuntimeException( "DDL statement is not executable" ),
-                                implementationContexts );
+                                new GenericRuntimeException( "DDL statement is not executable" ) ) );
                     }
 
                     if ( commitBeforeDdl && i == 0 ) {
@@ -228,11 +236,14 @@ public class LanguageManager {
                         log.warn( "Transaction is not active" );
                     }
                     implementation = statement.getQueryProcessor().prepareQuery( root, true );
+                    if ( root.kind == Kind.INSERT && statement.getInsertReturning() != null ) {
+                        implementation = implementation.withInsertReturning( statement.getInsertReturning() );
+                    }
                 }
                 // queries are able to switch the context of the following queries
                 changedNamespace = parsed.getQueryNode().orElseThrow().switchesNamespace().orElse( changedNamespace );
 
-                implementationContexts.add( new ImplementationContext( implementation, parsed, statement, null ) );
+                implementationContext = new ImplementationContext( implementation, parsed, statement, null );
 
             } catch ( Throwable e ) {
                 if ( !(e instanceof DeadlockException) ) {
@@ -248,22 +259,23 @@ public class LanguageManager {
                 } else {
                     cancelTransaction( transaction, e.getMessage() );
                 }
-                implementationContexts.add( ImplementationContext.ofError( e, parsed, statement ) );
-                return implementationContexts;
+                return visit.test( ImplementationContext.ofError( e, parsed, statement ) );
+            }
+            if ( !visit.test( implementationContext ) ) {
+                return false;
             }
             i++;
         }
-        return implementationContexts;
+        return true;
     }
 
 
     @NotNull
-    private static List<ImplementationContext> handleParseException( Statement statement, ParsedQueryContext parsed, Transaction transaction, Exception e, List<ImplementationContext> implementationContexts ) {
+    private static ImplementationContext handleParseException( Statement statement, ParsedQueryContext parsed, Transaction transaction, Exception e ) {
         if ( transaction.isAnalyze() ) {
             statement.getAnalyzer().registerException( e );
         }
-        implementationContexts.add( ImplementationContext.ofError( e, parsed, statement ) );
-        return implementationContexts;
+        return ImplementationContext.ofError( e, parsed, statement );
     }
 
 
@@ -275,41 +287,13 @@ public class LanguageManager {
 
 
     public List<ExecutedContext> anyQuery( QueryContext context ) {
-        return executePreparedQueries( context, false );
+        return executePreparedQueries( context, result -> true );
     }
 
 
-    private List<ExecutedContext> executePreparedQueries( QueryContext context, boolean commitBeforeDdl ) {
-        Statement statement = context.getStatement() == null
-                ? context.getTransactions().get( context.getTransactions().size() - 1 ).createStatement()
-                : context.getStatement();
-        List<ImplementationContext> prepared = anyPrepareQuery( context, statement, null, commitBeforeDdl );
-        List<ExecutedContext> executedContexts = new ArrayList<>();
-
-        for ( ImplementationContext implementation : prepared ) {
-            try {
-                if ( implementation.getException().isPresent() ) {
-                    throw implementation.getException().get();
-                }
-                executedContexts.add( implementation.execute( implementation.getStatement() ) );
-            } catch ( Throwable e ) {
-                Transaction transaction = implementation.getStatement().getTransaction();
-                if ( transaction.isAnalyze() && implementation.getException().isEmpty() ) {
-                    implementation.getStatement().getAnalyzer().registerException( e );
-                }
-                cancelTransaction( transaction, e.getMessage() );
-
-                executedContexts.add( ExecutedContext.ofError( e, implementation, null ) );
-                return executedContexts;
-            }
-        }
-
-        return executedContexts;
-    }
-
-
-    public List<ExecutedContext> anyQuery( QueryContext context, Consumer<ExecutedContext> consumeResult ) {
-        if ( !(context instanceof ParsedQueryContext) && !(context instanceof TranslatedQueryContext) ) {
+    /** Consumes each result before preparing the next statement. The consumer returns false to stop the script. */
+    public List<ExecutedContext> anyQuery( QueryContext context, Predicate<ExecutedContext> consumeResult ) {
+        if ( !(context instanceof ParsedQueryContext) ) {
             Processor processor = context.getLanguage().processorSupplier().get();
             if ( processor.requiresOrderedStatementExecution() ) {
                 List<String> queries = processor.splitStatements( context.getQuery() );
@@ -318,19 +302,45 @@ public class LanguageManager {
                 }
             }
         }
+        return executePreparedQueries( context, consumeResult );
+    }
 
-        List<ExecutedContext> executedContexts = anyQuery( context );
-        for ( ExecutedContext executed : executedContexts ) {
-            consumeResult.accept( executed );
-            if ( executed.getException().isPresent() ) {
-                break;
-            }
-        }
+
+    private List<ExecutedContext> executePreparedQueries( QueryContext context, Predicate<ExecutedContext> consumeResult ) {
+        List<ExecutedContext> executedContexts = new ArrayList<>();
+        visitExecutedQueries( context, false, executed -> {
+            executedContexts.add( executed );
+            return consumeResult.test( executed );
+        } );
         return executedContexts;
     }
 
 
-    private List<ExecutedContext> executeStatementsInOrder( QueryContext context, List<String> queries, Consumer<ExecutedContext> consumeResult ) {
+    private boolean visitExecutedQueries( QueryContext context, boolean commitBeforeDdl, Predicate<ExecutedContext> consumeResult ) {
+        Statement statement = context.getStatement();
+        if ( statement == null ) {
+            List<Transaction> transactions = context.getTransactions();
+            statement = transactions.get( transactions.size() - 1 ).createStatement();
+        }
+
+        return visitPreparedQueries( context, statement, null, commitBeforeDdl, implementation -> {
+            Statement queryStatement = implementation.getStatement();
+            ExecutedContext executed = implementation.getException().isPresent()
+                    ? ExecutedContext.ofError( implementation.getException().get(), implementation, null )
+                    : implementation.execute( queryStatement );
+            executed.getException().ifPresent( error -> {
+                Transaction transaction = queryStatement.getTransaction();
+                if ( transaction.isAnalyze() && implementation.getException().isEmpty() ) {
+                    queryStatement.getAnalyzer().registerException( error );
+                }
+                cancelTransaction( transaction, error.getMessage() );
+            } );
+            return consumeResult.test( executed ) && executed.getException().isEmpty();
+        } );
+    }
+
+
+    private List<ExecutedContext> executeStatementsInOrder( QueryContext context, List<String> queries, Predicate<ExecutedContext> consumeResult ) {
         List<ExecutedContext> executedContexts = new ArrayList<>();
         Transaction transaction = context.getTransactions().get( context.getTransactions().size() - 1 );
         long namespace = context.getNamespaceId();
@@ -347,13 +357,16 @@ public class LanguageManager {
                     .statement( statement )
                     .build();
             statement = null;
-            for ( ExecutedContext executed : executePreparedQueries( single, commitBeforeDdl ) ) {
+            int firstResult = executedContexts.size();
+            boolean continueScript = visitExecutedQueries( single, commitBeforeDdl, executed -> {
                 executedContexts.add( executed );
+                return consumeResult.test( executed ) && !executed.getStatement().getTransaction().isRolledBack();
+            } );
+            if ( !continueScript ) {
+                return executedContexts;
+            }
+            for ( ExecutedContext executed : executedContexts.subList( firstResult, executedContexts.size() ) ) {
                 transaction = executed.getStatement().getTransaction();
-                consumeResult.accept( executed );
-                if ( executed.getException().isPresent() || transaction.isRolledBack() ) {
-                    return executedContexts;
-                }
                 namespace = executed.getQuery().getQueryNode()
                         .flatMap( Node::switchesNamespace )
                         .flatMap( Catalog.snapshot()::getNamespace )

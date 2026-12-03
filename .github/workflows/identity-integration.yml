@@ -1,0 +1,86 @@
+name: Identity integration
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: db
+      - name: Check out UI tests
+        uses: actions/checkout@v4
+        with:
+          repository: polypheny/Polypheny-UI
+          path: ui
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.11.0'
+      - name: Prepare isolated DB homes
+        run: |
+          mkdir -p "$RUNNER_TEMP/identity-db-home" "$RUNNER_TEMP/identity-prism-home" "$RUNNER_TEMP/identity-sql-home" "$RUNNER_TEMP/identity-workflow-home"
+
+      - name: Run UI regression tests
+        working-directory: ui
+        run: |
+          npm ci --legacy-peer-deps
+          npm run test -- --watch=false --browsers=ChromeHeadless \
+            --include='**/identity-options/*.spec.ts' --include='**/data-view.model.spec.ts'
+
+      - name: Build DB and run identity integration tests
+        working-directory: db
+        run: |
+          POLYPHENY_HOME="$RUNNER_TEMP/identity-db-home" \
+            ./gradlew \
+              :dbms:assemble :core:test --tests '*Identity*' --tests '*DurableFile*' \
+              :dbms:test --tests 'org.polypheny.db.sql.Identity*' --tests '*IdentityWebUiTest' --tests '*JdbcStatementTest' \
+              --tests '*JdbcPreparedStatementsTest' --tests '*CatalogTransactionTest' --tests '*UniqueConstraintTest' \
+              --tests '*LockableImplTest'
+
+          POLYPHENY_HOME="$RUNNER_TEMP/identity-sql-home" \
+            ./gradlew \
+              :plugins:sql-language:test --tests '*SqlParserTest.testInsertReturningIsAContextualKeyword'
+
+          POLYPHENY_HOME="$RUNNER_TEMP/identity-prism-home" \
+            ./gradlew \
+              :plugins:prism-interface:test --tests '*PrismIdentityKeysTest' --tests '*PreparedIndexedStatementTest' \
+              --tests '*PrismErrorResponseTest' --tests '*PrismNativeCastErrorTest' --tests '*PrismAutocommitTest' \
+              --tests '*PrismQueryTimeoutTest'
+
+          POLYPHENY_HOME="$RUNNER_TEMP/identity-workflow-home" \
+            ./gradlew \
+              :plugins:workflow-engine:test --tests '*StorageManagerTest.previewIdentityColumnAndLiteralDefault'
+
+      - name: Verify the packaged Entity Settings UI
+        working-directory: db
+        run: |
+          python3 - <<'PY'
+          from io import BytesIO
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          libraries = Path("dbms/build/libs")
+          (distribution,) = (
+              path for path in libraries.glob("dbms-*.jar")
+              if not path.stem.endswith(("-plain", "-sources", "-javadoc", "-tests"))
+          )
+          with ZipFile(distribution) as jar:
+              with ZipFile(BytesIO(jar.read("polypheny-ui.zip"))) as bundle:
+                  javascript = b"\n".join(bundle.read(name) for name in bundle.namelist() if name.endswith(".js"))
+                  routes = (b"/getIdentitySequence", b"/restartIdentitySequence", b"/configureIdentityColumn")
+                  if "index.html" not in bundle.namelist() or not all(route in javascript for route in routes):
+                      raise SystemExit("The packaged UI is missing the Entity Settings identity controls.")
+          PY
