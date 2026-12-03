@@ -38,6 +38,12 @@ import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.core.Join;
+import org.polypheny.db.algebra.core.JoinAlgType;
+import org.polypheny.db.algebra.rules.FilterJoinRule;
+import org.polypheny.db.plan.hep.HepPlanner;
+import org.polypheny.db.plan.hep.HepProgramBuilder;
+import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.entity.PolyValue;
@@ -123,6 +129,45 @@ public class SelectTest {
                 """;
         TestHelper.executeSql( ( c, s ) -> TestHelper.checkResultSet( s.executeQuery( sql ),
                 List.<Object[]>of( new Object[]{ "Name2", "AB" } ) ) );
+    }
+
+
+    @Test
+    public void disjunctiveJoinExposesOnlySharedKeys() {
+        Transaction trx = TestHelper.getInstance().getTransaction();
+        try {
+            AlgBuilder builder = AlgBuilder.create( trx.createStatement() );
+            builder.relScan( "public", "TableA" ).relScan( "public", "TableB" ).join( JoinAlgType.INNER, builder.literal( true ) );
+            AlgNode cross = builder.peek();
+            RexNode key = builder.equals( builder.field( 0 ), builder.field( 3 ) );
+            RexNode first = builder.and( key, builder.isNotNull( builder.field( 1 ) ) );
+            RexNode second = builder.isNull( builder.field( 4 ) );
+            for ( boolean shared : List.of( true, false ) ) {
+                RexNode condition = builder.or( first, shared ? builder.and( key, second ) : second );
+                HepPlanner planner = new HepPlanner( new HepProgramBuilder().addRuleInstance( FilterJoinRule.FILTER_ON_JOIN ).build() );
+                planner.setRoot( builder.push( cross ).filter( condition ).build() );
+                Join join = (Join) planner.findBestExp();
+                assertEquals( shared ? List.of( 0 ) : List.of(), join.analyzeCondition().leftKeys );
+                assertEquals( shared ? List.of( 0 ) : List.of(), join.analyzeCondition().rightKeys );
+            }
+        } finally {
+            trx.rollback( "Test completed" );
+        }
+    }
+
+
+    @Test
+    public void disjunctiveJoinPreservesNullsAndMultiplicity() {
+        String from = """
+                FROM (VALUES (1, 1), (1, 1), (2, 0), (CAST(NULL AS INTEGER), 1)) AS a(k, x),
+                     (VALUES (1, 1), (2, 1), (3, 0), (CAST(NULL AS INTEGER), 1)) AS b(k, y)
+                """;
+        TestHelper.executeSql( ( c, s ) -> {
+            TestHelper.checkResultSet( s.executeQuery( "SELECT COUNT(*) " + from
+                    + "WHERE (a.k = b.k AND a.x = 1) OR (a.k = b.k AND b.y = 1)" ), List.<Object[]>of( new Object[]{ 3L } ) );
+            TestHelper.checkResultSet( s.executeQuery( "SELECT COUNT(*) " + from
+                    + "WHERE (a.k = b.k AND a.x = 1) OR b.y = 0" ), List.<Object[]>of( new Object[]{ 6L } ) );
+        } );
     }
 
 

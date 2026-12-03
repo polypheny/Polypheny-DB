@@ -41,6 +41,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.core.EquiJoin;
 import org.polypheny.db.algebra.core.Filter;
@@ -52,6 +53,10 @@ import org.polypheny.db.plan.AlgOptRuleCall;
 import org.polypheny.db.plan.AlgOptRuleOperand;
 import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexDynamicParam;
+import org.polypheny.db.rex.RexIndexRef;
+import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.schema.trait.ModelTrait;
@@ -125,6 +130,23 @@ public abstract class FilterJoinRule extends AlgOptRule {
                         ? AlgOptUtil.conjunctions( filter.getCondition() )
                         : new ArrayList<>();
         final ImmutableList<RexNode> origAboveFilters = ImmutableList.copyOf( aboveFilters );
+
+        // A disjunction above a cross join can hide an equality present in every branch.
+        // Expose it as a join key and keep the original predicate as the residual filter.
+        if ( filter != null && filter.getCondition().isA( Kind.OR ) && joinFilters.isEmpty()
+                && join.getJoinType() == JoinAlgType.INNER && join.getTraitSet().contains( ModelTrait.RELATIONAL )
+                && isStableScalar( filter.getCondition() ) ) {
+            RexNode factored = RexUtil.pullFactors( join.getCluster().getRexBuilder(), filter.getCondition() );
+            int leftFields = join.getLeft().getTupleType().getFieldCount();
+            for ( RexNode factor : AlgOptUtil.conjunctions( factored ) ) {
+                if ( factor instanceof RexCall equality && equality.isA( Kind.EQUALS )
+                        && equality.operands.get( 0 ) instanceof RexIndexRef first
+                        && equality.operands.get( 1 ) instanceof RexIndexRef second
+                        && (first.getIndex() < leftFields) != (second.getIndex() < leftFields) ) {
+                    aboveFilters.add( factor );
+                }
+            }
+        }
 
         // Simplify Outer Joins
         JoinAlgType joinType = join.getJoinType();
@@ -229,6 +251,15 @@ public abstract class FilterJoinRule extends AlgOptRule {
         algBuilder.filter( RexUtil.fixUp( rexBuilder, aboveFilters, AlgOptUtil.getFieldTypeList( algBuilder.peek().getTupleType() ) ) );
 
         call.transformTo( algBuilder.build() );
+    }
+
+
+    private static boolean isStableScalar( RexNode expression ) {
+        if ( expression instanceof RexCall call && call.getClass() == RexCall.class ) {
+            return call.getOperator().isDeterministic() && !call.getOperator().isDynamicFunction()
+                    && call.operands.stream().allMatch( FilterJoinRule::isStableScalar );
+        }
+        return expression instanceof RexIndexRef || expression instanceof RexLiteral || expression instanceof RexDynamicParam;
     }
 
 
