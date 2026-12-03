@@ -924,37 +924,24 @@ class IdentityJdbcKeysTest {
     }
 
 
-    @Test
-    void projectedReplicaInsertsPreserveVolatileValues() throws SQLException {
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void projectedReplicaInsertsPreserveVolatileValues( boolean keepBootstrapPlacement ) throws SQLException {
         try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            String bootstrap = "hsqldb"; // The adapter matrix deploys its current store under this name.
             String replica = "projected_volatile_replica";
             TestHelper.addHsqldb( replica, sql );
             try {
-                sql.executeUpdate( "CREATE TABLE projected_volatile (id INTEGER PRIMARY KEY, qty BIGINT, sample DOUBLE) ON STORE hsqldb" );
+                String table = "projected_volatile";
+                sql.executeUpdate( "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, qty BIGINT, sample DOUBLE) ON STORE " + bootstrap );
                 try {
-                    sql.executeUpdate( "ALTER TABLE projected_volatile ADD PLACEMENT ON STORE " + replica );
-                    String insert = "INSERT INTO projected_volatile VALUES (? + 1, CAST(? AS DOUBLE), RAND()), "
-                            + "(? + 2, CAST(? AS DECIMAL(19,0)), RAND())";
-                    try ( PreparedStatement keys = jdbc.getConnection().prepareStatement( insert, new String[]{ "qty", "sample" } );
-                            PreparedStatement returning = jdbc.getConnection().prepareStatement( insert + " RETURNING qty, sample" ) ) {
-                        bindMixedNumericRows( keys, 1, BigDecimal.valueOf( Long.MAX_VALUE ) );
-                        assertEquals( "22003", assertThrows( SQLException.class, keys::executeUpdate ).getSQLState() );
-                        bindMixedNumericRows( keys, 1, BigDecimal.valueOf( 42 ) );
-                        assertEquals( 2, keys.executeUpdate() );
-                        try ( ResultSet projected = keys.getGeneratedKeys() ) {
-                            assertVolatileProjection( projected );
-                        }
-                        bindMixedNumericRows( returning, 11, BigDecimal.valueOf( 42 ) );
-                        try ( ResultSet projected = returning.executeQuery() ) {
-                            assertVolatileProjection( projected );
-                        }
-                        try ( ResultSet stored = sql.executeQuery( "SELECT COUNT(*) FROM projected_volatile" ) ) {
-                            assertTrue( stored.next() );
-                            assertEquals( 4, stored.getInt( 1 ) );
-                        }
-                    }
+                    sql.executeUpdate( "ALTER TABLE " + table + " ADD PLACEMENT ON STORE " + replica );
+                    List<VolatileInsertRow> projected = projectVolatileInserts( jdbc.getConnection(), table, "RAND()", true );
+                    String drop = keepBootstrapPlacement ? replica : bootstrap;
+                    sql.executeUpdate( "ALTER TABLE " + table + " DROP PLACEMENT ON STORE " + drop );
+                    assertStoredVolatileRows( sql, table, projected );
                 } finally {
-                    sql.executeUpdate( "DROP TABLE projected_volatile" );
+                    sql.executeUpdate( "DROP TABLE " + table );
                 }
             } finally {
                 TestHelper.dropAdapter( replica, sql );
@@ -963,15 +950,88 @@ class IdentityJdbcKeysTest {
     }
 
 
-    private static void assertVolatileProjection( ResultSet projected ) throws SQLException {
-        for ( long expected : new long[]{ 1, 42 } ) {
-            assertTrue( projected.next() );
-            assertEquals( expected, projected.getLong( 1 ) );
-            double sample = projected.getDouble( 2 );
-            assertFalse( projected.wasNull() );
-            assertTrue( sample >= 0 && sample < 1 );
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void monetDbRandomProjectionsRetainPolyphenySemantics( boolean seeded ) throws SQLException {
+        assumeTrue( "monetdb".equalsIgnoreCase( PolyphenyDb.defaultStoreName ) );
+        String random = seeded ? "RAND(42)" : "RAND()";
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            String table = "monet_projected_volatile";
+            sql.executeUpdate( "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, qty BIGINT, sample DOUBLE) ON STORE hsqldb" );
+            try {
+                sql.executeUpdate( "INSERT INTO " + table + " VALUES (0, 0, 0)" );
+                try ( ResultSet row = sql.executeQuery( "SELECT " + random + " FROM " + table + " WHERE id = 0" ) ) {
+                    assertTrue( row.next() );
+                    readRandomSample( row, 1 );
+                    assertFalse( row.next() );
+                }
+                List<VolatileInsertRow> projected = projectVolatileInserts( jdbc.getConnection(), table, random, false );
+                assertStoredVolatileRows( sql, table, projected );
+            } finally {
+                sql.executeUpdate( "DROP TABLE " + table );
+            }
         }
-        assertFalse( projected.next() );
+    }
+
+
+    private static List<VolatileInsertRow> projectVolatileInserts( Connection connection, String table, String random, boolean checkOverflow ) throws SQLException {
+        String insert = "INSERT INTO " + table + " VALUES (? + 1, CAST(? AS DOUBLE), " + random + "), "
+                + "(? + 2, CAST(? AS DECIMAL(19,0)), " + random + ")";
+        try ( PreparedStatement keys = connection.prepareStatement( insert, new String[]{ "id", "qty", "sample" } );
+                PreparedStatement returning = connection.prepareStatement( insert + " RETURNING id, qty, sample" ) ) {
+            if ( checkOverflow ) {
+                bindMixedNumericRows( keys, 1, BigDecimal.valueOf( Long.MAX_VALUE ) );
+                assertEquals( "22003", assertThrows( SQLException.class, keys::executeUpdate ).getSQLState() );
+            }
+            List<VolatileInsertRow> projected = new ArrayList<>();
+            bindMixedNumericRows( keys, 1, BigDecimal.valueOf( 42 ) );
+            assertEquals( 2, keys.executeUpdate() );
+            try ( ResultSet rows = keys.getGeneratedKeys() ) {
+                projected.addAll( readVolatileProjection( rows, 2 ) );
+            }
+            bindMixedNumericRows( returning, 11, BigDecimal.valueOf( 42 ) );
+            try ( ResultSet rows = returning.executeQuery() ) {
+                projected.addAll( readVolatileProjection( rows, 12 ) );
+            }
+            return projected;
+        }
+    }
+
+
+    private static List<VolatileInsertRow> readVolatileProjection( ResultSet rows, int firstId ) throws SQLException {
+        List<VolatileInsertRow> projected = new ArrayList<>();
+        int id = firstId;
+        for ( long expected : new long[]{ 1, 42 } ) {
+            assertTrue( rows.next() );
+            assertEquals( id, rows.getInt( 1 ) );
+            assertEquals( expected, rows.getLong( 2 ) );
+            projected.add( new VolatileInsertRow( id++, expected, readRandomSample( rows, 3 ) ) );
+        }
+        assertFalse( rows.next() );
+        return projected;
+    }
+
+
+    private static double readRandomSample( ResultSet rows, int column ) throws SQLException {
+        double sample = rows.getDouble( column );
+        assertFalse( rows.wasNull() );
+        assertTrue( sample >= 0 && sample < 1, () -> "RAND produced " + sample + " outside [0, 1)" );
+        return sample;
+    }
+
+
+    private static void assertStoredVolatileRows( Statement sql, String table, List<VolatileInsertRow> projected ) throws SQLException {
+        try ( ResultSet stored = sql.executeQuery( "SELECT id, qty, sample FROM " + table + " WHERE id <> 0 ORDER BY id" ) ) {
+            List<VolatileInsertRow> rows = new ArrayList<>();
+            while ( stored.next() ) {
+                rows.add( new VolatileInsertRow( stored.getInt( 1 ), stored.getLong( 2 ), readRandomSample( stored, 3 ) ) );
+            }
+            assertEquals( projected, rows );
+        }
+    }
+
+
+    private record VolatileInsertRow( int id, long qty, double sample ) {
     }
 
 
