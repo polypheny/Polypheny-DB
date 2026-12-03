@@ -1,5 +1,7 @@
 # Performance-Auswertung für Polypheny-DB
 
+Die [TPC-C- und TPC-H-Auswertung](tpc/README.md) misst den Durchsatz vollständiger Transaktionen und die Laufzeiten der analytischen Abfragen auf dem Stand nach Runde sieben. Die Ergebnisse enthalten Zwischenstände, geprüfte Resultate und Rohmessungen.
+
 Die Runden zwei bis sieben ergänzen jeweils zehn Verbesserungen und messen sie gegen den Stand der vorangegangenen Runde. [Runde zwei](round-two/README.md) · [Runde drei](round-three/README.md) · [Runde vier](round-four/README.md) · [Runde fünf](round-five/README.md) · [Runde sechs](round-six/README.md) · [Runde sieben](round-seven/README.md)
 
 Gemessen am 2. Dezember 2026 gegen `44789d3858e68aab8526cda0eb634e1464b0a1e4`. Die Untersuchung umfasst Abfrageplanung, SQL-Filter, Graphtraversierung, Binärserialisierung und den File-Adapter. Die fünf Fälle wurden bei der Quellcodeanalyse anhand wiederholter Arbeit in Schleifen und entlang regulärer Ausführungspfade ausgewählt. Für die Priorität in einer konkreten Installation fehlen Abfragehäufigkeiten, Datenverteilung und Adapteranteile.
