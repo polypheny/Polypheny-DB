@@ -55,8 +55,11 @@ Pro Variante und Lastfall wurden drei JVMs gestartet. Jede JVM lief mindestens v
 Aus dem geänderten Checkout mit JDK 17 in `JAVA_HOME` und Python 3 lassen sich die fünf Fälle und drei Kontrollen erneut messen. `compare.py` baut beide Checkouts mit ihrem Gradle-Wrapper und schreibt die Rohdaten an den angegebenen Pfad.
 
 ```sh
-git worktree add --detach ../polypheny-perf-baseline 44789d385
-python3 tools/performance/compare.py ../polypheny-perf-baseline . /tmp/polypheny-samples.csv \
+basis=$(mktemp -d)
+git archive 44789d3858e68aab8526cda0eb634e1464b0a1e4 | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive cb9453a36006f080878af0b13dfce4e2194fc241 | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-samples.csv \
     --cases encode cycle file project like like-varying project-cold project-narrow
 ```
 

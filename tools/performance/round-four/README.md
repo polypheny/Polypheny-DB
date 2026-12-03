@@ -62,7 +62,7 @@ Die Regressionstests prüfen unter anderem das Wire-Format von BOOLEAN und NULL,
 
 ## Messverfahren und Reproduktion
 
-Der Ausgangsstand enthält die 25 Änderungen aus den ersten drei Runden. Die lokale Git-Referenz `refs/benchmarks/performance-round-three-af6d66b` hält den genauen Quellbaum `af6d66b0f9f3e9f7dbd0f7949e554b8c8b40b5c2` fest. Die zehn neuen Fälle wurden anhand von wiederholter Arbeit und vermeidbaren Allokationen in regulären Ausführungspfaden ausgewählt. Ihre Häufigkeit im Produktionsbetrieb hängt insbesondere von Abfragemix, Datentypen und Adapter ab.
+Der Ausgangsstand enthält die 25 Änderungen aus den ersten drei Runden. Basis ist Commit `3cdf0d8421d4a46e4e3627bb58161cedd3222bc2` mit dem gemessenen Git-Baum `af6d66b0f9f3e9f7dbd0f7949e554b8c8b40b5c2`. Die zehn neuen Fälle wurden anhand von wiederholter Arbeit und vermeidbaren Allokationen in regulären Ausführungspfaden ausgewählt. Ihre Häufigkeit im Produktionsbetrieb hängt insbesondere von Abfragemix, Datentypen und Adapter ab.
 
 Die Operatoren liefen seriell unter macOS 27.2 auf arm64 mit Temurin 17.0.16+8 und 512 MiB festem Java-Heap. Beide Stände führten identischen Benchmarkcode aus. Jede JVM wärmte mindestens vier Durchläufe und mindestens 500 ms auf. Danach folgten sieben Einzelmessungen. Die Hauptreihe umfasst drei JVM-Paare pro Fall mit wechselnder Startreihenfolge. Die Tabellen nennen den Median der drei JVM-Mediane und die Allokation des ausführenden Threads in dezimalen MB je Arbeitsumfang. Der Faktor ist die Zeit vorher geteilt durch die Zeit nachher. Für die Zurechnung lief jeder Hauptfall zusätzlich in einem frischen JVM-Paar mit ausschließlich der geänderten Klasse samt inneren Klassen auf dem Klassenpfad des Ausgangsstands. [Hauptreihe](samples.csv) · [Einzelmaßnahmen](single-change.csv) · [Zuordnung zu den Klassen](../isolate.py)
 
@@ -70,12 +70,14 @@ Mit JDK 17 in `JAVA_HOME`, Python 3 und den Projektabhängigkeiten lassen sich d
 
 ```sh
 basis=$(mktemp -d)
-git archive refs/benchmarks/performance-round-three-af6d66b | tar -x -C "$basis"
-python3 tools/performance/compare.py "$basis" . /tmp/polypheny-runde4.csv --cases \
+git archive 3cdf0d8421d4a46e4e3627bb58161cedd3222bc2 | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive 5bcebefff1affb4c6913830d5f7035bdb988b6ef | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-runde4.csv --cases \
     prism-flags catalog-pattern array-order binary-text document-fields expression-visit \
     literal-digest vector-distance bson-strings percentile-ends small-catalog \
     small-rewrite small-vector bson-prefix percentile-interior
-python3 tools/performance/isolate.py "$basis" . /tmp/polypheny-runde4-einzeln.csv --round-four
+python3 "$kandidat/tools/performance/isolate.py" "$basis" "$kandidat" /tmp/polypheny-runde4-einzeln.csv --round-four
 ```
 
 Der JDBC-Client benötigt den Polypheny-JDBC-Treiber 3.1. In jedem Checkout das Server-JAR mit `./gradlew -PwithoutpullingUi=true :dbms:shadowJar` bauen. Für jeden Lauf Server und Client mit frischem Arbeitsverzeichnis und isoliertem `POLYPHENY_HOME` starten. Die folgenden Befehle verwenden absolute Pfade in `SERVER_JAR`, `JDBC_JAR` und `CHECKOUT`. Den Client ausführen, sobald der Server Abfragen annimmt. Tabellenaufbau, Befüllen und Aufräumen liegen außerhalb der Zeitmessung. [JDBC-Client](../jdbc/FlagFrameJdbc.java)

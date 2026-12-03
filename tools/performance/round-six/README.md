@@ -66,7 +66,7 @@ Bei abwechselnden MQL-Mustern traf der Cache nie. Die gemessene Zeit stieg um ru
 
 ## Messverfahren und Nachvollziehbarkeit
 
-Die Ausgangsbasis ist der Git-Baum `b4cebc5a828aa40683ada9f9ec93479f8cae2343`, lokal gesichert als `refs/benchmarks/performance-round-five-b4cebc5`. Auswahlkriterien waren wiederholte Arbeit an echten Aufrufstellen, unnötige Kopien sowie der mit der Eingabegröße wachsende Aufwand. Es standen keine Produktions-Traces oder Gewichte für einen repräsentativen Abfragemix zur Verfügung.
+Basis ist Commit `a0bef342f9215249af2ae98bd746797e62089f81` mit dem gemessenen Git-Baum `b4cebc5a828aa40683ada9f9ec93479f8cae2343`. Auswahlkriterien waren wiederholte Arbeit an echten Aufrufstellen, unnötige Kopien sowie der mit der Eingabegröße wachsende Aufwand. Es standen keine Produktions-Traces oder Gewichte für einen repräsentativen Abfragemix zur Verfügung.
 
 Die Operatorvergleiche liefen seriell unter macOS 27.2 auf arm64 mit Temurin 17.0.16+8 und 512 MiB festem Heap. Jede JVM wärmte mindestens vier Durchläufe und mindestens 500 ms auf und maß anschließend sieben Arbeitsdurchläufe. Der Pilot verwendete ein JVM-Paar je Fall. In der Hauptreihe wechselte die Startreihenfolge zwischen den drei JVM-Paaren. Die Tabellen zeigen den Median der JVM-Mediane. Pro Fall wurden die Ergebnisse und die Übereinstimmung der Prüfsummen über Varianten und JVMs geprüft. Die Heap-Messung umfasst die Allokationen des ausführenden Threads. Sie schließt die beim Start angelegten Testdaten aus. Für den Einzelvergleich ersetzte ein zusätzlicher Klassenpfad ausschließlich die jeweils zugehörigen Klassen einschließlich ihrer inneren Klassen auf dem Ausgangsstand und maß ein weiteres JVM-Paar. [Einzelmessungen](single-change.csv) · [Klassenzuordnung](../isolate.py) · [Messprogramm](RoundSix.java)
 
@@ -78,13 +78,15 @@ Aus dem geänderten Checkout mit JDK 17 in `JAVA_HOME`, Python 3 und den Projekt
 
 ```sh
 basis=$(mktemp -d)
-git archive refs/benchmarks/performance-round-five-b4cebc5 | tar -x -C "$basis"
-python3 tools/performance/compare.py "$basis" . /tmp/polypheny-runde6.csv --cases \
+git archive a0bef342f9215249af2ae98bd746797e62089f81 | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive e37617be1b0bc16aebfa138257c84fabe3eefd12 | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-runde6.csv --cases \
     relational-frame shared-expressions group-nullability sort-traits binary-position \
     mongo-regex cypher-number-order collection-names graph-list index-membership \
     wide-frame single-group late-binary changing-regex decimal-order small-graph-list \
     short-expression build-collections
-python3 tools/performance/isolate.py "$basis" . /tmp/polypheny-runde6-einzeln.csv --round-six
+python3 "$kandidat/tools/performance/isolate.py" "$basis" "$kandidat" /tmp/polypheny-runde6-einzeln.csv --round-six
 ```
 
 Für den JDBC-Vergleich in beiden Checkouts mit `./gradlew -PwithoutpullingUi=true :dbms:shadowJar` jeweils das Distributions-JAR bauen. Pro Lauf ein frisches Arbeitsverzeichnis und ein frisches `POLYPHENY_HOME` nutzen. Nach der Bereitschaftsmeldung des Servers den Client aus einem zweiten Terminal starten. Der Client erzeugt, füllt und entfernt seine eigene Tabelle. Für die vier Paare lautete die Reihenfolge vorher/nachher, nachher/vorher, vorher/nachher, nachher/vorher. [Client-Quellcode](../jdbc/FlagFrameJdbc.java)

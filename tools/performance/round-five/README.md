@@ -65,7 +65,7 @@ Die Regressionstests prüfen unter anderem die lexikografische Ordnung an den 64
 
 ## Messverfahren und Reproduktion
 
-Der Ausgangsstand enthält die 35 Änderungen aus den ersten vier Runden. Die lokale Git-Referenz `refs/benchmarks/performance-round-four-e204a62` bezeichnet den vollständigen Quellbaum `e204a62dc98cd70b70a6441d86e39fdf3fcbf815`. Die zehn neuen Fälle wurden anhand von wiederholten Durchläufen über wachsende Datenmengen und wiederholt angelegten Objekten in regulären Aufrufpfaden ausgewählt. Die Bedeutung für eine Installation hängt von ihrem Abfragemix, ihren Daten und ihrer Kataloggröße ab.
+Der Ausgangsstand enthält die 35 Änderungen aus den ersten vier Runden. Basis ist Commit `5bcebefff1affb4c6913830d5f7035bdb988b6ef` mit dem gemessenen Git-Baum `e204a62dc98cd70b70a6441d86e39fdf3fcbf815`. Die zehn neuen Fälle wurden anhand von wiederholten Durchläufen über wachsende Datenmengen und wiederholt angelegten Objekten in regulären Aufrufpfaden ausgewählt. Die Bedeutung für eine Installation hängt von ihrem Abfragemix, ihren Daten und ihrer Kataloggröße ab.
 
 Die Operatoren liefen seriell unter macOS 27.2 auf arm64 mit Temurin 17.0.16+8 und 512 MiB festem Java-Heap. Beide Stände führten identische Arbeitslasten aus. Nach mindestens vier Aufwärmdurchläufen und mindestens 500 ms Aufwärmzeit maß jede JVM sieben Durchläufe. In der Hauptreihe starteten drei frische JVM-Paare pro Arbeitslast mit abwechselnder Reihenfolge. Die Tabellen nennen den Median der drei JVM-Mediane. „Heap“ ist die pro Durchlauf vom ausführenden Thread allozierte Menge in dezimalen MB. Die Zeitmessung schließt die Ergebnisprüfung ein. Die Einzelvergleiche liefen für jede der zehn Änderungen in einem weiteren JVM-Paar. Nur die zugehörige kompilierte Klasse samt inneren Klassen wurde auf den Klassenpfad des Ausgangsstands gesetzt. [Hauptreihe](samples.csv) · [Einzelvergleiche](single-change.csv) · [Zuordnung der Klassen](../isolate.py)
 
@@ -73,12 +73,14 @@ Aus dem geänderten Checkout mit JDK 17 in `JAVA_HOME`, Python 3 und den Projekt
 
 ```sh
 basis=$(mktemp -d)
-git archive refs/benchmarks/performance-round-four-e204a62 | tar -x -C "$basis"
-python3 tools/performance/compare.py "$basis" . /tmp/polypheny-runde5.csv --cases \
+git archive 5bcebefff1affb4c6913830d5f7035bdb988b6ef | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive a0bef342f9215249af2ae98bd746797e62089f81 | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-runde5.csv --cases \
     sql-interval unnamed-projects grouping-order mql-call-hash match-fields distinct-rows \
     document-text foreign-keys route-columns monitoring-window small-group-order array-match \
     broad-window small-route
-python3 tools/performance/isolate.py "$basis" . /tmp/polypheny-runde5-einzeln.csv --round-five
+python3 "$kandidat/tools/performance/isolate.py" "$basis" "$kandidat" /tmp/polypheny-runde5-einzeln.csv --round-five
 ```
 
 Für den JDBC-Vergleich in beiden Checkouts jeweils mit `./gradlew -PwithoutpullingUi=true :dbms:shadowJar` das vollständige DBMS-JAR bauen. Pro Lauf einen frischen Server mit eigenem Arbeitsverzeichnis und `POLYPHENY_HOME` starten. Die folgenden Befehle verwenden absolute Pfade zum jeweils zu messenden Server-JAR, zum JDBC-Treiber 3.1 und zum geänderten Checkout. Den Client aus einem zweiten Terminal starten, sobald der Server Abfragen annimmt. [JDBC-Client](../jdbc/IntervalJdbc.java)

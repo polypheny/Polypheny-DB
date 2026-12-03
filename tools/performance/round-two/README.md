@@ -63,15 +63,17 @@ Die Regressionstests prüfen unter anderem kurze Lesevorgänge an der Dateigrenz
 
 ## Reproduktion
 
-Die Basis der zweiten Runde ist der lokale Git-Baum `b099edf1424812617af3b78693e598db542b406b` unter `refs/benchmarks/performance-round-one-b099edf`. Er enthält die Änderungen der ersten Runde auf Commit `44789d3858e68aab8526cda0eb634e1464b0a1e4`. Die folgenden Befehle exportieren ihn in ein neues temporäres Verzeichnis. Sie setzen Python 3, ein JDK 17 in `JAVA_HOME` und die Gradle-Abhängigkeiten des Projekts voraus.
+Basis ist Commit `cb9453a36006f080878af0b13dfce4e2194fc241` mit dem gemessenen Git-Baum `b099edf1424812617af3b78693e598db542b406b`. Er enthält die Änderungen der ersten Runde auf Commit `44789d3858e68aab8526cda0eb634e1464b0a1e4`. Die folgenden Befehle exportieren ihn in ein neues temporäres Verzeichnis. Sie setzen Python 3, ein JDK 17 in `JAVA_HOME` und die Gradle-Abhängigkeiten des Projekts voraus.
 
 ```sh
 basis=$(mktemp -d)
-git archive refs/benchmarks/performance-round-one-b099edf | tar -x -C "$basis"
-python3 tools/performance/compare.py "$basis" . /tmp/polypheny-runde2.csv --cases \
+git archive cb9453a36006f080878af0b13dfce4e2194fc241 | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive 24ad3696139f113ddb9a0a32271a4adf7ebad144 | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-runde2.csv --cases \
     upload typed-decode binary-width group-keys topological aliases integer-eq mql-project \
     unicode-slice decimal-bind ascii-slice mql-flat aliases-distinct
-python3 tools/performance/round-two/isolate.py "$basis" . /tmp/polypheny-runde2-einzeln.csv
+python3 "$kandidat/tools/performance/round-two/isolate.py" "$basis" "$kandidat" /tmp/polypheny-runde2-einzeln.csv
 ```
 
 Für einen gezielten Nachtest `--cases` auf die gewünschten Namen beschränken. `--round-two` wählt die zehn Hauptfälle. Beim Einzelvergleich stellt das Skript für jeden Fall nur die kompilierte Klasse der betreffenden Änderung und ihre inneren Klassen vor den Klassenpfad der Basis. Die Auswahl ist im Skript angegeben. [Vergleichstreiber](../compare.py) · [Einzelvergleich](isolate.py)

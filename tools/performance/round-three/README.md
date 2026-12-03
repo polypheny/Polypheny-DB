@@ -60,15 +60,17 @@ Für jeden Lastfall laufen beide Varianten mit identischem Benchmarkcode, determ
 
 Der Vorablauf prüfte alle zehn Lastfälle und die drei Kontrollen. Danach erhielt der Katalogaufbau einen direkten Rücksprung für Snapshots ohne relationale Partitionsgruppen. Für die Zurechnung lief jeder der zehn Hauptfälle zusätzlich gegen die Basis mit nur der zugehörigen geänderten Klasse samt inneren Klassen. Jede Seite dieses Einzelvergleichs lief in einer eigenen JVM. Die Prüfsummen werden bei jedem Paar kontrolliert. [Vorablauf](pilot.csv) · [Hauptreihe](samples.csv) · [Isolierte Änderungen](single-change.csv)
 
-Die lokale Git-Referenz `refs/benchmarks/performance-round-two-6d76231` bezeichnet den Baum `6d762316d4474874d84582c02aa5369b4aeae9be` mit dem vollständigen Stand nach Runde zwei. Aus dem geänderten Checkout mit JDK 17 in `JAVA_HOME`, Python 3 und den Projektabhängigkeiten lassen sich die Messungen wiederholen.
+Basis ist Commit `24ad3696139f113ddb9a0a32271a4adf7ebad144` mit dem gemessenen Git-Baum `6d762316d4474874d84582c02aa5369b4aeae9be`. Aus dem geänderten Checkout mit JDK 17 in `JAVA_HOME`, Python 3 und den Projektabhängigkeiten lassen sich die Messungen wiederholen.
 
 ```sh
 basis=$(mktemp -d)
-git archive refs/benchmarks/performance-round-two-6d76231 | tar -x -C "$basis"
-python3 tools/performance/compare.py "$basis" . /tmp/polypheny-runde3.csv --cases \
+git archive 24ad3696139f113ddb9a0a32271a4adf7ebad144 | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive 3cdf0d8421d4a46e4e3627bb58161cedd3222bc2 | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-runde3.csv --cases \
     transaction-id binary-slice mql-sum cypher-date hex-literal partition-groups time-text \
     trait-tests conversion-graph field-permutation small-groups mql-mixed small-graph
-python3 tools/performance/isolate.py "$basis" . /tmp/polypheny-runde3-einzeln.csv --round-three
+python3 "$kandidat/tools/performance/isolate.py" "$basis" "$kandidat" /tmp/polypheny-runde3-einzeln.csv --round-three
 ```
 
 Für die zehn Hauptfälle genügt `--round-three` am Vergleichstreiber. Mit `--cases` lassen sich einzelne Lastfälle oder Kontrollen auswählen. `--skip-build` nutzt bereits gebaute Klassenpfade. [Vergleichstreiber](../compare.py) · [Zuordnung der Einzeländerungen](../isolate.py)

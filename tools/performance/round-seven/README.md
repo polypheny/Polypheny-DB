@@ -65,7 +65,7 @@ Bei langen Cypher-Bereichen dominierte die Materialisierung. Trotz etwas geringe
 
 ## Messverfahren und Nachvollziehbarkeit
 
-Ausgangspunkt ist der lokal gesicherte Git-Baum `0a146672a8c310f650a77f9591e4adac318ff399` unter `refs/benchmarks/performance-round-six-0a14667`. Ausgewählt wurden neue Fälle mit wiederholtem Kopieren, Suchen oder Berechnen entlang regulärer Ausführungspfade. Für eine Rangfolge nach Produktionslast fehlen Abfragehäufigkeiten und Datenverteilungen.
+Basis ist Commit `e37617be1b0bc16aebfa138257c84fabe3eefd12` mit dem gemessenen Git-Baum `0a146672a8c310f650a77f9591e4adac318ff399`. Ausgewählt wurden neue Fälle mit wiederholtem Kopieren, Suchen oder Berechnen entlang regulärer Ausführungspfade. Für eine Rangfolge nach Produktionslast fehlen Abfragehäufigkeiten und Datenverteilungen.
 
 Die Operatoren liefen seriell unter macOS 27.2 auf arm64 mit Temurin 17.0.16+8 und 512 MiB festem Java-Heap. Jede JVM wärmte mindestens vier Durchläufe und mindestens 500 ms auf und maß anschließend sieben Arbeitsdurchläufe. Der Pilot verwendete je ein JVM-Paar. Nach den Überarbeitungen folgte eine Zwischenreihe mit zwei Paaren für sechs Haupt- und Kontrollfälle. Die Hauptreihe startete für jeden der 17 Fälle drei frische JVM-Paare in wechselnder Vorher-/Nachher-Reihenfolge. Die Tabellen nennen den Median der JVM-Mediane. Jede Arbeitslast prüft Ergebnisse. Der Vergleichstreiber prüft zusätzlich die Prüfsummen über Varianten und JVMs. Die Heap-Angaben erfassen Allokationen des ausführenden Threads im Messfenster. Für die isolierte Zuordnung lief jede der zehn Änderungen in einem weiteren JVM-Paar. Der Klassenpfad des Ausgangsstands enthielt dafür ausschließlich die kompilierte neue Klasse mit ihren inneren Klassen als Ersatz. [Vergleichstreiber](../compare.py) · [Klassen der Einzelvergleiche](../isolate.py)
 
@@ -77,13 +77,15 @@ Aus dem geänderten Checkout mit JDK 17 in `JAVA_HOME`, Python 3 und den Projekt
 
 ```sh
 basis=$(mktemp -d)
-git archive refs/benchmarks/performance-round-six-0a14667 | tar -x -C "$basis"
-python3 tools/performance/compare.py "$basis" . /tmp/polypheny-runde7.csv --cases \
+git archive e37617be1b0bc16aebfa138257c84fabe3eefd12 | tar -x -C "$basis"
+kandidat=$(mktemp -d)
+git archive 3a2bd546c1ae388bac2d7f0b19d25053fa8b22f9 | tar -x -C "$kandidat"
+python3 "$kandidat/tools/performance/compare.py" "$basis" "$kandidat" /tmp/polypheny-runde7.csv --cases \
     quoted-identifiers values-ordering values-unique expression-lineage product-rows \
     exclude-fields integer-ranges range-qualifiers file-column-mapping file-predicate \
     small-projection unordered-values wide-product-rows nested-exclusions long-ranges \
     small-range composite-values
-python3 tools/performance/isolate.py "$basis" . /tmp/polypheny-runde7-einzeln.csv --round-seven
+python3 "$kandidat/tools/performance/isolate.py" "$basis" "$kandidat" /tmp/polypheny-runde7-einzeln.csv --round-seven
 ```
 
 Für den JDBC-Vergleich in beiden Checkouts mit `./gradlew -PwithoutpullingUi=true :dbms:shadowJar` jeweils das Distributions-JAR bauen. Pro Lauf ein frisches Arbeitsverzeichnis und `POLYPHENY_HOME` verwenden. Den Client aus einem zweiten Terminal starten, sobald der Server Abfragen annimmt. Tabellenaufbau, Befüllen und Aufräumen liegen außerhalb der Zeitmessung. [JDBC-Client](../jdbc/IdentifierJdbc.java)
