@@ -32,6 +32,7 @@ import org.apache.calcite.linq4j.tree.Expressions;
 import org.codehaus.commons.compiler.CompilerFactoryFactory;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.TestHelper;
 import org.polypheny.db.algebra.InvalidAlgException;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.enumerable.EnumerableAlg.Prefer;
@@ -47,25 +48,17 @@ import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.runtime.ArrayBindable;
 import org.polypheny.db.runtime.Utilities;
 import org.polypheny.db.snapshot.MockSnapshot;
-import org.polypheny.db.sql.SqlLanguagePlugin;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
-import org.polypheny.db.util.PolyphenyHomeDirManager;
-import org.polypheny.db.util.RunMode;
 
 
 public class EnumerableMergeJoinTest {
 
     @BeforeAll
     static void initializePolypheny() {
-        if ( PolyphenyHomeDirManager.getMode() == null ) {
-            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
-        }
-        if ( !SqlLanguagePlugin.isInit() ) {
-            SqlLanguagePlugin.startup();
-        }
+        TestHelper.getInstance();
     }
 
 

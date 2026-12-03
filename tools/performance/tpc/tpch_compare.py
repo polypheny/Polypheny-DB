@@ -37,7 +37,8 @@ def main():
     inputs["fixture"] = digest(args.fixture / "fixture.json")
     inputs["client"] = {p.name: digest(p) for p in sorted(args.classes.glob("TpchJdbc*.class"))}
     manifest = {"sha256": inputs, "cases": cases, "profile": args.profile, "samples": args.samples,
-                "warmups": args.warmups, "pairs": args.pairs, "budget": args.budget, "image": args.image}
+                "warmups": args.warmups, "pairs": args.pairs, "budget": args.budget, "image": args.image,
+                "server_heap_gib": args.server_heap_gib}
     (args.output / "series.json").write_text(json.dumps(manifest, indent=2) + "\n")
     with (args.output / "samples.csv").open("w") as stream:
         writer = csv.writer(stream)
@@ -48,7 +49,7 @@ def main():
                 for variant in order:
                     directory = args.output / f"q{query:02}.{pair}.{variant}"
                     code = run_case(getattr(args, variant), args.jdbc, args.classes, args.fixture, directory,
-                                    query, args.budget, args.warmups, args.samples, args.image, args.profile)
+                                    query, args.budget, args.warmups, args.samples, args.image, args.profile, args.server_heap_gib)
                     filename = directory / "samples.csv"
                     count = 0
                     if filename.exists():
