@@ -565,6 +565,11 @@ public class SqlDialect {
     }
 
 
+    public boolean prefersPrimaryKeyLookupJoin() {
+        return false;
+    }
+
+
     /**
      * Rewrite SINGLE_VALUE into expression based on database variants
      * E.g. HSQLDB, MYSQL, ORACLE, etc

@@ -127,6 +127,44 @@ public class JdbcPreparedStatementsTest {
 
 
     @Test
+    public void repeatedUpdateAndDeleteRespectBindingsAndRollback() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( false );
+                Statement sql = jdbc.getConnection().createStatement() ) {
+            Connection connection = jdbc.getConnection();
+            sql.executeUpdate( "CREATE TABLE prepared_delivery (id INTEGER NOT NULL, amount INTEGER NOT NULL, visits INTEGER NOT NULL, PRIMARY KEY (id))" );
+            try {
+                sql.executeUpdate( "INSERT INTO prepared_delivery VALUES (1, 10, 0), (2, 20, 0)" );
+                connection.commit();
+                try ( PreparedStatement update = connection.prepareStatement( "UPDATE prepared_delivery SET amount = amount + ?, visits = visits + 1 WHERE id = ? " );
+                        PreparedStatement delete = connection.prepareStatement( "DELETE FROM prepared_delivery WHERE id = ?" ) ) {
+                    update.setInt( 1, 7 );
+                    update.setInt( 2, 1 );
+                    Assertions.assertEquals( 1, update.executeUpdate() );
+                    update.setInt( 1, -3 );
+                    update.setInt( 2, 2 );
+                    Assertions.assertEquals( 1, update.executeUpdate() );
+                    try ( ResultSet rows = sql.executeQuery( "SELECT id, amount, visits FROM prepared_delivery ORDER BY id" ) ) {
+                        TestHelper.checkResultSet( rows, ImmutableList.of( new Object[]{ 1, 17, 1 }, new Object[]{ 2, 17, 1 } ) );
+                    }
+                    delete.setInt( 1, 1 );
+                    Assertions.assertEquals( 1, delete.executeUpdate() );
+                    connection.rollback();
+                    delete.setInt( 1, 2 );
+                    Assertions.assertEquals( 1, delete.executeUpdate() );
+                    connection.commit();
+                    try ( ResultSet rows = sql.executeQuery( "SELECT id, amount, visits FROM prepared_delivery" ) ) {
+                        TestHelper.checkResultSet( rows, ImmutableList.of( new Object[]{ 1, 10, 0 } ) );
+                    }
+                }
+            } finally {
+                sql.executeUpdate( "DROP TABLE prepared_delivery" );
+                connection.commit();
+            }
+        }
+    }
+
+
+    @Test
     public void illegalExecuteQueryTest() {
         assertThrows( SQLException.class, () -> {
             try ( JdbcConnection jdbcConnection = new JdbcConnection( false );

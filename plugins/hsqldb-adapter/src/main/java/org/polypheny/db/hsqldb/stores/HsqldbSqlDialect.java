@@ -89,6 +89,13 @@ public class HsqldbSqlDialect extends SqlDialect {
 
 
     @Override
+    public boolean prefersPrimaryKeyLookupJoin() {
+        // HSQLDB materializes derived join inputs and can follow their written order.
+        return true;
+    }
+
+
+    @Override
     public IntervalParameterStrategy getIntervalParameterStrategy() {
         return IntervalParameterStrategy.NONE;
     }

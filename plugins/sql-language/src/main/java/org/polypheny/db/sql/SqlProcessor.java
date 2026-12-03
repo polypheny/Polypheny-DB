@@ -58,12 +58,14 @@ import org.polypheny.db.runtime.PolyphenyDbException;
 import org.polypheny.db.runtime.SqlStateException;
 import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlCall;
+import org.polypheny.db.sql.language.SqlDelete;
 import org.polypheny.db.sql.language.SqlDynamicParam;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlInsert;
 import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
 import org.polypheny.db.sql.language.SqlNodeList;
+import org.polypheny.db.sql.language.SqlNumericLiteral;
 import org.polypheny.db.sql.language.SqlSelect;
 import org.polypheny.db.sql.language.SqlUpdate;
 import org.polypheny.db.sql.language.SqlUtil;
@@ -121,26 +123,29 @@ public class SqlProcessor extends Processor {
 
     @Override
     public Supplier<Node> prepareIndexedSyntax( String query, Node parsed ) {
-        if ( !(parsed instanceof SqlSelect select) || !canCopySyntax( select )
-                || !splitStatements( query ).equals( List.of( query ) ) ) {
+        if ( !(parsed instanceof SqlNode node) || !(node instanceof SqlSelect || node instanceof SqlUpdate || node instanceof SqlDelete)
+                || !canCopySyntax( node ) || !splitStatements( query ).equals( List.of( query.stripTrailing() ) ) ) {
             return null;
         }
         // Validation expands names and can rewrite calls in place. Keep a private, unvalidated
         // snapshot and give every execution its own nodes, even within the same transaction.
-        SqlNode template = copySyntax( select );
+        SqlNode template = copySyntax( node );
         return () -> copySyntax( template );
     }
 
 
     private static boolean canCopySyntax( SqlNode node ) {
-        if ( node == null || node.getClass() == SqlIdentifier.class || node.getClass() == SqlDynamicParam.class ) {
+        if ( node == null || node.getClass() == SqlIdentifier.class || node.getClass() == SqlDynamicParam.class || node.getClass() == SqlNumericLiteral.class ) {
             return true;
         }
         if ( node instanceof SqlNodeList list ) {
             return list.getSqlList().stream().allMatch( SqlProcessor::canCopySyntax );
         }
-        if ( node.getClass() == SqlSelect.class || node.getClass() == SqlBasicCall.class
-                && (Kind.COMPARISON.contains( node.getKind() ) || node.getKind() == Kind.AND || node.getKind() == Kind.OR) ) {
+        if ( node.getClass() == SqlSelect.class
+                || node.getClass() == SqlUpdate.class && ((SqlUpdate) node).getSourceSelect() == null
+                || node.getClass() == SqlDelete.class && ((SqlDelete) node).getSourceSelect() == null
+                || node.getClass() == SqlBasicCall.class && (Kind.COMPARISON.contains( node.getKind() )
+                        || node.getKind() == Kind.AND || node.getKind() == Kind.OR || node.getKind() == Kind.PLUS || node.getKind() == Kind.MINUS) ) {
             SqlCall call = (SqlCall) node;
             return !call.isExpanded() && call.getFunctionQuantifier() == null && call.getSqlOperandList().stream().allMatch( SqlProcessor::canCopySyntax );
         }
@@ -158,6 +163,15 @@ public class SqlProcessor extends Processor {
                 copy.add( copySyntax( element ) );
             }
             return copy;
+        }
+        // UPDATE and DELETE have a validator-generated source SELECT outside their parsed operands.
+        // Construct the statement itself so each validation can build that SELECT from scratch.
+        if ( node instanceof SqlUpdate update ) {
+            return new SqlUpdate( update.getPos(), copySyntax( update.getTargetTable() ), (SqlNodeList) copySyntax( update.getTargetColumnList() ),
+                    (SqlNodeList) copySyntax( update.getSourceExpressionList() ), copySyntax( update.getCondition() ), null, (SqlIdentifier) copySyntax( update.getAlias() ) );
+        }
+        if ( node instanceof SqlDelete delete ) {
+            return new SqlDelete( delete.getPos(), copySyntax( delete.getTargetTable() ), copySyntax( delete.getCondition() ), null, (SqlIdentifier) copySyntax( delete.getAlias() ) );
         }
         if ( node instanceof SqlCall call ) {
             List<SqlNode> operands = call.getSqlOperandList();

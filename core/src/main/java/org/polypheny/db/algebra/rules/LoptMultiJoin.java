@@ -38,23 +38,34 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
 import java.util.Set;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.core.Filter;
 import org.polypheny.db.algebra.core.JoinAlgType;
+import org.polypheny.db.algebra.core.Project;
 import org.polypheny.db.algebra.core.SemiJoin;
+import org.polypheny.db.algebra.core.relational.RelScan;
 import org.polypheny.db.algebra.metadata.AlgColumnOrigin;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
+import org.polypheny.db.catalog.entity.allocation.AllocationTable;
+import org.polypheny.db.catalog.entity.logical.LogicalTable;
+import org.polypheny.db.catalog.entity.physical.PhysicalTable;
+import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.plan.AlgOptUtil;
+import org.polypheny.db.plan.volcano.AlgSubset;
 import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.util.BitSets;
 import org.polypheny.db.util.ImmutableBitSet;
@@ -496,6 +507,7 @@ public class LoptMultiJoin {
     public void setFactorWeights() {
         factorWeights = new int[nJoinFactors][nJoinFactors];
         factorsRefByFactor = new ImmutableBitSet[nJoinFactors];
+        Map<Integer, Boolean> primaryKeyFields = new HashMap<>();
         for ( int i = 0; i < nJoinFactors; i++ ) {
             factorsRefByFactor[i] = ImmutableBitSet.of();
         }
@@ -536,6 +548,11 @@ public class LoptMultiJoin {
                     switch ( joinFilter.getKind() ) {
                         case EQUALS:
                             weight = 3;
+                            if ( call.operands.get( 0 ) instanceof RexIndexRef left && call.operands.get( 1 ) instanceof RexIndexRef right
+                                    && (primaryKeyFields.computeIfAbsent( left.getIndex(), this::isPrimaryKeyField )
+                                    || primaryKeyFields.computeIfAbsent( right.getIndex(), this::isPrimaryKeyField )) ) {
+                                weight = 4;
+                            }
                             break;
                         default:
                             weight = 2;
@@ -557,6 +574,53 @@ public class LoptMultiJoin {
                 }
             }
         }
+    }
+
+
+    private boolean isPrimaryKeyField( int field ) {
+        int factor = findRef( field );
+        return isPrimaryKeyField( joinFactors.get( factor ), field - joinStart[factor] );
+    }
+
+
+    /**
+     * Prefer an equality to a declared key over a potentially many-to-many edge.
+     * This is a join-order estimate only. A projection may expose the key more than once.
+     */
+    static boolean isPrimaryKeyField( AlgNode input, int field ) {
+        Set<AlgNode> visited = Collections.newSetFromMap( new IdentityHashMap<>() );
+        while ( input != null && visited.add( input ) ) {
+            if ( input instanceof AlgSubset subset ) {
+                input = subset.getOriginal();
+            } else if ( input instanceof Filter filter ) {
+                input = filter.getInput();
+            } else if ( input instanceof Project project && project.getProjects().get( field ) instanceof RexIndexRef ref ) {
+                field = ref.getIndex();
+                input = project.getInput();
+            } else {
+                break;
+            }
+        }
+        if ( !(input instanceof RelScan<?> scan) ) {
+            return false;
+        }
+        Long fieldId = scan.getTupleType().getFields().get( field ).getId();
+        if ( fieldId == null || scan.getCluster().getSnapshot() == null ) {
+            return false;
+        }
+        long tableId;
+        if ( scan.getEntity() instanceof AllocationTable allocation ) {
+            tableId = allocation.logicalId;
+        } else if ( scan.getEntity() instanceof LogicalTable logical ) {
+            tableId = logical.id;
+        } else if ( scan.getEntity() instanceof PhysicalTable physical ) {
+            tableId = physical.logicalId;
+        } else {
+            return false;
+        }
+        LogicalRelSnapshot catalog = scan.getCluster().getSnapshot().rel();
+        return catalog.getTable( tableId ).map( table -> table.primaryKey ).flatMap( catalog::getPrimaryKey )
+                .filter( key -> key.fieldIds.size() == 1 && fieldId.equals( key.fieldIds.get( 0 ) ) ).isPresent();
     }
 
 

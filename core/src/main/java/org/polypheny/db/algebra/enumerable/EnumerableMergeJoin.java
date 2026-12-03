@@ -67,6 +67,7 @@ import org.polypheny.db.plan.AlgOptCost;
 import org.polypheny.db.plan.AlgPlanner;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.util.BuiltInMethod;
 import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Triple;
@@ -154,8 +155,6 @@ public class EnumerableMergeJoin extends EquiJoin implements EnumerableAlg {
             leftExpressions.add( Types.castIfNecessary( keyClass, leftResult.physType().fieldReference( left_, pair.left ) ) );
             rightExpressions.add( Types.castIfNecessary( keyClass, rightResult.physType().fieldReference( right_, pair.right ) ) );
         }
-        final PhysType leftKeyPhysType = leftResult.physType().project( leftKeys, JavaTupleFormat.LIST );
-        final PhysType rightKeyPhysType = rightResult.physType().project( rightKeys, JavaTupleFormat.LIST );
         return implementor.result(
                 physType,
                 builder.append(
@@ -164,11 +163,18 @@ public class EnumerableMergeJoin extends EquiJoin implements EnumerableAlg {
                                 Expressions.list(
                                         leftExpression,
                                         rightExpression,
-                                        Expressions.lambda( leftKeyPhysType.record( leftExpressions ), left_ ),
-                                        Expressions.lambda( rightKeyPhysType.record( rightExpressions ), right_ ),
+                                        mergeKeySelector( left_, leftExpressions ),
+                                        mergeKeySelector( right_, rightExpressions ),
                                         EnumUtils.joinSelector( joinType, physType, ImmutableList.of( leftResult.physType(), rightResult.physType() ) ),
                                         Expressions.constant( joinType.generatesNullsOnLeft() ),
                                         Expressions.constant( joinType.generatesNullsOnRight() ) ) ) ).toBlock() );
+    }
+
+
+    private static Expression mergeKeySelector( ParameterExpression row, List<Expression> keys ) {
+        // linq4j compares keys directly. The single-field row representation is an array.
+        Expression key = keys.size() == 1 ? keys.get( 0 ) : JavaTupleFormat.LIST.record( PolyList.class, keys );
+        return Expressions.lambda( key, row );
     }
 
 

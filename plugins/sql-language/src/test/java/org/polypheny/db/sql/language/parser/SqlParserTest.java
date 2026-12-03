@@ -65,13 +65,17 @@ import org.polypheny.db.runtime.PolyphenyDbContextException;
 import org.polypheny.db.sql.DiffTestCase;
 import org.polypheny.db.sql.SqlLanguageDependent;
 import org.polypheny.db.sql.SqlProcessor;
+import org.polypheny.db.sql.language.SqlBasicCall;
+import org.polypheny.db.sql.language.SqlDelete;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlInsert;
 import org.polypheny.db.sql.language.SqlIntervalQualifier;
+import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
 import org.polypheny.db.sql.language.SqlSelect;
 import org.polypheny.db.sql.language.SqlSetOption;
+import org.polypheny.db.sql.language.SqlUpdate;
 import org.polypheny.db.sql.language.dialect.AnsiSqlDialect;
 import org.polypheny.db.sql.language.dialect.PolyphenyDbSqlDialect;
 import org.polypheny.db.sql.language.parser.SqlAbstractParserImpl.Metadata;
@@ -113,6 +117,44 @@ public class SqlParserTest extends SqlLanguageDependent {
         assertNull( processor.prepareIndexedSyntax( sql + "; SELECT 1", original ) );
         String aggregate = "SELECT SUM(amount) FROM lineitem";
         assertNull( processor.prepareIndexedSyntax( aggregate, processor.parseSingle( aggregate ) ) );
+    }
+
+
+    @Test
+    public void preparedUpdateAndDeleteRetainOnlyUnvalidatedSyntax() {
+        SqlProcessor processor = new SqlProcessor();
+        SqlSelect validatedSource = (SqlSelect) processor.parseSingle( "SELECT id FROM entries" );
+        String sql = "UPDATE entries AS e SET amount = amount + ?, visits = visits + 1 WHERE e.id = ? ";
+        SqlUpdate original = (SqlUpdate) processor.parseSingle( sql );
+        String expected = original.toString();
+        var updates = processor.prepareIndexedSyntax( sql, original );
+        assertNotNull( updates );
+        original.setSourceSelect( validatedSource );
+        original.getAlias().setNames( List.of( "expanded" ), null );
+        assertNull( processor.prepareIndexedSyntax( sql, original ) );
+        SqlUpdate firstUpdate = (SqlUpdate) updates.get();
+        assertEquals( expected, firstUpdate.toString() );
+        assertNull( firstUpdate.getSourceSelect() );
+        firstUpdate.setSourceSelect( validatedSource );
+        ((SqlIdentifier) firstUpdate.getTargetColumnList().get( 0 )).setNames( List.of( "changed" ), null );
+        SqlBasicCall increment = (SqlBasicCall) firstUpdate.getSourceExpressionList().get( 1 );
+        increment.setOperand( 1, SqlLiteral.createExactNumeric( "10", increment.getPos() ) );
+        assertEquals( expected, updates.get().toString() );
+
+        sql = "DELETE FROM entries AS e WHERE e.id = ?";
+        SqlDelete originalDelete = (SqlDelete) processor.parseSingle( sql );
+        String expectedDelete = originalDelete.toString();
+        var deletes = processor.prepareIndexedSyntax( sql, originalDelete );
+        assertNotNull( deletes );
+        originalDelete.setSourceSelect( validatedSource );
+        assertNull( processor.prepareIndexedSyntax( sql, originalDelete ) );
+        SqlDelete firstDelete = (SqlDelete) deletes.get();
+        assertNull( firstDelete.getSourceSelect() );
+        ((SqlIdentifier) firstDelete.getTargetTable()).setNames( List.of( "changed" ), null );
+        assertEquals( expectedDelete, deletes.get().toString() );
+        String withFunction = "UPDATE entries SET amount = ABS(?) WHERE id = ?";
+        assertNull( processor.prepareIndexedSyntax( withFunction, processor.parseSingle( withFunction ) ) );
+        assertNull( processor.prepareIndexedSyntax( sql + "; DELETE FROM entries", firstDelete ) );
     }
 
 
