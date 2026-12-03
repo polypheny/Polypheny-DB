@@ -19,7 +19,7 @@ dependencies {
     implementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: jackson_core_version
     implementation group: 'com.fasterxml.jackson.core', name: 'jackson-annotations', version: jackson_core_version
 
-    implementation 'org.polypheny:polypheny-jdbc-driver:2.3'
+    implementation 'org.polypheny:polypheny-jdbc-driver:3.3'
 
     // --- Test Compile ---
     testImplementation project(path: ":dbms", configuration: "test")
