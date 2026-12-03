@@ -758,8 +758,11 @@ public class ImmutableBitSet implements Iterable<Integer>, Serializable, Compara
      * @return Whether all bits in set1 are set in set0
      */
     public boolean contains( ImmutableBitSet set1 ) {
-        for ( int i = set1.nextSetBit( 0 ); i >= 0; i = set1.nextSetBit( i + 1 ) ) {
-            if ( !get( i ) ) {
+        if ( words.length < set1.words.length ) {
+            return false;
+        }
+        for ( int i = 0; i < set1.words.length; i++ ) {
+            if ( (set1.words[i] & ~words[i]) != 0 ) {
                 return false;
             }
         }
@@ -771,14 +774,15 @@ public class ImmutableBitSet implements Iterable<Integer>, Serializable, Compara
      * The ordinal of a given bit, or -1 if it is not set.
      */
     public int indexOf( int bit ) {
-        for ( int i = nextSetBit( 0 ), k = 0; ; i = nextSetBit( i + 1 ), ++k ) {
-            if ( i < 0 ) {
-                return -1;
-            }
-            if ( i == bit ) {
-                return k;
-            }
+        if ( bit < 0 || !get( bit ) ) {
+            return -1;
         }
+        int word = wordIndex( bit );
+        int rank = Long.bitCount( words[word] & ((1L << bit) - 1) );
+        for ( int i = 0; i < word; i++ ) {
+            rank += Long.bitCount( words[i] );
+        }
+        return rank;
     }
 
 

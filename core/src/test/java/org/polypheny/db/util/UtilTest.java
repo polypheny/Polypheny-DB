@@ -125,6 +125,16 @@ public class UtilTest {
     }
 
 
+    @Test
+    public void testUniquifyRepeatedAliases() {
+        List<String> names = Arrays.asList( "x", "x0", "X", "x", null, "EXPR$1", null, "X" );
+        assertEquals( List.of( "x", "x0", "X1", "x2", "EXPR$0", "EXPR$1", "EXPR$2", "X3" ), ValidatorUtil.uniquify( names, false ) );
+        assertEquals( List.of( "x", "x0", "X", "x1", "EXPR$0", "EXPR$1", "EXPR$2", "X0" ), ValidatorUtil.uniquify( names, true ) );
+        ValidatorUtil.Suggester bySize = ( name, attempt, size ) -> name + "_" + size + "_" + attempt;
+        assertEquals( List.of( "x", "x_1_0", "x_2_0" ), ValidatorUtil.uniquify( List.of( "x", "x", "x" ), bySize, true ) );
+    }
+
+
     @BeforeAll
     public static void setUSLocale() {
         // This ensures numbers in exceptions are printed as in asserts. For example, 1,000 vs 1 000

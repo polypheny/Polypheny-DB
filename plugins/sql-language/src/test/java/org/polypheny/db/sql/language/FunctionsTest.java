@@ -546,6 +546,8 @@ public class FunctionsTest {
 
         // Numeric types equality check
         assertThat( Functions.eq( PolyInteger.of( 1 ), PolyLong.of( 1L ) ), is( PolyBoolean.TRUE ) );
+        assertThat( Functions.eq( PolyInteger.of( -1 ), PolyLong.of( 4_294_967_295L ) ), is( PolyBoolean.FALSE ) );
+        assertThat( Functions.eq( PolyLong.of( Long.MAX_VALUE ), PolyLong.of( Long.MAX_VALUE - 1 ) ), is( PolyBoolean.FALSE ) );
         assertThat( Functions.eq( PolyInteger.of( 1 ), PolyDouble.of( 1.0D ) ), is( PolyBoolean.TRUE ) );
         assertThat( Functions.eq( PolyLong.of( 1L ), PolyDouble.of( 1.0D ) ), is( PolyBoolean.TRUE ) );
         assertThat( Functions.eq( PolyBigDecimal.of( 1L ), PolyInteger.of( 1 ) ), is( PolyBoolean.TRUE ) );

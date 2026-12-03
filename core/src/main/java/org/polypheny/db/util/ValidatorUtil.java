@@ -23,6 +23,7 @@ import com.google.common.collect.ImmutableMap;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -152,16 +153,22 @@ public class ValidatorUtil {
      * @return Unique name
      */
     public static String uniquify( String name, Set<String> usedNames, Suggester suggester ) {
-        if ( name != null ) {
-            if ( usedNames.add( name ) ) {
-                return name;
-            }
+        if ( name != null && usedNames.add( name ) ) {
+            return name;
         }
-        final String originalName = name;
-        for ( int j = 0; ; j++ ) {
-            name = suggester.apply( originalName, j, usedNames.size() );
-            if ( usedNames.add( name ) ) {
-                return name;
+        return suggestUnusedName( name, usedNames, suggester, null );
+    }
+
+
+    private static String suggestUnusedName( String name, Set<String> usedNames, Suggester suggester, Map<String, Integer> nextAttempts ) {
+        int first = nextAttempts == null ? 0 : nextAttempts.getOrDefault( name, 0 );
+        for ( int attempt = first; ; attempt++ ) {
+            String candidate = suggester.apply( name, attempt, usedNames.size() );
+            if ( usedNames.add( candidate ) ) {
+                if ( nextAttempts != null ) {
+                    nextAttempts.put( name, attempt + 1 );
+                }
+                return candidate;
             }
         }
     }
@@ -195,10 +202,20 @@ public class ValidatorUtil {
         final Set<String> used = caseSensitive
                 ? new LinkedHashSet<>()
                 : new TreeSet<>( String.CASE_INSENSITIVE_ORDER );
+        // For suffixes based only on the name and attempt, earlier attempts remain occupied.
+        // A caller-supplied suggester can also depend on the current size or its own state.
+        boolean usesNumericSuffix = suggester == EXPR_SUGGESTER || suggester == ATTEMPT_SUGGESTER;
+        Map<String, Integer> nextAttempts = null;
         int changeCount = 0;
         final List<String> newNameList = new ArrayList<>();
         for ( String name : nameList ) {
-            String uniqueName = uniquify( name, used, suggester );
+            String uniqueName = name;
+            if ( name == null || !used.add( name ) ) {
+                if ( usesNumericSuffix && nextAttempts == null ) {
+                    nextAttempts = new HashMap<>();
+                }
+                uniqueName = suggestUnusedName( name, used, suggester, nextAttempts );
+            }
             if ( !uniqueName.equals( name ) ) {
                 ++changeCount;
             }

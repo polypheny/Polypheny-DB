@@ -163,7 +163,8 @@ public class PolyBinary extends PolyValue {
 
 
     public int getBitCount() {
-        return BitString.createFromBytes( value ).getBitCount();
+        assert value != null;
+        return Math.multiplyExact( value.length, Byte.SIZE );
     }
 
 

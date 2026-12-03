@@ -14,15 +14,24 @@ HERE = Path(__file__).resolve().parent
 CASES = ('encode', 'file', 'cycle', 'project', 'like')
 
 
+ROUND_TWO = ('upload', 'typed-decode', 'binary-width', 'group-keys', 'topological', 'aliases',
+             'integer-eq', 'mql-project', 'unicode-slice', 'decimal-bind')
+ROUND_TWO_CONTROLS = ('ascii-slice', 'mql-flat', 'aliases-distinct')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('baseline', type=Path)
     parser.add_argument('candidate', type=Path)
     parser.add_argument('output', type=Path, help='destination for CSV samples')
     parser.add_argument('--forks', type=int, default=3)
-    parser.add_argument('--cases', nargs='+', choices=(*CASES, 'like-varying', 'project-cold', 'project-narrow'), default=CASES)
+    parser.add_argument('--round-two', action='store_true', help='run the ten second-round workloads by default')
+    parser.add_argument('--cases', nargs='+', choices=(*CASES, 'like-varying', 'project-cold', 'project-narrow', *ROUND_TWO, *ROUND_TWO_CONTROLS))
     parser.add_argument('--skip-build', action='store_true', help='use the existing performance-classpath in each build')
     args = parser.parse_args()
+    cases = args.cases or (ROUND_TWO if args.round_two else CASES)
+    round_two_cases = set(ROUND_TWO + ROUND_TWO_CONTROLS)
+    include_round_two = bool(round_two_cases.intersection(cases))
     if args.forks < 1:
         parser.error('--forks must be positive')
     jdk = Path(os.environ['JAVA_HOME']) / 'bin'
@@ -30,21 +39,26 @@ def main():
     classpaths = {}
     for variant, root in builds.items():
         if not args.skip_build:
-            subprocess.run([root / 'gradlew', '-PwithoutpullingUi=true', '-I', HERE / 'classpath.gradle', 'performanceClasspath'], cwd=root, check=True)
+            options = ['-ProundTwoPerformance'] if include_round_two else []
+            subprocess.run([root / 'gradlew', '-PwithoutpullingUi=true', *options, '-I', HERE / 'classpath.gradle', 'performanceClasspath'], cwd=root, check=True)
         classpaths[variant] = (root / 'build/performance-classpath').read_text().strip()
     checksums = {}
     medians = {}
     with tempfile.TemporaryDirectory() as temp, args.output.open('w', newline='') as csvfile:
         temp = Path(temp)
-        subprocess.run([jdk / 'javac', '-proc:none', '-cp', classpaths['before'], '-d', temp, *sorted(HERE.glob('*.java'))], check=True)
+        sources = list(HERE.glob('*.java'))
+        if include_round_two:
+            sources.extend((HERE / 'round-two').glob('*.java'))
+        subprocess.run([jdk / 'javac', '-proc:none', '-cp', classpaths['before'], '-d', temp, *sorted(sources)], check=True)
         writer = csv.writer(csvfile, lineterminator="\n")
         writer.writerow(['workload', 'variant', 'fork', 'sample', 'ms', 'allocated_bytes', 'checksum'])
         for fork in range(1, args.forks + 1):
-            for case in args.cases:
+            for case in cases:
                 for variant in (builds if fork % 2 else reversed(builds)):
                     with tempfile.TemporaryDirectory(dir=temp) as home:
                         cp = os.pathsep.join([str(temp), classpaths[variant]])
-                        result = subprocess.run([jdk / 'java', '-Xms512m', '-Xmx512m', '-cp', cp, 'HotPaths', case],
+                        runner = 'RoundTwo' if case in round_two_cases else 'HotPaths'
+                        result = subprocess.run([jdk / 'java', '-Xms512m', '-Xmx512m', '-cp', cp, runner, case],
                                                 env={**os.environ, 'POLYPHENY_HOME': home}, cwd=home, stdout=subprocess.PIPE, text=True, check=True)
                     samples = [line.split(',')[1:] for line in result.stdout.splitlines() if line.startswith('sample,')]
                     if len(samples) != 7:
@@ -57,7 +71,7 @@ def main():
                     median = statistics.median(float(row[1]) for row in samples)
                     medians.setdefault((case, variant), []).append(median)
                     print(f'{case:8} {variant:6} fork {fork}: {median:.3f} ms', file=sys.stderr, flush=True)
-    for case in args.cases:
+    for case in cases:
         before, after = (statistics.median(medians[case, variant]) for variant in builds)
         print(f'{case:8} {before:.3f} -> {after:.3f} ms ({before / after:.2f}x)')
 

@@ -34,10 +34,9 @@
 package org.polypheny.db.util.graph;
 
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
-import java.util.List;
+import java.util.LinkedList;
 import java.util.Map;
 import java.util.Set;
 
@@ -51,13 +50,13 @@ import java.util.Set;
 public class TopologicalOrderIterator<V, E extends DefaultEdge> implements Iterator<V> {
 
     final Map<V, int[]> countMap = new HashMap<>();
-    final List<V> empties = new ArrayList<>();
+    private final LinkedList<V> empties = new LinkedList<>();
     private final DefaultDirectedGraph<V, E> graph;
 
 
     public TopologicalOrderIterator( DirectedGraph<V, E> graph ) {
         this.graph = (DefaultDirectedGraph<V, E>) graph;
-        populate( countMap, empties );
+        populate();
     }
 
 
@@ -66,7 +65,7 @@ public class TopologicalOrderIterator<V, E extends DefaultEdge> implements Itera
     }
 
 
-    private void populate( Map<V, int[]> countMap, List<V> empties ) {
+    private void populate() {
         for ( V v : graph.vertexMap.keySet() ) {
             countMap.put( v, new int[]{ 0 } );
         }
@@ -77,12 +76,14 @@ public class TopologicalOrderIterator<V, E extends DefaultEdge> implements Itera
                 ++ints[0];
             }
         }
-        for ( Map.Entry<V, int[]> entry : countMap.entrySet() ) {
+        Iterator<Map.Entry<V, int[]>> counts = countMap.entrySet().iterator();
+        while ( counts.hasNext() ) {
+            Map.Entry<V, int[]> entry = counts.next();
             if ( entry.getValue()[0] == 0 ) {
                 empties.add( entry.getKey() );
+                counts.remove();
             }
         }
-        countMap.keySet().removeAll( empties );
     }
 
 
@@ -94,7 +95,7 @@ public class TopologicalOrderIterator<V, E extends DefaultEdge> implements Itera
 
     @Override
     public V next() {
-        V v = empties.remove( 0 );
+        V v = empties.removeFirst();
         for ( E o : graph.vertexMap.get( v ).outEdges ) {
             //noinspection unchecked
             final V target = (V) o.target;

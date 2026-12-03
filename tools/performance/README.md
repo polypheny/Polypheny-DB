@@ -1,5 +1,7 @@
 # Performance-Auswertung für Polypheny-DB
 
+Die zweite Runde ergänzt zehn weitere Verbesserungen und misst deren Wirkung gegenüber dem hier dokumentierten Stand. [Auswertung der zweiten Runde](round-two/README.md)
+
 Gemessen am 2. Dezember 2026 gegen `44789d3858e68aab8526cda0eb634e1464b0a1e4`. Die Untersuchung umfasst Abfrageplanung, SQL-Filter, Graphtraversierung, Binärserialisierung und den File-Adapter. Die fünf Fälle wurden bei der Quellcodeanalyse anhand wiederholter Arbeit in Schleifen und entlang regulärer Ausführungspfade ausgewählt. Für die Priorität in einer konkreten Installation fehlen Abfragehäufigkeiten, Datenverteilung und Adapteranteile.
 
 ## Ergebnis je Maßnahme

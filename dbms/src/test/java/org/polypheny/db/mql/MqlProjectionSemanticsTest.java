@@ -19,6 +19,7 @@ package org.polypheny.db.mql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
 import org.bson.BsonDocument;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -138,6 +139,17 @@ class MqlProjectionSemanticsTest {
                 """ );
         assertThrows( RuntimeException.class,
                 () -> execute( "db.sliceExpressions.aggregate([{$project:{v:{$slice:['$arr',0,-2]}}}])" ) );
+    }
+
+
+    @Test
+    void inclusionKeepsSourceFieldOrderThroughNestedArrays() {
+        execute( "db.includedItems.insertOne({_id:'one',items:[0,[{z:1,omit:2,a:3}],null]})" );
+        String[] documents = execute( "db.includedItems.find({},{_id:0,'items.a':1,'items.z':1})" ).getData();
+        assertEquals( 1, documents.length );
+        BsonDocument projected = BsonDocument.parse( documents[0] );
+        assertEquals( BsonDocument.parse( "{items:[[{z:1,a:3}]]}" ), projected );
+        assertEquals( List.of( "z", "a" ), List.copyOf( projected.getArray( "items" ).get( 0 ).asArray().get( 0 ).asDocument().keySet() ) );
     }
 
 

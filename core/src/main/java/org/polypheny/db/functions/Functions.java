@@ -1234,6 +1234,9 @@ public class Functions {
         } else if ( b0 == null || b0.isNull() || b1 == null || b1.isNull() ) {
             return PolyBoolean.FALSE;
         }
+        if ( (b0 instanceof PolyInteger || b0 instanceof PolyLong) && (b1 instanceof PolyInteger || b1 instanceof PolyLong) ) {
+            return PolyBoolean.of( b0.longValue() == b1.longValue() );
+        }
         return PolyBoolean.of( b0.bigDecimalValue().stripTrailingZeros().equals( b1.bigDecimalValue().stripTrailingZeros() ) );
     }
 

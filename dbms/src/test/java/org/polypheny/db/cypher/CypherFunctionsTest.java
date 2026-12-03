@@ -41,7 +41,8 @@ class CypherFunctionsTest extends CypherTestTemplate {
                        substring(text, 1, 1) AS middle, substring(text, 2) AS tail,
                        substring(text, 9223372036854775807) AS pastEnd,
                        substring(text, 1, 9223372036854775807) AS longLength,
-                       substring(text, 1, 0) AS zeroLength, right(text, 9223372036854775807) AS whole
+                       substring(text, 1, 0) AS zeroLength, right(text, 9223372036854775807) AS whole,
+                       right('😀😀😀', 4) AS clampedSuffix, substring('x😀😀😀', 1, 4) AS clampedMiddle
                 """ );
         assertEquals( "a😀", cell( result, 0 ).asString().value );
         assertEquals( "😀b", cell( result, 1 ).asString().value );
@@ -51,6 +52,8 @@ class CypherFunctionsTest extends CypherTestTemplate {
         assertEquals( "😀b", cell( result, 5 ).asString().value );
         assertEquals( "", cell( result, 6 ).asString().value );
         assertEquals( "a😀b", cell( result, 7 ).asString().value );
+        assertEquals( "😀😀😀", cell( result, 8 ).asString().value );
+        assertEquals( "😀😀😀", cell( result, 9 ).asString().value );
     }
 
 

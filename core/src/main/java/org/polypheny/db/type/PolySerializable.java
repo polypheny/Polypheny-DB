@@ -17,6 +17,8 @@
 package org.polypheny.db.type;
 
 import com.drew.lang.Charsets;
+import io.activej.codegen.ClassGenerator;
+import io.activej.codegen.ClassKey;
 import io.activej.codegen.DefiningClassLoader;
 import io.activej.serializer.BinaryInput;
 import io.activej.serializer.BinaryOutput;
@@ -27,6 +29,7 @@ import io.activej.serializer.SerializerFactory;
 import io.activej.serializer.def.SimpleSerializerDef;
 import java.nio.charset.Charset;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.plugins.PolyPluginManager;
@@ -42,8 +45,14 @@ public interface PolySerializable {
     Charset SERIALIZAION_CHARSET = Charsets.ISO_8859_1;
 
     static <C extends Class<T>, T> BinarySerializer<T> buildSerializer( C clazz ) {
-        return SerializerFactory.defaultInstance().builder().with( AtomicLong.class, ctx -> new AtomicLongSerializer() ).build()
-                .create( CLASS_LOADER, clazz );
+        Supplier<ClassGenerator<BinarySerializer<T>>> generator = () -> SerializerFactory.builder()
+                .with( AtomicLong.class, ctx -> new AtomicLongSerializer() ).build().toClassGenerator( clazz );
+        if ( clazz.getClassLoader() != PolySerializable.class.getClassLoader() ) {
+            // The long-lived core loader must not retain plugin classes as cache keys.
+            return generator.get().generateClassAndCreateInstance( CLASS_LOADER );
+        }
+        ClassKey<BinarySerializer<T>> key = ClassKey.of( BinarySerializer.class, PolySerializable.class, clazz );
+        return CLASS_LOADER.ensureClassAndCreateInstance( key, generator );
     }
 
     int BUFFER_SIZE = RuntimeConfig.SERIALIZATION_BUFFER_SIZE.getInteger();

@@ -380,6 +380,21 @@ public class ImmutableBitSetTest {
 
 
     @Test
+    public void testGroupingKeysAcrossWords() {
+        ImmutableBitSet keys = ImmutableBitSet.of( 0, 63, 64, 127, 192, 255 );
+        assertTrue( keys.contains( ImmutableBitSet.of() ) );
+        assertTrue( keys.contains( ImmutableBitSet.of( 63, 127, 255 ) ) );
+        assertFalse( keys.contains( ImmutableBitSet.of( 191, 255 ) ) );
+        assertFalse( keys.contains( ImmutableBitSet.of( 256 ) ) );
+        int rank = 0;
+        for ( int column : keys ) {
+            assertEquals( rank++, keys.indexOf( column ) );
+        }
+        assertEquals( -1, keys.indexOf( 191 ) );
+    }
+
+
+    @Test
     public void testNth() {
         assertThat( ImmutableBitSet.of( 0, 2, 4 ).nth( 0 ), equalTo( 0 ) );
         assertThat( ImmutableBitSet.of( 0, 2, 4 ).nth( 1 ), equalTo( 2 ) );

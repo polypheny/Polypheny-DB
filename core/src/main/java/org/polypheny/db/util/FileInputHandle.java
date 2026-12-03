@@ -66,27 +66,20 @@ public class FileInputHandle {
         String fileName = SHA.hashString( xid.toString(), CHARSET ).toString() + "-" + counter.incrementAndGet();
         int cacheSize = RuntimeConfig.FILE_HANDLE_CACHE_SIZE.getInteger();
 
-        // Write to byte array as long as cache.length <= MAGIC NUMBER
-        // If cache.length > MAGIC NUMBER, create tmp file, write all data in cache to the file and continue
-        // writing stream data to the file
         try {
             if ( cacheSize > 0 ) {
                 byte[] bytes = new byte[cacheSize];
-                int remaining = cacheSize;
-                while ( remaining > 0 ) {
-                    int off = cacheSize - remaining;
-                    int read = is.read( bytes, off, 1 );
-                    if ( read == -1 ) {
-                        // end of stream before reading expectedSize bytes
-                        // just return the bytes read so far
-                        cache = Arrays.copyOf( bytes, off );
+                int filled = 0;
+                while ( filled < bytes.length ) {
+                    int read = is.read( bytes, filled, bytes.length - filled );
+                    if ( read < 0 ) {
                         break;
                     }
-                    remaining -= read;
+                    filled += read;
                 }
-
-                // bytes is now full
-                if ( cache == null ) {
+                if ( filled < bytes.length ) {
+                    cache = Arrays.copyOf( bytes, filled );
+                } else {
                     this.file = new File( folder, fileName );
                     try ( InputStream byteCacheStream = new ByteArrayInputStream( bytes );
                             InputStream chainedInputStream = new SequenceInputStream( byteCacheStream, is ) ) {

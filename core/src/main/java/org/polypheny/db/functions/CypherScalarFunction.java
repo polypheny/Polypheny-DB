@@ -228,19 +228,38 @@ public enum CypherScalarFunction {
 
     private PolyString slice( PolyValue[] arguments ) {
         String original = requireString( arguments[0], 1 ).value;
-        int size = original.codePointCount( 0, original.length() );
-        int start;
-        int length;
+        int size = original.length();
+        int begin = 0;
+        int end = size;
         if ( this == SUBSTRING ) {
-            start = clampedBound( arguments[1], "start", 0, size );
-            length = arguments.length == 3 ? clampedBound( arguments[2], "length", 0, size - start ) : size - start;
+            begin = clampedOffset( original, 0, clampedBound( arguments[1], "start", 0, size ) );
+            if ( arguments.length == 3 ) {
+                end = clampedOffset( original, begin, clampedBound( arguments[2], "length", 0, size - begin ) );
+            }
         } else {
-            length = clampedBound( arguments[1], "length", 1, size );
-            start = this == RIGHT ? size - length : 0;
+            int length = clampedBound( arguments[1], "length", 1, size );
+            if ( this == RIGHT ) {
+                begin = clampedOffset( original, size, -length );
+            } else {
+                end = clampedOffset( original, 0, length );
+            }
         }
-        int beginOffset = original.offsetByCodePoints( 0, start );
-        int endOffset = original.offsetByCodePoints( beginOffset, length );
-        return PolyString.of( original.substring( beginOffset, endOffset ) );
+        return PolyString.of( original.substring( begin, end ) );
+    }
+
+
+    private static int clampedOffset( String text, int start, int delta ) {
+        int limit = delta < 0 ? 0 : text.length();
+        int available = Math.abs( limit - start );
+        int count = Math.abs( delta );
+        if ( count >= available ) {
+            return limit;
+        }
+        // Every code point occupies at most two UTF-16 units. Short slices are always in bounds.
+        if ( count > available / 2 && count >= text.codePointCount( Math.min( start, limit ), Math.max( start, limit ) ) ) {
+            return limit;
+        }
+        return text.offsetByCodePoints( start, delta );
     }
 
 

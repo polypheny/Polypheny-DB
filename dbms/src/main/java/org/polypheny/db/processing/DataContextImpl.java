@@ -148,7 +148,7 @@ public class DataContextImpl implements DataContext {
 
         switch ( type.getPolyType() ) {
             case DECIMAL -> {
-                if ( value.asNumber().toString().replaceFirst( "^0", "" ).replace( ".", "" ).replace( "-", "" ).length() > type.getPrecision() ) {
+                if ( exceedsDecimalPrecision( value.asNumber().toString(), type.getPrecision() ) ) {
                     throw new GenericRuntimeException( "Numeric value is too long" );
                 }
             }
@@ -164,6 +164,22 @@ public class DataContextImpl implements DataContext {
             }
         }
         return value;
+    }
+
+
+    private static boolean exceedsDecimalPrecision( String number, int precision ) {
+        if ( number.length() <= precision ) {
+            return false;
+        }
+        // Keep the existing textual-width rules, including exponent notation and a leading zero.
+        int width = number.startsWith( "0" ) ? -1 : 0;
+        for ( int i = 0; i < number.length(); i++ ) {
+            char c = number.charAt( i );
+            if ( c != '-' && c != '.' ) {
+                width++;
+            }
+        }
+        return width > precision;
     }
 
 

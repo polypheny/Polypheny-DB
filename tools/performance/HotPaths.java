@@ -103,6 +103,10 @@ public class HotPaths {
             case "encode" -> SerializationWorkload.documents();
             default -> throw new IllegalArgumentException(args[0]);
         };
+        measure(work);
+    }
+
+    static void measure(LongSupplier work) {
         ThreadMXBean memory = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
         memory.setThreadAllocatedMemoryEnabled(true);
         long warmupStart = System.nanoTime();

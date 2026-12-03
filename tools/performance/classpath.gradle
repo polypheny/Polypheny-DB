@@ -1,6 +1,9 @@
 // Use the runtime classpath of the revision under test, including its project dependencies.
 gradle.projectsEvaluated {
     def modules = [rootProject.project(':core'), rootProject.project(':plugins:file-adapter')]
+    if (rootProject.hasProperty('roundTwoPerformance')) {
+        modules += [rootProject.project(':dbms'), rootProject.project(':plugins:sql-language')]
+    }
     def classpath = rootProject.files(modules.collect { it.sourceSets.main.runtimeClasspath })
     rootProject.tasks.register('performanceClasspath') {
         dependsOn classpath

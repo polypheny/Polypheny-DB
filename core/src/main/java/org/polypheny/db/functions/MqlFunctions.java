@@ -769,16 +769,30 @@ public class MqlFunctions {
 
     @SuppressWarnings("unused")
     public static PolyDocument projectIncludes( PolyValue input, List<List<PolyString>> paths ) {
-        return projectMatchingFields( input, paths, 0 ).asDocument();
+        IncludedField root = new IncludedField();
+        for ( List<PolyString> path : paths ) {
+            IncludedField field = root.children.computeIfAbsent( path.get( 0 ).value, key -> new IncludedField() );
+            for ( int depth = 1; depth < path.size(); depth++ ) {
+                field = field.children.computeIfAbsent( path.get( depth ).value, key -> new IncludedField() );
+            }
+            field.retain = true;
+        }
+        return projectMatchingFields( input, root ).asDocument();
     }
 
 
-    private static PolyValue projectMatchingFields( PolyValue value, List<List<PolyString>> paths, int depth ) {
+    private static class IncludedField {
+        private final Map<String, IncludedField> children = new HashMap<>();
+        private boolean retain;
+    }
+
+
+    private static PolyValue projectMatchingFields( PolyValue value, IncludedField included ) {
         if ( value instanceof PolyList<?> list && list.value != null ) {
             List<PolyValue> elements = new ArrayList<>();
             for ( PolyValue element : list ) {
                 if ( element instanceof PolyDocument || element instanceof PolyList<?> ) {
-                    elements.add( projectMatchingFields( element, paths, depth ) );
+                    elements.add( projectMatchingFields( element, included ) );
                 }
             }
             return PolyList.of( elements );
@@ -788,12 +802,15 @@ public class MqlFunctions {
         if ( value instanceof PolyDocument document ) {
             for ( Entry<PolyString, PolyValue> entry : document.entrySet() ) {
                 PolyString field = entry.getKey();
-                List<List<PolyString>> matching = paths.stream().filter( path -> path.get( depth ).equals( field ) ).toList();
+                IncludedField matching = field == null ? null : included.children.get( field.value );
+                if ( matching == null ) {
+                    continue;
+                }
                 PolyValue fieldValue = entry.getValue();
-                if ( matching.stream().anyMatch( path -> path.size() == depth + 1 ) ) {
+                if ( matching.retain ) {
                     result.put( field, fieldValue );
-                } else if ( !matching.isEmpty() && (fieldValue instanceof PolyDocument || fieldValue instanceof PolyList<?>) ) {
-                    result.put( field, projectMatchingFields( fieldValue, matching, depth + 1 ) );
+                } else if ( fieldValue instanceof PolyDocument || fieldValue instanceof PolyList<?> ) {
+                    result.put( field, projectMatchingFields( fieldValue, matching ) );
                 }
             }
         }
