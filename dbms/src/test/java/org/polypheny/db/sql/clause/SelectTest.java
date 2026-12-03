@@ -172,6 +172,33 @@ public class SelectTest {
 
 
     @Test
+    public void nullableJoinKeysPreserveSqlEqualityAndDuplicateMatches() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE nullable_join_keys(id INTEGER NOT NULL, k VARCHAR(8), g INTEGER, PRIMARY KEY(id))" );
+            try {
+                sql.executeUpdate( "INSERT INTO nullable_join_keys VALUES (1,NULL,10),(2,NULL,10),(3,NULL,11),(4,'x',10),(5,'x',11),(6,'only',NULL)" );
+                String select = "SELECT a.id, COUNT(*) FROM nullable_join_keys a JOIN nullable_join_keys b ON ";
+                String group = " GROUP BY a.id ORDER BY a.id";
+                TestHelper.checkResultSet( sql.executeQuery( select + "a.k = b.k" + group ),
+                        List.of( new Object[]{ 4, 2L }, new Object[]{ 5, 2L }, new Object[]{ 6, 1L } ) );
+                TestHelper.checkResultSet( sql.executeQuery( select + "a.k IS NOT DISTINCT FROM b.k" + group ),
+                        List.of( new Object[]{ 1, 3L }, new Object[]{ 2, 3L }, new Object[]{ 3, 3L },
+                                new Object[]{ 4, 2L }, new Object[]{ 5, 2L }, new Object[]{ 6, 1L } ) );
+                TestHelper.checkResultSet( sql.executeQuery( select + "a.g = b.g AND a.k IS NOT DISTINCT FROM b.k" + group ),
+                        List.of( new Object[]{ 1, 2L }, new Object[]{ 2, 2L }, new Object[]{ 3, 1L },
+                                new Object[]{ 4, 1L }, new Object[]{ 5, 1L } ) );
+                String outer = "SELECT a.id, COUNT(b.id) FROM nullable_join_keys a LEFT JOIN nullable_join_keys b ON ";
+                TestHelper.checkResultSet( sql.executeQuery( outer + "a.k = b.k" + group ),
+                        List.of( new Object[]{ 1, 0L }, new Object[]{ 2, 0L }, new Object[]{ 3, 0L },
+                                new Object[]{ 4, 2L }, new Object[]{ 5, 2L }, new Object[]{ 6, 1L } ) );
+            } finally {
+                sql.executeUpdate( "DROP TABLE nullable_join_keys" );
+            }
+        }
+    }
+
+
+    @Test
     public void selectNullTest() throws SQLException {
         String select = "SELECT NULL";
 

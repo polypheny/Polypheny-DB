@@ -184,6 +184,7 @@ public class EnumerableJoin extends EquiJoin implements EnumerableAlg {
         // we need this false flag to avoid that the enumerables are reused which would lead to the same enumerable being accessed from both sides
         Expression rightExpression = builder.append( "right" + System.nanoTime(), rightResult.block(), false );
         final PhysType physType = PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), pref.preferArray() );
+        var filterNulls = EnumUtils.hashJoinFilterNulls( left, right, condition, leftKeys, rightKeys );
         final PhysType keyPhysType = leftResult.physType().project( leftKeys, JavaTupleFormat.LIST );
         return implementor.result(
                 physType,
@@ -193,8 +194,8 @@ public class EnumerableJoin extends EquiJoin implements EnumerableAlg {
                                         BuiltInMethod.JOIN.method,
                                         Expressions.list(
                                                         rightExpression,
-                                                        leftResult.physType().generateAccessor( leftKeys ),
-                                                        rightResult.physType().generateAccessor( rightKeys ),
+                                                        EnumUtils.hashJoinKey( leftResult.physType(), leftKeys, filterNulls ),
+                                                        EnumUtils.hashJoinKey( rightResult.physType(), rightKeys, filterNulls ),
                                                         EnumUtils.joinSelector( joinType, physType, ImmutableList.of( leftResult.physType(), rightResult.physType() ) ) )
                                                 .append( Util.first( keyPhysType.comparer(), Expressions.constant( null ) ) )
                                                 .append( Expressions.constant( joinType.generatesNullsOnLeft() ) )

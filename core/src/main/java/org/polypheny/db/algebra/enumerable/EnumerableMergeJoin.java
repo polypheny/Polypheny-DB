@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.calcite.linq4j.function.Predicate1;
 import org.apache.calcite.linq4j.tree.BlockBuilder;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
@@ -68,6 +69,7 @@ import org.polypheny.db.plan.AlgPlanner;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.entity.PolyList;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.util.BuiltInMethod;
 import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Triple;
@@ -80,6 +82,9 @@ public class EnumerableMergeJoin extends EquiJoin implements EnumerableAlg {
 
     EnumerableMergeJoin( AlgCluster cluster, AlgTraitSet traits, AlgNode left, AlgNode right, RexNode condition, ImmutableList<Integer> leftKeys, ImmutableList<Integer> rightKeys, Set<CorrelationId> variablesSet, JoinAlgType joinType ) throws InvalidAlgException {
         super( cluster, traits, left, right, condition, leftKeys, rightKeys, variablesSet, joinType );
+        if ( EnumUtils.hashJoinFilterNulls( left, right, condition, leftKeys, rightKeys ).contains( false ) ) {
+            throw new InvalidAlgException( "EnumerableMergeJoin requires ordinary equality for every join key" );
+        }
         final List<AlgCollation> collations = traits.getTraits( AlgCollationTraitDef.INSTANCE );
         assert collations == null || AlgCollations.contains( collations, leftKeys );
     }
@@ -161,13 +166,29 @@ public class EnumerableMergeJoin extends EquiJoin implements EnumerableAlg {
                         Expressions.call(
                                 BuiltInMethod.MERGE_JOIN.method,
                                 Expressions.list(
-                                        leftExpression,
-                                        rightExpression,
+                                        matchingRows( leftExpression, left_, leftResult.physType(), leftKeys ),
+                                        matchingRows( rightExpression, right_, rightResult.physType(), rightKeys ),
                                         mergeKeySelector( left_, leftExpressions ),
                                         mergeKeySelector( right_, rightExpressions ),
                                         EnumUtils.joinSelector( joinType, physType, ImmutableList.of( leftResult.physType(), rightResult.physType() ) ),
                                         Expressions.constant( joinType.generatesNullsOnLeft() ),
                                         Expressions.constant( joinType.generatesNullsOnRight() ) ) ) ).toBlock() );
+    }
+
+
+    private Expression matchingRows( Expression input, ParameterExpression row, PhysType rowType, List<Integer> keys ) {
+        List<Expression> nullKeys = new ArrayList<>();
+        for ( int key : keys ) {
+            if ( rowType.fieldNullable( key ) ) {
+                nullKeys.add( PolyValue.isNullExpression( rowType.fieldReference( row, key, PolyValue.class ) ) );
+            }
+        }
+        if ( joinType != JoinAlgType.INNER || nullKeys.isEmpty() ) {
+            return input;
+        }
+        // SQL equality rejects a row if any component is NULL, including a typed PolyValue wrapping NULL.
+        return Expressions.call( input, BuiltInMethod.WHERE.method,
+                Expressions.lambda( Predicate1.class, Expressions.not( Expressions.foldOr( nullKeys ) ), row ) );
     }
 
 

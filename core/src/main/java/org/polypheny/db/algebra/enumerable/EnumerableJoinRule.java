@@ -43,8 +43,12 @@ import org.polypheny.db.algebra.core.Join;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.JoinInfo;
 import org.polypheny.db.algebra.logical.relational.LogicalRelJoin;
+import org.polypheny.db.algebra.rules.FilterRemoveIsNotDistinctFromRule;
 import org.polypheny.db.plan.AlgCluster;
+import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.plan.Convention;
+import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.schema.trait.ModelTraitDef;
 
@@ -87,17 +91,20 @@ class EnumerableJoinRule extends ConverterRule {
                 return null;
             }
         }
+        // Preserve the equality operator on each hash key, including IS NOT DISTINCT FROM.
+        RexNode equi = info.isEqui() ? join.getCondition() : RexUtil.composeConjunction( cluster.getRexBuilder(),
+                AlgOptUtil.conjunctions( join.getCondition() ).stream().filter( term -> JoinInfo.of( left, right, term ).isEqui() ).toList() );
         AlgNode newAlg;
         try {
             newAlg = withJoinModel(
-                    EnumerableJoin.create( left, right, info.getEquiCondition( left, right, cluster.getRexBuilder() ), info.leftKeys, info.rightKeys, join.getVariablesSet(), join.getJoinType() ),
+                    EnumerableJoin.create( left, right, equi, info.leftKeys, info.rightKeys, join.getVariablesSet(), join.getJoinType() ),
                     join );
         } catch ( InvalidAlgException e ) {
             EnumerableRules.LOGGER.debug( e.toString() );
             return null;
         }
         if ( !info.isEqui() ) {
-            newAlg = new EnumerableFilter( cluster, newAlg.getTraitSet(), newAlg, info.getRemaining( cluster.getRexBuilder() ) );
+            newAlg = new EnumerableFilter( cluster, newAlg.getTraitSet(), newAlg, FilterRemoveIsNotDistinctFromRule.expandCondition( info.getRemaining( cluster.getRexBuilder() ), cluster.getRexBuilder() ) );
         }
         return newAlg;
     }

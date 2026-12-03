@@ -49,6 +49,7 @@ import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.JoinInfo;
 import org.polypheny.db.algebra.metadata.AlgMdCollation;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
+import org.polypheny.db.algebra.rules.FilterRemoveIsNotDistinctFromRule;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgOptCost;
 import org.polypheny.db.plan.AlgPlanner;
@@ -159,6 +160,9 @@ public class EnumerableThetaJoin extends Join implements EnumerableAlg {
         Expression rightExpression = builder.append( "right" + System.nanoTime(), rightResult.block() );
         final PhysType physType = PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), pref.preferArray() );
         final JoinInfo info = JoinInfo.of( left, right, condition );
+        var filterNulls = EnumUtils.hashJoinFilterNulls( left, right, condition, info.leftKeys, info.rightKeys );
+        var rexBuilder = getCluster().getRexBuilder();
+        var remaining = FilterRemoveIsNotDistinctFromRule.expandCondition( info.getRemaining( rexBuilder ), rexBuilder );
         final PhysType keyPhysType = leftResult.physType().project( info.leftKeys, JavaTupleFormat.LIST );
 
         return implementor.result(
@@ -169,13 +173,13 @@ public class EnumerableThetaJoin extends Join implements EnumerableAlg {
                                 BuiltInMethod.JOIN.method,
                                 Expressions.list(
                                         rightExpression,
-                                        leftResult.physType().generateAccessor( info.leftKeys ),
-                                        rightResult.physType().generateAccessor( info.rightKeys ),
+                                        EnumUtils.hashJoinKey( leftResult.physType(), info.leftKeys, filterNulls ),
+                                        EnumUtils.hashJoinKey( rightResult.physType(), info.rightKeys, filterNulls ),
                                         EnumUtils.joinSelector( joinType, physType, ImmutableList.of( leftResult.physType(), rightResult.physType() ) ),
                                         Util.first( keyPhysType.comparer(), Expressions.constant( null ) ),
                                         Expressions.constant( joinType.generatesNullsOnLeft() ),
                                         Expressions.constant( joinType.generatesNullsOnRight() ),
-                                        EnumUtils.generatePredicate( implementor, getCluster().getRexBuilder(), left, right, leftResult.physType(), rightResult.physType(), condition ) ) )
+                                        EnumUtils.generatePredicate( implementor, rexBuilder, left, right, leftResult.physType(), rightResult.physType(), remaining ) ) )
                 ).toBlock() );
     }
 

@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
 import org.apache.calcite.linq4j.Ord;
+import org.apache.calcite.linq4j.function.Function1;
 import org.apache.calcite.linq4j.function.Function2;
 import org.apache.calcite.linq4j.function.Predicate2;
 import org.apache.calcite.linq4j.tree.BlockBuilder;
@@ -71,15 +72,18 @@ import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.impl.Expressible;
 import org.polypheny.db.functions.Functions;
+import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexProgramBuilder;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyList;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.graph.PolyDictionary;
 import org.polypheny.db.util.BuiltInMethod;
+import org.polypheny.db.util.mapping.IntPair;
 
 
 /**
@@ -460,6 +464,57 @@ public class EnumUtils {
                                         implementor.getConformance() ), "value" ),
                                 boolean.class ) ) );
         return Expressions.lambda( Predicate2.class, builder.toBlock(), left_, right_ );
+    }
+
+
+    /** A null key cannot match in linq4j. Null-safe components share a canonical SQL NULL key. */
+    static Expression hashJoinKey( PhysType rowType, List<Integer> fields, List<Boolean> filterNulls ) {
+        ParameterExpression row = Expressions.parameter( rowType.getJavaTupleType(), "v1" );
+        if ( fields.isEmpty() ) {
+            return Expressions.lambda( Function1.class, Expressions.field( null, BuiltInMethod.COMPARABLE_EMPTY_LIST.field ), row );
+        }
+        List<Expression> components = new ArrayList<>();
+        List<Expression> missing = new ArrayList<>();
+        for ( int i = 0; i < fields.size(); i++ ) {
+            int field = fields.get( i );
+            Expression value = rowType.fieldReference( row, field );
+            if ( fields.size() == 1 ) {
+                value = Types.castIfNecessary( rowType.fieldClass( field ), value );
+            }
+            if ( filterNulls != null && rowType.fieldNullable( field ) ) {
+                Expression isNull = PolyValue.isNullExpression( rowType.fieldReference( row, field, PolyValue.class ) );
+                if ( filterNulls.get( i ) ) {
+                    missing.add( isNull );
+                } else {
+                    value = Expressions.condition( isNull, Expressions.field( null, PolyNull.class, "NULL" ),
+                            Expressions.convert_( value, PolyValue.class ) );
+                }
+            }
+            components.add( value );
+        }
+        Expression key = components.size() == 1 ? components.get( 0 )
+                : Expressions.call( PolyList.class, null, BuiltInMethod.LIST_N.method, Expressions.newArrayInit( PolyValue.class, components ) );
+        if ( !missing.isEmpty() ) {
+            key = Expressions.condition( Expressions.foldOr( missing ), Expressions.constant( null, key.getType() ), key );
+        }
+        return Expressions.lambda( Function1.class, key, row );
+    }
+
+
+    static List<Boolean> hashJoinFilterNulls( AlgNode left, AlgNode right, RexNode condition, List<Integer> leftKeys, List<Integer> rightKeys ) {
+        List<Integer> conditionLeft = new ArrayList<>();
+        List<Integer> conditionRight = new ArrayList<>();
+        List<Boolean> filterNulls = new ArrayList<>();
+        AlgOptUtil.splitJoinCondition( left, right, condition, conditionLeft, conditionRight, filterNulls );
+        if ( leftKeys.equals( conditionLeft ) && rightKeys.equals( conditionRight ) ) {
+            return filterNulls;
+        }
+        // Physical plans can specify key pairs in another order. Unspecified pairs use ordinary equality.
+        Map<IntPair, Boolean> strictKeys = new HashMap<>();
+        for ( int i = 0; i < filterNulls.size(); i++ ) {
+            strictKeys.merge( IntPair.of( conditionLeft.get( i ), conditionRight.get( i ) ), filterNulls.get( i ), Boolean::logicalOr );
+        }
+        return IntPair.zip( leftKeys, rightKeys ).stream().map( key -> strictKeys.getOrDefault( key, true ) ).toList();
     }
 
 
