@@ -35,11 +35,9 @@ package org.polypheny.db.plan.volcano;
 
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.LinkedListMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Ordering;
-import com.google.common.collect.SetMultimap;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayDeque;
@@ -57,6 +55,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expressions;
@@ -215,6 +214,7 @@ public class VolcanoPlanner extends AbstractAlgPlanner {
     /**
      * Whether the planner can accept new rules.
      */
+    @Getter
     @Setter
     private boolean locked;
 
@@ -228,9 +228,9 @@ public class VolcanoPlanner extends AbstractAlgPlanner {
     private final AlgOptCost zeroCost;
 
     /**
-     * Maps rule classes to their name, to ensure that the names are unique and conform to rules.
+     * Records the class that owns each rule name until the planner is cleared.
      */
-    private final SetMultimap<String, Class<?>> ruleNames = LinkedHashMultimap.create();
+    private final Map<String, Class<?>> ruleNames = new HashMap<>();
 
 
     /**
@@ -386,6 +386,15 @@ public class VolcanoPlanner extends AbstractAlgPlanner {
     }
 
 
+    /** Whether a temporary rule can use its description without conflicting with this planner's rules. */
+    public boolean isRuleNameAvailable( AlgOptRule rule ) {
+        String name = rule.toString();
+        Class<?> owner = ruleNames.get( name );
+        AlgOptRule existing = getRuleByDescription( name );
+        return (owner == null || owner == rule.getClass()) && (existing == null || existing.equals( rule ));
+    }
+
+
     @Override
     public boolean addRule( AlgOptRule rule, VolcanoPlannerPhase phase ) {
         if ( ruleSet.contains( rule ) ) {
@@ -402,19 +411,16 @@ public class VolcanoPlanner extends AbstractAlgPlanner {
         if ( locked ) {
             return false;
         }
-        if ( ruleSet.contains( rule ) ) {
+        if ( !ruleSet.add( rule ) ) {
             // Rule already exists.
             return false;
         }
-        final boolean added = ruleSet.add( rule );
-        assert added;
 
         final String ruleName = rule.toString();
-        if ( ruleNames.put( ruleName, rule.getClass() ) ) {
-            Set<Class<?>> x = ruleNames.get( ruleName );
-            if ( x.size() > 1 ) {
-                throw new GenericRuntimeException( "Rule description '" + ruleName + "' is not unique; classes: " + x );
-            }
+        Class<?> owner = ruleNames.putIfAbsent( ruleName, rule.getClass() );
+        if ( owner != null && owner != rule.getClass() ) {
+            ruleSet.remove( rule );
+            throw new GenericRuntimeException( "Rule description '" + ruleName + "' is not unique; classes: " + List.of( owner, rule.getClass() ) );
         }
 
         mapRuleDescription( rule );

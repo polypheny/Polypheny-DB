@@ -46,12 +46,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.core.Join;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.JoinInfo;
 import org.polypheny.db.algebra.core.SemiJoin;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
+import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.metadata.AlgColumnOrigin;
 import org.polypheny.db.algebra.metadata.AlgMdUtil;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
@@ -65,6 +67,7 @@ import org.polypheny.db.plan.AlgOptCost;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
 import org.polypheny.db.plan.AlgOptUtil;
+import org.polypheny.db.plan.volcano.AlgSubset;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexIndexRef;
@@ -253,7 +256,7 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
      */
     private void findRemovableSelfJoins( AlgMetadataQuery mq, LoptMultiJoin multiJoin ) {
         // Candidates for self-joins must be simple factors
-        Map<Integer, Entity> simpleFactors = getSimpleFactors( mq, multiJoin );
+        Map<Integer, Entity> simpleFactors = getSimpleFactors( multiJoin );
 
         // See if a simple factor is repeated and therefore potentially is part of a self-join.  Restrict each factor to at most one self-join.
         final List<Entity> repeatedTables = new ArrayList<>();
@@ -268,7 +271,7 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
             for ( int j = i + 1; j < factors.length; j++ ) {
                 int leftFactor = factors[i];
                 int rightFactor = factors[j];
-                if ( simpleFactors.get( leftFactor ).id == simpleFactors.get( rightFactor ).id ) {
+                if ( simpleFactors.get( leftFactor ).equals( simpleFactors.get( rightFactor ) ) ) {
                     selfJoinPairs.put( leftFactor, rightFactor );
                     repeatedTables.add( simpleFactors.get( leftFactor ) );
                     break;
@@ -299,7 +302,7 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
      * @param multiJoin join factors being optimized
      * @return map consisting of the simple factors and the tables they correspond
      */
-    private Map<Integer, Entity> getSimpleFactors( AlgMetadataQuery mq, LoptMultiJoin multiJoin ) {
+    private Map<Integer, Entity> getSimpleFactors( LoptMultiJoin multiJoin ) {
         final Map<Integer, Entity> returnList = new HashMap<>();
 
         // Loop through all join factors and locate the ones where each column referenced from the factor is not derived and originates from the same underlying table.  Also, discard factors that
@@ -312,13 +315,24 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
                 continue;
             }
             final AlgNode alg = multiJoin.getJoinFactor( factIdx );
-            final Entity table = mq.getTableOrigin( alg );
+            final Entity table = simpleTable( alg );
             if ( table != null ) {
                 returnList.put( factIdx, table );
             }
         }
 
         return returnList;
+    }
+
+
+    /** A self-join may substitute columns only when both inputs read the same base rows. */
+    private static Entity simpleTable( AlgNode factor ) {
+        AlgNode input = factor instanceof AlgSubset subset ? subset.getOriginal() : factor;
+        if ( input instanceof LogicalRelProject project && project.getProjects().stream().allMatch( RexIndexRef.class::isInstance ) ) {
+            AlgNode child = project.getInput();
+            input = child instanceof AlgSubset subset ? subset.getOriginal() : child;
+        }
+        return input instanceof LogicalRelScan scan ? scan.getEntity() : null;
     }
 
 
@@ -1509,15 +1523,12 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
 
         // Make sure the join is between the same simple factor
         final AlgMetadataQuery mq = joinRel.getCluster().getMetadataQuery();
-        final Entity leftTable = mq.getTableOrigin( left );
+        final Entity leftTable = simpleTable( left );
         if ( leftTable == null ) {
             return false;
         }
-        final Entity rightTable = mq.getTableOrigin( right );
-        if ( rightTable == null ) {
-            return false;
-        }
-        if ( leftTable.id != rightTable.id ) {
+        final Entity rightTable = simpleTable( right );
+        if ( !leftTable.equals( rightTable ) ) {
             return false;
         }
 
@@ -1536,7 +1547,14 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
      * @return true if the equality join keys are the same and unique
      */
     private static boolean areSelfJoinKeysUnique( AlgMetadataQuery mq, AlgNode leftRel, AlgNode rightRel, RexNode joinFilters ) {
+        // Null-safe equality can match several rows on a unique nullable key.
+        if ( AlgOptUtil.conjunctions( joinFilters ).stream().anyMatch( predicate -> predicate.getKind() != Kind.EQUALS ) ) {
+            return false;
+        }
         final JoinInfo joinInfo = JoinInfo.of( leftRel, rightRel, joinFilters );
+        if ( !joinInfo.isEqui() || joinInfo.leftKeys.isEmpty() ) {
+            return false;
+        }
 
         // Make sure each key on the left maps to the same simple column as the corresponding key on the right
         for ( IntPair pair : joinInfo.pairs() ) {
@@ -1548,7 +1566,8 @@ public class LoptOptimizeJoinRule extends AlgOptRule {
             if ( rightOrigin == null ) {
                 return false;
             }
-            if ( leftOrigin.getOriginColumnOrdinal() != rightOrigin.getOriginColumnOrdinal() ) {
+            if ( !leftOrigin.getOriginTable().equals( rightOrigin.getOriginTable() )
+                    || leftOrigin.getOriginColumnOrdinal() != rightOrigin.getOriginColumnOrdinal() ) {
                 return false;
             }
         }

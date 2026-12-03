@@ -48,7 +48,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -130,7 +129,6 @@ public abstract class SqlImplementor {
 
     public final SqlDialect dialect;
     protected final Set<String> aliasSet = new LinkedHashSet<>();
-    protected final Map<String, SqlNode> ordinalMap = new HashMap<>();
 
     protected final Map<CorrelationId, Context> correlTableMap = new HashMap<>();
 
@@ -978,10 +976,6 @@ public abstract class SqlImplementor {
                 final List<AlgDataTypeField> fields = alias.getValue().getFields();
                 if ( ordinal < fields.size() ) {
                     AlgDataTypeField field = fields.get( ordinal );
-                    final SqlNode mappedSqlNode = ordinalMap.get( field.getName().toLowerCase( Locale.ROOT ) );
-                    if ( mappedSqlNode != null ) {
-                        return mappedSqlNode;
-                    }
                     String physicalColumnName = field.getName();
                     if ( field.getPhysicalName() != null ) {
                         physicalColumnName = field.getPhysicalName();

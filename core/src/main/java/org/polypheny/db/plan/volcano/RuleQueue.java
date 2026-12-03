@@ -49,10 +49,10 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgNodes;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
@@ -94,11 +94,6 @@ class RuleQueue {
      * added to the appropriate PhaseMatchList(s). As the planner completes phases, the matching entry is removed from this list to avoid unused work.
      */
     final Map<VolcanoPlannerPhase, PhaseMatchList> matchListMap = new EnumMap<>( VolcanoPlannerPhase.class );
-
-    /**
-     * Sorts rule-matches into decreasing order of importance.
-     */
-    private static final Comparator<VolcanoRuleMatch> MATCH_COMPARATOR = new RuleMatchImportanceComparator();
 
     private final VolcanoPlanner planner;
 
@@ -275,11 +270,9 @@ class RuleQueue {
         subsetImportances.put( subset, importance );
 
         for ( PhaseMatchList matchList : matchListMap.values() ) {
-            Multimap<AlgSubset, VolcanoRuleMatch> algMatchMap = matchList.matchMap;
-            if ( algMatchMap.containsKey( subset ) ) {
-                for ( VolcanoRuleMatch match : algMatchMap.get( subset ) ) {
-                    match.clearCachedImportance();
-                }
+            for ( QueuedMatch entry : matchList.matchMap.get( subset ) ) {
+                entry.match.clearCachedImportance();
+                matchList.invalidate( entry );
             }
         }
     }
@@ -336,8 +329,7 @@ class RuleQueue {
             }
 
             LOGGER.trace( "{} Rule-match queued: {}", matchList.phase.toString(), matchName );
-            matchList.list.add( match );
-            matchList.matchMap.put( planner.getSubset( match.algs[0] ), match );
+            matchList.add( match, planner.getSubset( match.algs[0] ) );
         }
     }
 
@@ -423,40 +415,20 @@ class RuleQueue {
             throw new AssertionError( "Used match list for phase " + phase + " after phase complete" );
         }
 
-        final List<VolcanoRuleMatch> matchList = phaseMatchList.list;
         VolcanoRuleMatch match;
         for ( ; ; ) {
-            if ( matchList.isEmpty() ) {
+            planner.checkCancel();
+            QueuedMatch next = phaseMatchList.poll( planner );
+            if ( next == null ) {
                 return null;
             }
+            match = next.match;
             if ( LOGGER.isTraceEnabled() ) {
-                matchList.sort( MATCH_COMPARATOR );
-                match = matchList.remove( 0 );
-
-                StringBuilder b = new StringBuilder();
-                b.append( "Sorted rule queue:" );
-                for ( VolcanoRuleMatch match2 : matchList ) {
-                    final double importance = match2.computeImportance();
-                    b.append( "\n" );
-                    b.append( match2 );
-                    b.append( " importance " );
-                    b.append( importance );
+                StringBuilder b = new StringBuilder( "Sorted rule queue:" );
+                for ( QueuedMatch entry : phaseMatchList.ranked ) {
+                    b.append( "\n" ).append( entry.match ).append( " importance " ).append( entry.importance );
                 }
-
                 LOGGER.trace( b.toString() );
-            } else {
-                // If we're not tracing, it's not worth the effort of sorting the list to find the minimum.
-                match = null;
-                int bestPos = -1;
-                int i = -1;
-                for ( VolcanoRuleMatch match2 : matchList ) {
-                    ++i;
-                    if ( match == null || MATCH_COMPARATOR.compare( match2, match ) < 0 ) {
-                        bestPos = i;
-                        match = match2;
-                    }
-                }
-                match = matchList.remove( bestPos );
             }
 
             if ( skipMatch( match ) ) {
@@ -468,8 +440,6 @@ class RuleQueue {
 
         // A rule match's digest is composed of the operand AlgNodes' digests, which may have changed if sets have merged since the rule match was enqueued.
         match.recomputeDigest();
-
-        phaseMatchList.matchMap.remove( planner.getSubset( match.algs[0] ), match );
 
         LOGGER.debug( "Pop match: {}", match );
         return match;
@@ -597,25 +567,33 @@ class RuleQueue {
     }
 
 
-    /**
-     * Compares {@link VolcanoRuleMatch} objects according to their importance. Matches which are more important collate earlier.
-     * Ties are adjudicated by comparing the {@link AlgNode#getId id}s of the relational expressions matched.
-     */
-    private static class RuleMatchImportanceComparator implements Comparator<VolcanoRuleMatch> {
+    /** A match retains its insertion order within the phase even when its importance changes. */
+    private static final class QueuedMatch implements Comparable<QueuedMatch> {
+
+        final VolcanoRuleMatch match;
+        final AlgSubset subset;
+        final long sequence;
+        double importance;
+        boolean ranked;
+
+
+        QueuedMatch( VolcanoRuleMatch match, AlgSubset subset, long sequence ) {
+            this.match = match;
+            this.subset = subset;
+            this.sequence = sequence;
+        }
+
 
         @Override
-        public int compare( VolcanoRuleMatch match1, VolcanoRuleMatch match2 ) {
-            double imp1 = match1.getImportance();
-            double imp2 = match2.getImportance();
-            int c = Double.compare( imp1, imp2 );
-            if ( c != 0 ) {
-                return -c;
+        public int compareTo( QueuedMatch other ) {
+            int c = Double.compare( other.importance, importance );
+            if ( c == 0 ) {
+                c = other.match.rule.getClass().getName().compareTo( match.rule.getClass().getName() );
             }
-            c = match1.rule.getClass().getName().compareTo( match2.rule.getClass().getName() );
-            if ( c != 0 ) {
-                return -c;
+            if ( c == 0 ) {
+                c = AlgNodes.compareAlgs( other.match.algs, match.algs );
             }
-            return -AlgNodes.compareAlgs( match1.algs, match2.algs );
+            return c != 0 ? c : Long.compare( sequence, other.sequence );
         }
 
     }
@@ -631,26 +609,11 @@ class RuleQueue {
          */
         final VolcanoPlannerPhase phase;
 
-        /**
-         * Current list of VolcanoRuleMatches for this phase. New rule-matches are appended to the end of this list. When removing a rule-match, the list is sorted and the highest
-         * importance rule-match removed. It is important for performance that this list remain mostly sorted.
-         *
-         * Use a {@link ArrayList} because {@link java.util.ArrayList} does not implement remove(0) efficiently.
-         * NOTE DL: This seems to generate a lot of overhead (especially on retrieval), not sure if the above claim is correct
-         * and even if it is necessary for the used task
-         */
-        final List<VolcanoRuleMatch> list = new LinkedList<>();
-
-        /**
-         * A set of rule-match names contained in {@link #list}. Allows fast detection of duplicate rule-matches.
-         */
-        final Set<String> names = new HashSet<>();
-
-        /**
-         * Multi-map of RelSubset to VolcanoRuleMatches. Used to {@link VolcanoRuleMatch#clearCachedImportance() clear} the rule-match's cached importance when the importance of a related
-         * RelSubset is modified (e.g., due to invocation of {@link RuleQueue#boostImportance(Collection, double)}).
-         */
-        final Multimap<AlgSubset, VolcanoRuleMatch> matchMap = HashMultimap.create();
+        private final TreeSet<QueuedMatch> ranked = new TreeSet<>();
+        private final List<QueuedMatch> unranked = new ArrayList<>();
+        private final Multimap<AlgSubset, QueuedMatch> matchMap = HashMultimap.create();
+        private final Set<String> names = new HashSet<>();
+        private long sequence;
 
 
         PhaseMatchList( VolcanoPlannerPhase phase ) {
@@ -658,8 +621,45 @@ class RuleQueue {
         }
 
 
+        private void add( VolcanoRuleMatch match, AlgSubset subset ) {
+            QueuedMatch entry = new QueuedMatch( match, subset, sequence++ );
+            unranked.add( entry );
+            matchMap.put( subset, entry );
+        }
+
+
+        private void invalidate( QueuedMatch entry ) {
+            if ( entry.ranked ) {
+                ranked.remove( entry );
+                entry.ranked = false;
+                unranked.add( entry );
+            }
+        }
+
+
+        private QueuedMatch poll( VolcanoPlanner planner ) {
+            // New matches may be registered before their subset costs settle. Rank them on demand.
+            while ( !unranked.isEmpty() ) {
+                if ( (unranked.size() & 255) == 0 ) {
+                    planner.checkCancel();
+                }
+                QueuedMatch entry = unranked.remove( unranked.size() - 1 );
+                entry.importance = entry.match.getImportance();
+                ranked.add( entry );
+                entry.ranked = true;
+            }
+            QueuedMatch next = ranked.pollFirst();
+            if ( next != null ) {
+                matchMap.remove( next.subset, next );
+            }
+            return next;
+        }
+
+
         void clear() {
-            list.clear();
+            ranked.clear();
+            unranked.clear();
+            sequence = 0;
             names.clear();
             matchMap.clear();
         }

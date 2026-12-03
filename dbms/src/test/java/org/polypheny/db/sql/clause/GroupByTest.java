@@ -98,6 +98,44 @@ public class GroupByTest {
 
 
     @Test
+    public void enumerableSumDistinguishesEmptyInputFromZero() {
+        String sums = "SELECT SUM(n), \"$SUM0\"(n), COUNT(n) FROM ";
+        TestHelper.executeSql(
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( sums + "(VALUES (1, 21), (2, 4)) AS v(k, n) WHERE k > 4" ),
+                        List.<Object[]>of( new Object[]{ null, 0, 0 } ) ),
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( "SELECT SUM(n), COUNT(n) FROM (VALUES (CAST(NULL AS DECIMAL(12,2)))) AS v(n)" ),
+                        List.<Object[]>of( new Object[]{ null, 0 } ) ),
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( sums + "(VALUES (0.25), (CAST(NULL AS DECIMAL(12,2))), (-0.25)) AS v(n)" ),
+                        List.<Object[]>of( new Object[]{ 0, 0, 2 } ) )
+        );
+    }
+
+
+    @Test
+    public void correlatedExistsPreservesCartesianMultiplicityAndEmptyInputs() {
+        String count = "SELECT COUNT(*) FROM TestTableB a ";
+        String exists = " WHERE EXISTS (SELECT * FROM TestTableB d WHERE d.id = a.id AND d.frequencies <> a.frequencies)";
+        TestHelper.executeSql(
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( count + "CROSS JOIN TestTableB b CROSS JOIN TestTableB c" + exists ),
+                        List.<Object[]>of( new Object[]{ 180 } ) ),
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( count + "CROSS JOIN (SELECT * FROM TestTableB WHERE id = -6) empty_side CROSS JOIN TestTableB c" + exists ),
+                        List.<Object[]>of( new Object[]{ 0 } ) ),
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( count + "JOIN TestTableB b ON b.frequencies = a.frequencies + 4" + exists ),
+                        List.<Object[]>of( new Object[]{ 2 } ) ),
+                ( c, s ) -> TestHelper.checkResultSet(
+                        s.executeQuery( count + "LEFT JOIN TestTableB b ON b.frequencies = a.frequencies + 4" + exists ),
+                        List.<Object[]>of( new Object[]{ 5 } ) )
+        );
+    }
+
+
+    @Test
     public void groupByTest() throws SQLException {
         try ( TestHelper.JdbcConnection polyphenyDbConnection = new TestHelper.JdbcConnection( true ) ) {
             Connection connection = polyphenyDbConnection.getConnection();

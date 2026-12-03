@@ -39,6 +39,7 @@ import com.google.common.cache.CacheLoader;
 import com.google.common.cache.LoadingCache;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Lists;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.nio.charset.Charset;
@@ -159,7 +160,7 @@ public abstract class AlgDataTypeFactoryImpl implements AlgDataTypeFactory {
 
     @Override
     public AlgDataType createStructType( StructKind kind, final List<Long> ids, final List<AlgDataType> types, final List<String> fieldNames ) {
-        return createStructType( kind, ids, types, fieldNames, ImmutableList.copyOf( fieldNames ) );
+        return createStructType( kind, ids, types, fieldNames, fieldNames );
     }
 
 
@@ -173,12 +174,13 @@ public abstract class AlgDataTypeFactoryImpl implements AlgDataTypeFactory {
 
     @Override
     public final AlgDataType createStructType( final List<? extends AlgDataTypeField> fields ) {
+        // Look up the fields without materializing four column lists. Only a retained key needs copies.
         return canonize(
                 StructKind.FULLY_QUALIFIED,
-                fields.stream().map( AlgDataTypeField::getId ).collect( Collectors.toList() ),
-                fields.stream().map( AlgDataTypeField::getName ).collect( Collectors.toList() ),
-                fields.stream().map( AlgDataTypeField::getPhysicalName ).collect( Collectors.toList() ),
-                fields.stream().map( AlgDataTypeField::getType ).collect( Collectors.toList() ) );
+                Lists.transform( fields, AlgDataTypeField::getId ),
+                Lists.transform( fields, AlgDataTypeField::getName ),
+                Lists.transform( fields, AlgDataTypeField::getPhysicalName ),
+                Lists.transform( fields, AlgDataTypeField::getType ) );
     }
 
 
@@ -357,10 +359,13 @@ public abstract class AlgDataTypeFactoryImpl implements AlgDataTypeFactory {
         final ImmutableList<String> names2 = ImmutableList.copyOf( names );
         final ImmutableList<AlgDataType> types2 = ImmutableList.copyOf( types );
         final List<Long> ids2 = new ArrayList<>( ids );
+        // Physical names, like IDs, may be null. Neither caller-owned list may escape into CACHE.
+        final List<String> physicalNames2 = physicalNames == names ? names2 : new ArrayList<>( physicalNames );
+        final Key key = new Key( kind, ids2, names2, physicalNames2, types2 );
         if ( skipCache ) {
-            return keyToType( new Key( kind, ids2, names2, physicalNames, types2 ) );
+            return keyToType( key );
         } else {
-            return CACHE.getUnchecked( new Key( kind, ids2, names2, physicalNames, types2 ) );
+            return CACHE.getUnchecked( key );
         }
     }
 

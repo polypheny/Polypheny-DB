@@ -23,6 +23,7 @@ import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
@@ -63,11 +64,13 @@ import org.polypheny.db.nodes.Node;
 import org.polypheny.db.runtime.PolyphenyDbContextException;
 import org.polypheny.db.sql.DiffTestCase;
 import org.polypheny.db.sql.SqlLanguageDependent;
+import org.polypheny.db.sql.SqlProcessor;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlInsert;
 import org.polypheny.db.sql.language.SqlIntervalQualifier;
 import org.polypheny.db.sql.language.SqlNode;
+import org.polypheny.db.sql.language.SqlSelect;
 import org.polypheny.db.sql.language.SqlSetOption;
 import org.polypheny.db.sql.language.dialect.AnsiSqlDialect;
 import org.polypheny.db.sql.language.dialect.PolyphenyDbSqlDialect;
@@ -91,6 +94,27 @@ import org.polypheny.db.util.temporal.TimeUnit;
  * To reuse this test for an extension parser, implement the {@link #parserImplFactory()} method to return the extension parser implementation.
  */
 public class SqlParserTest extends SqlLanguageDependent {
+
+    @Test
+    public void preparedSelectRetainsPrivateSyntax() {
+        SqlProcessor processor = new SqlProcessor();
+        String sql = "SELECT amount FROM lineitem WHERE id = ? AND amount > ?";
+        SqlSelect original = (SqlSelect) processor.parseSingle( sql );
+        String expected = original.toString();
+        var factory = processor.prepareIndexedSyntax( sql, original );
+        assertNotNull( factory );
+        ((SqlIdentifier) original.getSqlSelectList().get( 0 )).setNames( List.of( "expanded" ), null );
+        SqlSelect first = (SqlSelect) factory.get();
+        assertEquals( expected, first.toString() );
+        first.setWhere( null );
+        ((SqlIdentifier) first.getSqlSelectList().get( 0 )).setNames( List.of( "other" ), null );
+        assertEquals( expected, factory.get().toString() );
+
+        assertNull( processor.prepareIndexedSyntax( sql + "; SELECT 1", original ) );
+        String aggregate = "SELECT SUM(amount) FROM lineitem";
+        assertNull( processor.prepareIndexedSyntax( aggregate, processor.parseSingle( aggregate ) ) );
+    }
+
 
     /**
      * List of reserved keywords.

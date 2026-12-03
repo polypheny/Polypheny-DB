@@ -42,7 +42,6 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.function.Function;
@@ -619,17 +618,11 @@ public abstract class AlgToSqlConverter extends SqlImplementor implements AlgPro
 
     @Override
     public void addSelect( List<SqlNode> selectList, SqlNode node, AlgDataType rowType ) {
-        //String name = rowType.getFieldNames().get( selectList.size() );
-        String name = rowType.getFields().get( selectList.size() ).getPhysicalName();
-        if ( name == null ) {
-            name = rowType.getFields().get( selectList.size() ).getName();
-        }
+        AlgDataTypeField field = rowType.getFields().get( selectList.size() );
+        String name = field.getPhysicalName() == null ? field.getName() : field.getPhysicalName();
         String alias = SqlValidatorUtil.getAlias( node, -1 );
-        final String lowerName = name.toLowerCase( Locale.ROOT );
-        if ( lowerName.startsWith( "expr$" ) ) {
-            // Put it in ordinalMap
-            ordinalMap.put( lowerName, node );
-        } else if ( alias == null || !alias.equals( name ) ) {
+        // Outer query blocks must reference the projected column, including generated EXPR$ names.
+        if ( !name.equals( alias ) ) {
             node = as( node, name );
         }
         selectList.add( node );

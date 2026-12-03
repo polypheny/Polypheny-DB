@@ -85,6 +85,48 @@ public class SelectTest {
 
 
     @Test
+    public void groupByUnnamedInnerAggregate() throws SQLException {
+        String sql = "SELECT n, COUNT(*) FROM (SELECT category, COUNT(*) FROM TableC GROUP BY category) AS t(k, n) GROUP BY n ORDER BY n";
+        try ( JdbcConnection connection = new JdbcConnection( true );
+                Statement statement = connection.getConnection().createStatement();
+                ResultSet rows = statement.executeQuery( sql ) ) {
+            TestHelper.checkResultSet( rows, ImmutableList.of( new Object[]{ 1L, 1L }, new Object[]{ 2L, 1L } ), true );
+        }
+    }
+
+
+    @Test
+    public void sixWayJoinPreservesNullExtendedRowsAndMultiplicity() throws SQLException {
+        String sql = "SELECT a.id, COUNT(c.id), COUNT(d.id) FROM TableA a "
+                + "JOIN TableA a2 ON a.id = a2.id JOIN TableA a3 ON a2.id = a3.id "
+                + "LEFT JOIN TableC c ON c.category = 'AB' AND a3.id = 15 "
+                + "LEFT JOIN TableB b ON b.id = c.id LEFT JOIN TableB d ON d.id = b.id "
+                + "GROUP BY a.id ORDER BY a.id";
+        try ( JdbcConnection connection = new JdbcConnection( true );
+                Statement statement = connection.getConnection().createStatement();
+                ResultSet rows = statement.executeQuery( sql ) ) {
+            TestHelper.checkResultSet( rows, ImmutableList.of(
+                    new Object[]{ 12, 0L, 0L }, new Object[]{ 15, 2L, 2L }, new Object[]{ 99, 0L, 0L } ), true );
+        }
+    }
+
+
+    @Test
+    public void multiJoinPreservesColumnsFromDifferentLookupTables() {
+        String sql = """
+                SELECT x.label, y.category
+                FROM (SELECT a.id, b.name AS label FROM TableA a JOIN TableB b ON a.id = b.id ORDER BY a.id FETCH FIRST 2 ROWS ONLY) x
+                JOIN (SELECT a.id, c.category FROM TableA a JOIN TableC c ON a.id = c.id ORDER BY a.id FETCH FIRST 2 ROWS ONLY) y ON x.id = y.id
+                JOIN TableA p ON x.id = p.id
+                JOIN TableB q ON q.id = p.id
+                JOIN TableC r ON r.id = q.id
+                """;
+        TestHelper.executeSql( ( c, s ) -> TestHelper.checkResultSet( s.executeQuery( sql ),
+                List.<Object[]>of( new Object[]{ "Name2", "AB" } ) ) );
+    }
+
+
+    @Test
     public void selectNullTest() throws SQLException {
         String select = "SELECT NULL";
 
