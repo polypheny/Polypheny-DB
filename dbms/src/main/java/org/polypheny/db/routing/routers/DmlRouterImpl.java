@@ -18,6 +18,7 @@ package org.polypheny.db.routing.routers;
 
 
 import com.google.common.collect.ImmutableList;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -40,6 +41,7 @@ import org.polypheny.db.algebra.core.common.Modify.Operation;
 import org.polypheny.db.algebra.core.document.DocumentScan;
 import org.polypheny.db.algebra.core.lpg.LpgScan;
 import org.polypheny.db.algebra.core.relational.RelModify;
+import org.polypheny.db.algebra.enumerable.EnumerableValues;
 import org.polypheny.db.algebra.logical.common.LogicalBatchIterator;
 import org.polypheny.db.algebra.logical.common.LogicalConditionalExecute;
 import org.polypheny.db.algebra.logical.common.LogicalConstraintEnforcer;
@@ -660,6 +662,12 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
                 case SOURCE -> new GenericRuntimeException( "The collection '%s' is provided by a data source which does not support data modification.", collection.name );
                 case VIEW, MATERIALIZED_VIEW -> new GenericRuntimeException( "Polypheny-DB does not support modifying views." );
             };
+        }
+
+        if ( alg.operation == Operation.UPDATE && alg.updates.isEmpty() && alg.removes.isEmpty() && alg.renames.isEmpty() ) {
+            AlgDataType rowType = alg.getTupleType();
+            RexLiteral zero = alg.getCluster().getRexBuilder().makeExactLiteral( BigDecimal.ZERO, rowType.getFields().get( 0 ).getType() );
+            return EnumerableValues.create( alg.getCluster(), rowType, ImmutableList.of( ImmutableList.of( zero ) ) );
         }
 
         List<AlgNode> modifies = new ArrayList<>();

@@ -59,11 +59,17 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
     static {
         // Arithmetic
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.DIVIDE ), "$divide" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_ADD ), "$add" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_DIVIDE ), "$divide" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_MOD ), "$mod" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MQL_POWER ), "$pow" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MULTIPLY ), "$multiply" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MULTIPLY ), "$multiply" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MOD ), "$mod" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.PLUS ), "$add" );
         MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.PLUS ), "$add" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.MINUS ), "$subtract" );
+        MONGO_OPERATORS.put( OperatorRegistry.get( QueryLanguage.from( "mql" ), OperatorName.MINUS ), "$subtract" );
         // Boolean
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.AND ), "$and" );
         MONGO_OPERATORS.put( OperatorRegistry.get( OperatorName.OR ), "$or" );
@@ -110,6 +116,11 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
     }
 
 
+    public BsonValue translate( RexNode node ) {
+        return BsonArray.parse( "[" + node.accept( this ) + "]" ).get( 0 );
+    }
+
+
     @Override
     public String visitLiteral( RexLiteral literal ) {
         if ( literal.getValue() == null ) {
@@ -124,7 +135,8 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
     @Override
     public String visitDynamicParam( RexDynamicParam dynamicParam ) {
-        return new BsonDynamic( dynamicParam ).toJson();
+        String value = new BsonDynamic( dynamicParam ).toJson();
+        return model == DataModel.DOCUMENT && implementor.isDML() ? "{$literal:" + value + "}" : value;
     }
 
 
@@ -140,18 +152,38 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
     @Override
     public String visitNameRef( RexNameRef nameRef ) {
-        return MongoRules.maybeQuote( "$" + nameRef.name );
+        return PolyString.of( "$" + nameRef.name ).toQuotedJson();
     }
 
 
     @Override
     public String visitCall( RexCall call ) {
+        OperatorName operator = call.getOperator().getOperatorName();
+        if ( operator != null && OperatorName.MQL_EXPR_COMPARISONS.contains( operator ) ) {
+            return "{\"" + expressionComparisonOperator( call.getKind() ) + "\":[" + call.operands.stream()
+                    .map( this::serializeExpressionOperand ).collect( Collectors.joining( ", " ) ) + "]}";
+        }
+        if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_SUM ) {
+            return "{\"$sum\":" + serializeExpressionOperand( call.operands.get( 0 ) ) + "}";
+        }
         if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_QUERY_VALUE ) {
             RexNameRef field = (RexNameRef) call.operands.get( 0 );
             BsonValue reference = MongoRules.translateExprFieldReference( implementor.getTupleType(), field );
             return reference.isDocument()
                     ? reference.asDocument().toJson()
                     : PolyString.of( reference.asString().getValue() ).toQuotedJson();
+        }
+        if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_DOCUMENT ) {
+            var names = ((RexLiteral) call.operands.get( 0 )).getValue().asList();
+            BsonDocument result = new BsonDocument();
+            for ( int i = 0; i < names.size(); i++ ) {
+                result.put( names.get( i ).asString().value,
+                        BsonArray.parse( "[" + serializeExpressionOperand( call.operands.get( i + 1 ) ) + "]" ).get( 0 ) );
+            }
+            return result.toJson();
+        }
+        if ( call.getOperator().getOperatorName() == OperatorName.MQL_EXPR_ARRAY ) {
+            return "[" + call.operands.stream().map( this::serializeExpressionOperand ).collect( Collectors.joining( ", " ) ) + "]";
         }
         String name = MongoRules.isItem( call );
         if ( name != null ) {
@@ -261,6 +293,25 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
     }
 
 
+    public static String expressionComparisonOperator( Kind kind ) {
+        return switch ( kind ) {
+            case EQUALS -> "$eq";
+            case NOT_EQUALS -> "$ne";
+            case LESS_THAN -> "$lt";
+            case LESS_THAN_OR_EQUAL -> "$lte";
+            case GREATER_THAN -> "$gt";
+            case GREATER_THAN_OR_EQUAL -> "$gte";
+            default -> throw new IllegalArgumentException( "Not an MQL expression comparison: " + kind );
+        };
+    }
+
+
+    private String serializeExpressionOperand( RexNode operand ) {
+        String expression = operand.accept( this );
+        return operand instanceof RexDynamicParam && !implementor.isDML() ? "{$literal:" + expression + "}" : expression;
+    }
+
+
     public String handleSpecialCases( RexCall call ) {
         if ( call.getType().getPolyType() == PolyType.ARRAY ) {
             BsonArray array = new BsonArray();
@@ -274,11 +325,8 @@ public class RexToMongoTranslator extends RexVisitorImpl<String> {
 
             return "{\"$arrayElemAt\":[" + left + "," + right + "]}";
         } else if ( call.isA( Kind.MQL_SLICE ) ) {
-            String left = call.operands.get( 0 ).accept( this );
-            String skip = call.operands.get( 1 ).accept( this );
-            String return_ = call.operands.get( 2 ).accept( this );
-
-            return "{\"$slice\":[ " + left + "," + skip + "," + return_ + "]}";
+            return "{\"$slice\":[" + call.operands.stream()
+                    .map( this::serializeExpressionOperand ).collect( Collectors.joining( ", " ) ) + "]}";
         } else if ( call.isA( Kind.MQL_EXCLUDE ) ) {
             String parent = implementor
                     .getTupleType()

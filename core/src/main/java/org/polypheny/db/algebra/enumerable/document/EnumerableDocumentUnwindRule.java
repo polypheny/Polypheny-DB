@@ -37,7 +37,8 @@ public class EnumerableDocumentUnwindRule extends ConverterRule {
         LogicalDocumentUnwind unwind = (LogicalDocumentUnwind) alg;
         AlgTraitSet out = unwind.getTraitSet().replace( EnumerableConvention.INSTANCE );
 
-        return new EnumerableDocumentUnwind( unwind.getCluster(), out, AlgOptRule.convert( unwind.getInput(), out ), unwind.path );
+        return new EnumerableDocumentUnwind( unwind.getCluster(), out, AlgOptRule.convert( unwind.getInput(), out ),
+                unwind.path, unwind.preserveNullAndEmptyArrays, unwind.includeArrayIndex );
     }
 
 }

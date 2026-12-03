@@ -18,8 +18,9 @@ package org.polypheny.db.adapter.mongodb.rules;
 
 
 import com.google.common.collect.ImmutableList;
-import java.util.ArrayList;
 import java.util.List;
+import org.bson.BsonDocument;
+import org.bson.BsonInt32;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.adapter.mongodb.MongoAlg;
 import org.polypheny.db.algebra.AlgCollation;
@@ -35,7 +36,6 @@ import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
-import org.polypheny.db.util.Util;
 
 
 /**
@@ -52,7 +52,7 @@ public class MongoSort extends Sort implements MongoAlg {
 
     @Override
     public Sort copy( AlgTraitSet traitSet, AlgNode newInput, AlgCollation newCollation, ImmutableList<RexNode> fieldExps, RexNode offset, RexNode fetch ) {
-        return new MongoSort( getCluster(), traitSet, newInput, collation, fieldExps, offset, fetch );
+        return new MongoSort( getCluster(), traitSet, newInput, newCollation, fieldExps, offset, fetch );
     }
 
 
@@ -66,7 +66,7 @@ public class MongoSort extends Sort implements MongoAlg {
     public void implement( Implementor implementor ) {
         implementor.visitChild( 0, getInput() );
         if ( !collation.getFieldCollations().isEmpty() ) {
-            final List<String> keys = new ArrayList<>();
+            BsonDocument keys = new BsonDocument();
             final List<AlgDataTypeField> fields = getTupleType().getFields();
             for ( AlgFieldCollation fieldCollation : collation.getFieldCollations() ) {
                 String name;
@@ -74,16 +74,12 @@ public class MongoSort extends Sort implements MongoAlg {
                     name = rexNameRef.getName();
                 } else {
                     // for relational cases
-                    name = fields.get( fieldCollation.getFieldIndex() ).getName();
+                    name = MongoRules.adjustName( MongoRules.maybeFix( fields.get( fieldCollation.getFieldIndex() ).getName() ) );
                 }
 
-                // we can only sort by field not by db.collection.field
-                String[] splits = name.split( "\\." );
-                name = splits[splits.length - 1];
-                name = MongoRules.adjustName( name );
-                keys.add( name + ": " + direction( fieldCollation ) );
+                keys.put( name, new BsonInt32( direction( fieldCollation ) ) );
             }
-            implementor.add( null, "{$sort: " + Util.toString( keys, "{", ", ", "}" ) + "}" );
+            implementor.add( null, new BsonDocument( "$sort", keys ).toJson() );
         }
         if ( offset != null ) {
             implementor.add( null, "{$skip: " + ((RexLiteral) offset).getValue().toJson() + "}" );

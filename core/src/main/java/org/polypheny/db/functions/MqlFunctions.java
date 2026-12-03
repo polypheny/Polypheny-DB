@@ -19,27 +19,41 @@ package org.polypheny.db.functions;
 import static org.polypheny.db.functions.spatial.GeoDistanceFunctions.EARTH_RADIUS_M;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
+import java.util.function.BiPredicate;
+import java.util.function.BinaryOperator;
+import java.util.function.DoubleBinaryOperator;
 import java.util.function.Function;
 import java.util.function.IntPredicate;
+import java.util.function.LongBinaryOperator;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.calcite.linq4j.function.Function1;
 import org.apache.commons.lang3.NotImplementedException;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
+import org.bson.types.Decimal128;
 import org.locationtech.jts.geom.Coordinate;
 import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.Point;
 import org.locationtech.jts.geom.PrecisionModel;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.schema.document.DocumentUtil;
 import org.polypheny.db.type.PolyType;
@@ -51,12 +65,16 @@ import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
+import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyFloat;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
+import org.polypheny.db.type.entity.numerical.PolyLong;
 import org.polypheny.db.type.entity.relational.PolyMap;
 import org.polypheny.db.type.entity.spatial.GeometryTopologicalException;
 import org.polypheny.db.type.entity.spatial.InvalidGeometryException;
 import org.polypheny.db.type.entity.spatial.PolyGeometry;
+import org.polypheny.db.type.entity.temporal.PolyBsonTemporal;
+import org.polypheny.db.type.entity.temporal.PolyTimestamp;
 import org.polypheny.db.util.Pair;
 
 
@@ -65,6 +83,8 @@ import org.polypheny.db.util.Pair;
  */
 @Slf4j
 public class MqlFunctions {
+
+    private static final Pattern REGEX_OPTION_GROUP = Pattern.compile( "\\(\\?([idmsuxU]*)(?:-([idmsuxU]*))?([:)])" );
 
 
     private MqlFunctions() {
@@ -96,8 +116,194 @@ public class MqlFunctions {
     }
 
 
+    @SuppressWarnings("unused")
+    public static PolyNumber docExprSum( PolyValue value, PolyBoolean singletonArgumentList ) {
+        // A single argument can resolve to an array, regardless of how it was written.
+        if ( singletonArgumentList.value && value instanceof PolyList<?> arguments && arguments.size() == 1 ) {
+            value = arguments.get( 0 );
+        }
+        MqlNumericAccumulator accumulator = new MqlNumericAccumulator();
+        if ( value instanceof PolyList<?> list && list.value != null ) {
+            list.forEach( accumulator::add );
+        } else {
+            accumulator.add( value );
+        }
+        return accumulator.sum();
+    }
+
+
     private static boolean isUnsetValue( PolyValue value ) {
         return value instanceof PolyDocument document && document.isUnset;
+    }
+
+
+    private static boolean isNullish( PolyValue value ) {
+        return value == null || value.isNull() || isUnsetValue( value );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docAdd( PolyValue[] values ) {
+        MqlNumericAccumulator total = new MqlNumericAccumulator();
+        PolyValue date = null;
+        for ( PolyValue value : values ) {
+            if ( isNullish( value ) ) {
+                return PolyNull.NULL;
+            }
+            if ( value instanceof PolyTimestamp || value instanceof PolyBsonTemporal temporal && !temporal.logicalTimestamp ) {
+                if ( date != null ) {
+                    throw new GenericRuntimeException( "$add requires numbers or a single date" );
+                }
+                date = value;
+                total.add( PolyLong.of( temporalValue( value, false ) ) );
+            } else if ( value instanceof PolyNumber && !value.isTemporal() ) {
+                total.add( value );
+            } else {
+                throw new GenericRuntimeException( "$add requires numbers or a single date" );
+            }
+        }
+        if ( date == null ) {
+            return total.sum();
+        }
+        return date instanceof PolyBsonTemporal ? new PolyBsonTemporal( false, total.dateMillis() ) : PolyTimestamp.of( total.dateMillis() );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docDivide( PolyValue dividend, PolyValue divisor ) {
+        if ( isNullish( dividend ) || isNullish( divisor ) ) {
+            return PolyNull.NULL;
+        }
+        if ( !(dividend instanceof PolyNumber left) || !(divisor instanceof PolyNumber right) ) {
+            throw new GenericRuntimeException( "$divide requires numeric operands" );
+        }
+        boolean decimalResult = left instanceof PolyBigDecimal || right instanceof PolyBigDecimal;
+        boolean zeroDivisor = right instanceof PolyBigDecimal ? right.bigDecimalValue().signum() == 0 : right.doubleValue() == 0;
+        if ( zeroDivisor ) {
+            throw new GenericRuntimeException( "$divide cannot divide by zero" );
+        }
+        return decimalResult
+                ? PolyBigDecimal.of( decimal128Operand( left ).divide( decimal128Operand( right ), MathContext.DECIMAL128 ) )
+                : PolyDouble.of( left.doubleValue() / right.doubleValue() );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docMod( PolyValue dividend, PolyValue divisor ) {
+        if ( isNullish( dividend ) || isNullish( divisor ) ) {
+            return PolyNull.NULL;
+        }
+        if ( !(dividend instanceof PolyNumber left) || !(divisor instanceof PolyNumber right) || left.isTemporal() || right.isTemporal() ) {
+            throw new GenericRuntimeException( "$mod requires numeric operands" );
+        }
+        if ( left instanceof PolyBigDecimal || right instanceof PolyBigDecimal ) {
+            BigDecimal decimalDivisor = decimal128Operand( right );
+            if ( decimalDivisor.signum() == 0 ) {
+                throw new GenericRuntimeException( "$mod cannot divide by zero" );
+            }
+            return PolyBigDecimal.of( decimal128Operand( left ).remainder( decimalDivisor ).round( MathContext.DECIMAL128 ) );
+        }
+        double d = right.doubleValue();
+        if ( d == 0 ) {
+            throw new GenericRuntimeException( "$mod cannot divide by zero" );
+        }
+        // MongoDB 4.4 uses an integer remainder for an integral double divisor that fits in int32.
+        if ( isBinaryFloatingPoint( left ) || isBinaryFloatingPoint( right )
+                && (d != Math.rint( d ) || d < Integer.MIN_VALUE || d > Integer.MAX_VALUE) ) {
+            return PolyDouble.of( left.doubleValue() % d );
+        }
+        return integralResult( left, right, left.longValue() % right.longValue() );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docPower( PolyValue base, PolyValue exponent ) {
+        if ( isNullish( base ) || isNullish( exponent ) ) {
+            return PolyNull.NULL;
+        }
+        if ( !(base instanceof PolyNumber left) || !(exponent instanceof PolyNumber right) || left.isTemporal() || right.isTemporal() ) {
+            throw new GenericRuntimeException( "$pow requires numeric operands" );
+        }
+        double b = left.doubleValue();
+        double e = right.doubleValue();
+        if ( left instanceof PolyBigDecimal || right instanceof PolyBigDecimal ) {
+            BigDecimal decimalBase = decimal128Operand( left );
+            BigDecimal decimalExponent = decimal128Operand( right );
+            if ( decimalBase.signum() == 0 && decimalExponent.signum() < 0 ) {
+                throw new GenericRuntimeException( "$pow cannot raise zero to a negative exponent" );
+            }
+            try {
+                int power = decimalExponent.intValueExact();
+                if ( power >= -999_999_999 && power <= 999_999_999 ) {
+                    BigDecimal result = decimalBase.pow( power, MathContext.DECIMAL128 );
+                    return PolyBigDecimal.of( new Decimal128( result ).bigDecimalValue() );
+                }
+            } catch ( ArithmeticException | NumberFormatException ignored ) {
+                // BigDecimal.pow is limited to integral powers and the result must fit Decimal128.
+            }
+            double result = Math.pow( b, e );
+            return Double.isFinite( result ) ? PolyBigDecimal.of( result ) : PolyDouble.of( result );
+        }
+        if ( b == 0 && e < 0 ) {
+            throw new GenericRuntimeException( "$pow cannot raise zero to a negative exponent" );
+        }
+        if ( isBinaryFloatingPoint( left ) || isBinaryFloatingPoint( right ) ) {
+            return PolyDouble.of( Math.pow( b, e ) );
+        }
+        try {
+            return integralResult( left, right, integralPower( left.longValue(), right.longValue() ) );
+        } catch ( ArithmeticException ignored ) {
+            return PolyDouble.of( Math.pow( b, e ) );
+        }
+    }
+
+
+    private static long integralPower( long base, long exponent ) {
+        if ( base == 1 || exponent == 0 ) {
+            return 1;
+        }
+        if ( base == -1 ) {
+            return (exponent & 1) == 0 ? 1 : -1;
+        }
+        if ( exponent < 0 ) {
+            throw new ArithmeticException( "Negative exponent" );
+        }
+        long result = 1;
+        while ( exponent > 0 ) {
+            if ( (exponent & 1) != 0 ) {
+                result = Math.multiplyExact( result, base );
+            }
+            exponent >>>= 1;
+            if ( exponent != 0 ) {
+                base = Math.multiplyExact( base, base );
+            }
+        }
+        return result;
+    }
+
+
+    private static PolyNumber integralResult( PolyNumber left, PolyNumber right, long result ) {
+        return left instanceof PolyLong || right instanceof PolyLong || result < Integer.MIN_VALUE || result > Integer.MAX_VALUE
+                ? PolyLong.of( result ) : PolyInteger.of( (int) result );
+    }
+
+
+    private static boolean isBinaryFloatingPoint( PolyNumber number ) {
+        return number instanceof PolyDouble || number instanceof PolyFloat;
+    }
+
+
+    private static BigDecimal decimal128Operand( PolyNumber number ) {
+        // MongoDB promotes a binary floating-point operand to Decimal128 at 15 significant digits.
+        return isBinaryFloatingPoint( number )
+                ? new BigDecimal( number.doubleValue(), new MathContext( 15, java.math.RoundingMode.HALF_EVEN ) )
+                : number.bigDecimalValue();
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyDouble docNumericAggregate( PolyValue value ) {
+        return value instanceof PolyNumber number && !number.isNull() ? PolyDouble.of( number.doubleValue() ) : null;
     }
 
 
@@ -115,10 +321,7 @@ public class MqlFunctions {
         }
         PolyValue temp = input;
         for ( PolyString filter : filters ) {
-            if ( !temp.isDocument() ) {
-                return PolyDocument.ofUnset(); // all fields except _id are unset
-            }
-            temp = temp.asDocument().get( filter );
+            temp = updatePathValue( temp, filter, true );
             if ( temp == null ) {
                 return PolyDocument.ofUnset();
             }
@@ -128,10 +331,139 @@ public class MqlFunctions {
     }
 
 
+    @SuppressWarnings("unused")
+    public static PolyValue docMatchQueryValue( PolyValue input, List<PolyString> path ) {
+        if ( input instanceof PolyString string && string.value != null && string.value.startsWith( "{" ) ) {
+            input = PolyDocument.fromTypedJson( input.asString().value, PolyDocument.class );
+        }
+        List<MatchPathValue> values = new ArrayList<>();
+        collectMatchPath( input, path, 0, values );
+        if ( values.size() == 1 && values.get( 0 ).traverseLeafArray() ) {
+            return values.get( 0 ).value();
+        }
+        return new MatchPathValues( values );
+    }
+
+
+    private static void collectMatchPath( PolyValue value, List<PolyString> path, int offset, List<MatchPathValue> values ) {
+        if ( offset == path.size() ) {
+            values.add( new MatchPathValue( value == null ? PolyNull.NULL : value, true ) );
+        } else if ( value instanceof PolyDocument document ) {
+            PolyString field = path.get( offset );
+            if ( document.containsKey( field ) ) {
+                collectMatchPath( document.get( field ), path, offset + 1, values );
+            } else {
+                values.add( new MatchPathValue( PolyDocument.ofUnset(), true ) );
+            }
+        } else if ( value instanceof PolyList<?> list && list.value != null ) {
+            int index = matchArrayIndex( path.get( offset ).value );
+            // A numeric path can address both an array offset and a field of an element document.
+            for ( int i = 0; i < list.size(); i++ ) {
+                PolyValue element = list.get( i );
+                if ( element instanceof PolyDocument ) {
+                    collectMatchPath( element, path, offset, values );
+                }
+                if ( i == index ) {
+                    if ( offset + 1 == path.size() ) {
+                        values.add( new MatchPathValue( element, false ) );
+                    } else if ( element instanceof PolyDocument || element instanceof PolyList<?> ) {
+                        collectMatchPath( element, path, offset + 1, values );
+                    }
+                }
+            }
+        } else {
+            values.add( new MatchPathValue( PolyDocument.ofUnset(), true ) );
+        }
+    }
+
+
+    private static int matchArrayIndex( String name ) {
+        if ( name.isEmpty() || (name.length() > 1 && name.charAt( 0 ) == '0') ) {
+            return -1;
+        }
+        int result = 0;
+        for ( int i = 0; i < name.length(); i++ ) {
+            int digit = name.charAt( i ) - '0';
+            if ( digit < 0 || digit > 9 ) {
+                return -1;
+            }
+            result = result > (Integer.MAX_VALUE - digit) / 10 ? Integer.MAX_VALUE : result * 10 + digit;
+        }
+        return result;
+    }
+
+
+    private record MatchPathValue( PolyValue value, boolean traverseLeafArray ) {
+
+    }
+
+
+    // This value exists only inside a selector expression. A list of matches is not itself a BSON array.
+    private static final class MatchPathValues extends PolyDocument {
+
+        private final List<MatchPathValue> values;
+
+
+        private MatchPathValues( List<MatchPathValue> values ) {
+            this.values = values;
+        }
+
+    }
+
+
+    private static boolean anyMatchPathValue( PolyValue value, BiPredicate<PolyValue, Boolean> predicate ) {
+        return value instanceof MatchPathValues matches
+                ? matches.values.stream().anyMatch( found -> predicate.test( found.value(), found.traverseLeafArray() ) )
+                : predicate.test( value, true );
+    }
+
+
+    private static boolean anyMatchPathValue( PolyValue value, Predicate<PolyValue> predicate ) {
+        return anyMatchPathValue( value, ( found, traverse ) -> predicate.test( found ) );
+    }
+
+
+    public static boolean isObjectElemMatch( String bsonSelector ) {
+        BsonDocument selector = BsonDocument.parse( bsonSelector );
+        if ( selector.isEmpty() ) {
+            return true;
+        }
+        String firstKey = selector.getFirstKey();
+        return !firstKey.startsWith( "$" ) || switch ( firstKey ) {
+            case "$and", "$or", "$nor", "$expr", "$where", "$text", "$jsonSchema" -> true;
+            default -> false;
+        };
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyBoolean docElemMatch( PolyValue input, Function1<PolyValue, Boolean> predicate, boolean objectForm ) {
+        return PolyBoolean.of( anyMatchPathValue( input, value ->
+                value instanceof PolyList<?> list && list.value != null
+                        && list.stream().anyMatch( element -> matchesArrayElement( element, predicate, objectForm ) ) ) );
+    }
+
+
+    private static boolean matchesArrayElement( PolyValue element, Function1<PolyValue, Boolean> predicate, boolean objectForm ) {
+        if ( !objectForm || element instanceof PolyDocument ) {
+            return Boolean.TRUE.equals( predicate.apply( element ) );
+        }
+        if ( element instanceof PolyList<?> list && list.value != null ) {
+            // BSON represents an array element as a document with numeric names for an object selector.
+            PolyDocument indexed = new PolyDocument();
+            for ( int i = 0; i < list.size(); i++ ) {
+                indexed.put( PolyString.of( Integer.toString( i ) ), list.get( i ) );
+            }
+            return Boolean.TRUE.equals( predicate.apply( indexed ) );
+        }
+        return false;
+    }
+
+
     @SuppressWarnings("UnusedDeclaration")
     public static PolyValue docExprQueryValue( PolyValue input, List<PolyString> fields ) {
         if ( input != null && input.isString() ) {
-            input = PolyDocument.fromTypedJson( input.asString().value, PolyDocument.class );
+            input = PolyValue.fromTypedJson( input.asString().value, PolyValue.class );
         }
         return docExprQueryValue( input, fields, 0 );
     }
@@ -175,9 +507,30 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyValue docAddFields( PolyValue input, List<PolyString> name, PolyValue object ) {
-        updateValue( object, input.asDocument(), name );
+        return addProjectionField( input, name, 0, object );
+    }
 
-        return input;
+
+    private static PolyValue addProjectionField( PolyValue input, List<PolyString> path, int index, PolyValue value ) {
+        if ( input instanceof PolyList<?> list && list.value != null ) {
+            return PolyList.of( list.stream().map( element -> addProjectionField( element, path, index, value ) ).toList() );
+        }
+        boolean remove = isUnsetValue( value );
+        PolyDocument document = input instanceof PolyDocument doc ? new PolyDocument( doc ) : new PolyDocument();
+        PolyString field = path.get( index );
+        if ( index == path.size() - 1 ) {
+            if ( remove ) {
+                document.remove( field );
+            } else {
+                document.put( field, value == null ? PolyNull.NULL : value );
+            }
+        } else {
+            PolyValue child = addProjectionField( document.get( field ), path, index + 1, value );
+            if ( child != null ) {
+                document.put( field, child );
+            }
+        }
+        return document;
     }
 
 
@@ -190,17 +543,17 @@ public class MqlFunctions {
      * @return a new list, which included the new value
      */
     @SuppressWarnings("UnusedDeclaration")
-    public static PolyValue docAddToSet( PolyValue input, PolyValue value ) {
-
-        if ( input.isList() ) {
-            if ( input.asList().contains( value ) ) {
-                return input;
-            }
-            input.asList().add( value );
-            return input;
-        } else {
+    public static PolyValue docAddToSet( PolyValue input, PolyValue values ) {
+        if ( input != null && !isUnsetValue( input ) && !(input instanceof PolyList<?>) ) {
             throw new GenericRuntimeException( "AddToSet can only be applied to arrays" );
         }
+        List<PolyValue> items = input instanceof PolyList<?> list ? new ArrayList<>( list ) : new ArrayList<>();
+        for ( PolyValue item : values.asList() ) {
+            if ( items.stream().noneMatch( element -> wholeValueEquals( element, item ) ) ) {
+                items.add( item );
+            }
+        }
+        return PolyList.of( items );
     }
 
 
@@ -214,7 +567,7 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyValue docUpdateMin( PolyValue input, PolyValue comparator ) {
-        return docUpdateMinMax( input, comparator ).intValue() <= 0 ? input : comparator;
+        return input == null || isUnsetValue( input ) || compareBsonValues( input, comparator ) > 0 ? comparator : input;
     }
 
 
@@ -228,23 +581,48 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyValue docUpdateMax( PolyValue input, PolyValue comparator ) {
-        return docUpdateMinMax( input, comparator ).intValue() <= 0 ? comparator : input;
+        return input == null || isUnsetValue( input ) || compareBsonValues( input, comparator ) < 0 ? comparator : input;
     }
 
 
-    /**
-     * Comparable method, which handles the comparing of two untyped elements
-     *
-     * @param input the original value
-     * @param comparator the new value
-     * @return number identifying, if comparator is bigger ( -1 ) or smaller ( 1 )
-     */
-    @SuppressWarnings("UnusedDeclaration")
-    private static PolyNumber docUpdateMinMax( PolyValue input, PolyValue comparator ) {
-        if ( input == null || comparator == null ) {
-            throw new RuntimeException( "The provided values where not comparable." );
+    public static PolyValue docUpdateInc( PolyValue input, PolyValue increment ) {
+        if ( input == null || isUnsetValue( input ) ) {
+            return increment;
         }
-        return PolyInteger.of( input.compareTo( comparator ) );
+        if ( !(input instanceof PolyNumber) || input.isNull() ) {
+            throw new GenericRuntimeException( "$inc requires a numeric field" );
+        }
+        MqlNumericAccumulator sum = new MqlNumericAccumulator();
+        sum.add( input );
+        sum.add( increment );
+        PolyNumber result = sum.sum();
+        if ( result instanceof PolyDouble && (input instanceof PolyInteger || input instanceof PolyLong)
+                && (increment instanceof PolyInteger || increment instanceof PolyLong) ) {
+            return PolyBigDecimal.of( input.asNumber().bigDecimalValue().add( increment.asNumber().bigDecimalValue() ) );
+        }
+        return result;
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docUpdateMul( PolyValue input, PolyValue multiplier ) {
+        if ( input == null || isUnsetValue( input ) ) {
+            return switch ( multiplier.getType() ) {
+                case DECIMAL -> PolyBigDecimal.of( BigDecimal.ZERO );
+                case DOUBLE, FLOAT, REAL -> PolyDouble.of( 0 );
+                case BIGINT -> PolyLong.of( 0 );
+                default -> PolyInteger.of( 0 );
+            };
+        }
+        if ( !(input instanceof PolyNumber) || input.isNull() ) {
+            throw new GenericRuntimeException( "$mul requires a numeric field" );
+        }
+        PolyNumber result = multiply( input, multiplier );
+        if ( result instanceof PolyDouble && (input instanceof PolyInteger || input instanceof PolyLong)
+                && (multiplier instanceof PolyInteger || multiplier instanceof PolyLong) ) {
+            return PolyBigDecimal.of( input.asNumber().bigDecimalValue().multiply( multiplier.asNumber().bigDecimalValue(), MathContext.DECIMAL128 ) );
+        }
+        return result;
     }
 
 
@@ -257,29 +635,46 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyValue docRemove( PolyValue input, List<List<PolyString>> names ) {
-        Map<PolyString, PolyValue> doc = input.asDocument();
-        PolyString name;
-        for ( List<PolyString> split : names ) {
-            Iterator<PolyString> iter = split.iterator();
-
-            while ( iter.hasNext() ) {
-                name = iter.next();
-                if ( doc.containsKey( name ) ) {
-                    if ( !iter.hasNext() ) {
-                        doc.remove( name );
-                    } else {
-                        if ( doc.get( name ).isDocument() ) {
-                            doc = doc.get( name ).asDocument();
-                        } else {
-                            break;
-                        }
-
-                    }
-                }
-            }
+        PolyDocument doc = input.asDocument();
+        for ( List<PolyString> path : names ) {
+            removeValue( doc, path, true );
         }
-
         return input;
+    }
+
+
+    private static PolyValue removeValue( PolyDocument doc, List<PolyString> path, boolean allowArray ) {
+        PolyValue parent = doc;
+        for ( int i = 0; i < path.size() - 1; i++ ) {
+            if ( !allowArray && parent instanceof PolyList<?> ) {
+                throw new GenericRuntimeException( "$rename cannot rename a field in an array" );
+            }
+            parent = updatePathValue( parent, path.get( i ), allowArray );
+        }
+        if ( !allowArray && parent instanceof PolyList<?> ) {
+            throw new GenericRuntimeException( "$rename cannot rename a field in an array" );
+        }
+        PolyString name = path.get( path.size() - 1 );
+        if ( parent instanceof PolyDocument document ) {
+            return document.remove( name );
+        }
+        int index = DocumentUtil.updateArrayPosition( name.value );
+        if ( allowArray && parent instanceof PolyList<?> list && index >= 0 && index < list.size() ) {
+            return list.<PolyValue>asList().set( index, PolyNull.NULL );
+        }
+        return null;
+    }
+
+
+    private static PolyValue updatePathValue( PolyValue parent, PolyString field, boolean allowArray ) {
+        if ( parent instanceof PolyDocument document ) {
+            return document.get( field );
+        }
+        int index = DocumentUtil.updateArrayPosition( field.value );
+        if ( allowArray && parent instanceof PolyList<?> list && index >= 0 && index < list.size() ) {
+            return list.get( index );
+        }
+        return null;
     }
 
 
@@ -289,84 +684,193 @@ public class MqlFunctions {
             return new PolyDocument();
         }
         for ( Pair<PolyString, PolyValue> pair : Pair.zip( names, values ) ) {
-            updateValue( pair.right, input.asDocument(), Arrays.stream( pair.left.value.split( "\\." ) ).map( PolyString::of ).collect( Collectors.toList() ) );
+            updateValue( pair.right, input.asDocument(), Arrays.stream( pair.left.value.split( "\\." ) ).map( PolyString::of ).toList(), true );
         }
 
         return input.asDocument();
     }
 
 
-    private static void updateValue( PolyValue value, PolyDocument doc, List<PolyString> splitName ) {
-        PolyString name;
-        Iterator<PolyString> iter = splitName.iterator();
-
-        while ( iter.hasNext() ) {
-            name = iter.next();
-
-            if ( !iter.hasNext() ) {
-                doc.put( name, value );
-            } else {
-                if ( doc.containsKey( name ) ) {
-                    doc.put( name, PolyDocument.ofDocument( Map.of() ) );
+    private static void updateValue( PolyValue value, PolyValue parent, List<PolyString> path, boolean allowArray ) {
+        for ( int i = 0; i < path.size(); i++ ) {
+            PolyString name = path.get( i );
+            boolean last = i == path.size() - 1;
+            if ( allowArray && name.value.equals( "$[]" ) ) {
+                if ( !(parent instanceof PolyList<?> array) ) {
+                    throw new GenericRuntimeException( "$[] requires an array to update" );
                 }
-                doc = doc.get( name ).asDocument();
+                List<PolyValue> elements = array.asList();
+                if ( last ) {
+                    Collections.fill( elements, value );
+                } else {
+                    List<PolyString> childPath = path.subList( i + 1, path.size() );
+                    elements.forEach( element -> updateValue( value, element, childPath, true ) );
+                }
+                return;
+            }
+            if ( parent instanceof PolyDocument doc ) {
+                if ( last ) {
+                    doc.put( name, value );
+                } else {
+                    parent = doc.computeIfAbsent( name, key -> new PolyDocument() );
+                }
+                continue;
+            }
+            int index = DocumentUtil.updateArrayPosition( name.value );
+            if ( !allowArray || !(parent instanceof PolyList<?> array) || index < 0 || index > 1_500_000 ) {
+                throw new GenericRuntimeException( "Cannot update a field of a non-document value: " + name.value );
+            }
+            List<PolyValue> list = array.asList();
+            boolean missing = index >= list.size();
+            if ( missing ) {
+                list.addAll( Collections.nCopies( index + 1 - list.size(), PolyNull.NULL ) );
+            }
+            if ( last ) {
+                list.set( index, value );
+            } else {
+                if ( missing ) {
+                    list.set( index, new PolyDocument() );
+                }
+                parent = list.get( index );
             }
         }
     }
 
 
     @SuppressWarnings("unused")
-    public static PolyDocument projectIncludes( PolyValue input, PolyList<PolyList<PolyString>> names, PolyValue... includes ) {
-        if ( !input.isDocument() ) {
-            return new PolyDocument();
+    public static PolyValue projectExcludes( PolyValue input, List<List<PolyString>> paths ) {
+        for ( List<PolyString> path : paths ) {
+            input = excludeProjectionField( input, path, 0 );
         }
-        PolyDocument doc = input.asDocument();
-        List<Pair<PolyList<PolyString>, PolyValue>> result = new ArrayList<>();
-        for ( Pair<PolyList<PolyString>, PolyValue> nameInclude : Pair.zip( names, List.of( includes ) ) ) {
-            if ( MqlFunctions.docExists( input, PolyBoolean.TRUE, nameInclude.right.asList() ).value ) {
-                result.add( Pair.of( nameInclude.left, docQueryValue( input, nameInclude.right.asList() ) ) );
+        return input;
+    }
+
+
+    private static PolyValue excludeProjectionField( PolyValue input, List<PolyString> path, int offset ) {
+        if ( input instanceof PolyList<?> list && list.value != null ) {
+            return PolyList.of( list.stream().map( element -> excludeProjectionField( element, path, offset ) ).toList() );
+        }
+        if ( !(input instanceof PolyDocument document) ) {
+            return input;
+        }
+        PolyString field = path.get( offset );
+        if ( !document.containsKey( field ) ) {
+            return input;
+        }
+        PolyDocument projected = new PolyDocument( document );
+        if ( offset + 1 == path.size() ) {
+            projected.remove( field );
+        } else {
+            projected.put( field, excludeProjectionField( document.get( field ), path, offset + 1 ) );
+        }
+        return projected;
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyDocument projectIncludes( PolyValue input, List<List<PolyString>> paths ) {
+        return projectMatchingFields( input, paths, 0 ).asDocument();
+    }
+
+
+    private static PolyValue projectMatchingFields( PolyValue value, List<List<PolyString>> paths, int depth ) {
+        if ( value instanceof PolyList<?> list && list.value != null ) {
+            List<PolyValue> elements = new ArrayList<>();
+            for ( PolyValue element : list ) {
+                if ( element instanceof PolyDocument || element instanceof PolyList<?> ) {
+                    elements.add( projectMatchingFields( element, paths, depth ) );
+                }
+            }
+            return PolyList.of( elements );
+        }
+
+        Map<PolyString, PolyValue> result = new LinkedHashMap<>();
+        if ( value instanceof PolyDocument document ) {
+            for ( Entry<PolyString, PolyValue> entry : document.entrySet() ) {
+                PolyString field = entry.getKey();
+                List<List<PolyString>> matching = paths.stream().filter( path -> path.get( depth ).equals( field ) ).toList();
+                PolyValue fieldValue = entry.getValue();
+                if ( matching.stream().anyMatch( path -> path.size() == depth + 1 ) ) {
+                    result.put( field, fieldValue );
+                } else if ( !matching.isEmpty() && (fieldValue instanceof PolyDocument || fieldValue instanceof PolyList<?>) ) {
+                    result.put( field, projectMatchingFields( fieldValue, matching, depth + 1 ) );
+                }
             }
         }
-        return mergeDocument( new PolyDocument(), result.stream().map( p -> p.left ).collect( Collectors.toList() ), result.stream().map( p -> p.right ).toArray( PolyValue[]::new ) );
+        return PolyDocument.ofDocument( result );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyDocument projectFields( PolyValue input, List<List<PolyString>> retained, List<List<PolyString>> computed, PolyValue... values ) {
+        List<ProjectionField> fields = new ArrayList<>();
+        retained.forEach( path -> fields.add( new ProjectionField( path, null, false ) ) );
+        for ( int i = 0; i < computed.size(); i++ ) {
+            PolyValue value = values[i] == null ? PolyNull.NULL : values[i];
+            fields.add( new ProjectionField( computed.get( i ), value, true ) );
+        }
+        return projectFields( input, fields, 0 ).asDocument();
+    }
+
+
+    private static PolyValue projectFields( PolyValue input, List<ProjectionField> fields, int depth ) {
+        boolean hasComputed = fields.stream().anyMatch( ProjectionField::computed );
+        if ( input instanceof PolyList<?> list && list.value != null ) {
+            return PolyList.copyOf( list.stream()
+                    .filter( element -> hasComputed || element instanceof PolyDocument || element instanceof PolyList<?> )
+                    .map( element -> projectFields( element, fields, depth ) )
+                    .toList() );
+        }
+
+        Map<PolyString, List<ProjectionField>> byName = new LinkedHashMap<>();
+        for ( ProjectionField field : fields ) {
+            byName.computeIfAbsent( field.path().get( depth ), name -> new ArrayList<>() ).add( field );
+        }
+        Map<PolyString, PolyValue> projected = new LinkedHashMap<>();
+        if ( input instanceof PolyDocument doc ) {
+            for ( Entry<PolyString, PolyValue> entry : doc.entrySet() ) {
+                List<ProjectionField> paths = byName.get( entry.getKey() );
+                if ( paths != null && paths.stream().anyMatch( field -> !field.computed() ) ) {
+                    projectField( projected, entry.getKey(), entry.getValue(), paths, depth );
+                    byName.remove( entry.getKey() );
+                }
+            }
+        }
+        for ( Entry<PolyString, List<ProjectionField>> entry : byName.entrySet() ) {
+            PolyValue source = input instanceof PolyDocument doc ? doc.get( entry.getKey() ) : null;
+            projectField( projected, entry.getKey(), source, entry.getValue(), depth );
+        }
+        return PolyDocument.ofDocument( projected );
+    }
+
+
+    private static void projectField( Map<PolyString, PolyValue> projected, PolyString name, PolyValue input, List<ProjectionField> fields, int depth ) {
+        ProjectionField exact = fields.stream().filter( field -> field.path().size() == depth + 1 ).findFirst().orElse( null );
+        if ( exact != null ) {
+            PolyValue value = exact.computed() ? exact.value() : input;
+            if ( value != null && !isUnsetValue( value ) ) {
+                projected.put( name, value );
+            }
+        } else if ( input instanceof PolyDocument || input instanceof PolyList<?> || fields.stream().anyMatch( ProjectionField::computed ) ) {
+            projected.put( name, projectFields( input, fields, depth + 1 ) );
+        }
+    }
+
+
+    private record ProjectionField( List<PolyString> path, PolyValue value, boolean computed ) {
+
     }
 
 
     @SuppressWarnings("UnusedDeclaration")
     public static PolyValue docUpdateRename( PolyValue input, List<List<PolyString>> fields, List<List<PolyString>> newNames ) {
         PolyDocument doc = input.asDocument();
-
-        PolyValue end = null;
-        PolyDocument temp = doc;
-        Iterator<PolyString> iter;
-        outer:
-        for ( int i = 0; i < fields.size(); i++ ) {
-            List<PolyString> names = fields.get( i );
-            iter = names.iterator();
-
-            // search for element
-            while ( iter.hasNext() ) {
-                PolyString name = iter.next();
-                if ( temp.containsKey( name ) ) {
-                    if ( iter.hasNext() ) {
-                        // we go deeper
-                        if ( temp.get( name ).isDocument() ) {
-                            temp = temp.get( name ).asDocument();
-                        } else {
-                            continue outer;
-                        }
-                    } else {
-                        // we found it
-                        end = temp.get( name );
-                        temp.remove( name );
-                    }
-                }
+        for ( Pair<List<PolyString>, List<PolyString>> rename : Pair.zip( fields, newNames ) ) {
+            PolyValue value = removeValue( doc, rename.left, false );
+            if ( value != null ) {
+                updateValue( value, doc, rename.right, false );
             }
-            // we place the element
-            docAddFields( doc, newNames.get( i ), end );
-
-
         }
-
         return doc;
     }
 
@@ -390,14 +894,27 @@ public class MqlFunctions {
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docTypeMatch( PolyValue input, List<PolyInteger> typeNumbers ) {
 
-        if ( input == null ) {
-            // if we look for nullType
-            return PolyBoolean.of( typeNumbers.contains( PolyInteger.of( 10 ) ) );
+        return PolyBoolean.of( anyMatchPathValue( input, ( value, traverse ) ->
+                matchesType( value, typeNumbers )
+                        || (traverse && value instanceof PolyList<?> list && list.value != null
+                        && list.stream().anyMatch( element -> matchesType( element, typeNumbers ) )) ) );
+    }
+
+
+    private static boolean matchesType( PolyValue value, List<PolyInteger> typeNumbers ) {
+        if ( value == null || isUnsetValue( value ) ) {
+            return false;
         }
-
-        List<Pair<Class<? extends BsonValue>, Class<?>>> clazzPairs = typeNumbers.stream().map( typeNumber -> DocumentUtil.getBsonClass( typeNumber.intValue() ) ).collect( Collectors.toList() );
-
-        return PolyBoolean.of( Pair.right( clazzPairs ).stream().anyMatch( clazz -> clazz.isInstance( input ) ) );
+        return typeNumbers.stream().mapToInt( PolyInteger::intValue ).anyMatch( type -> {
+            if ( type == 10 ) {
+                return value.isNull();
+            }
+            if ( value instanceof PolyBsonTemporal temporal ) {
+                return type == (temporal.logicalTimestamp ? 17 : 9);
+            }
+            Class<?> valueClass = DocumentUtil.getBsonClass( type ).right;
+            return !value.isNull() && valueClass != null && valueClass.isInstance( value );
+        } );
     }
 
 
@@ -409,33 +926,104 @@ public class MqlFunctions {
      * @param isInsensitive if the matching should be case-insensitive
      * @param isMultiline if multiple lines should be considered
      * @param doesIgnoreWhitespace if whitespace should be ignored
-     * @param allowsDot if dots for subfields are allowed
+     * @param allowsDot if the dot metacharacter matches line terminators
      * @return if the provided object/document conforms to the regex
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docRegexMatch( PolyValue input, PolyString regex, PolyBoolean isInsensitive, PolyBoolean isMultiline, PolyBoolean doesIgnoreWhitespace, PolyBoolean allowsDot ) {
-        String adjusted = regex.value;
-        if ( input.isString() ) {
-            String comp = input.asString().value;
-            int flags = 0;
-            flags |= Pattern.DOTALL;
-            if ( isInsensitive.value ) {
-                flags |= Pattern.CASE_INSENSITIVE;
-            }
-            if ( isMultiline.value ) {
-                flags |= Pattern.MULTILINE;
-            }
-            if ( doesIgnoreWhitespace.value ) {
-                adjusted = adjusted.replaceAll( "\\s", "" );
-                comp = comp.replaceAll( "\\s", "" );
-            }
-            if ( allowsDot.value ) {
-                flags |= Pattern.DOTALL;
-            }
-
-            return PolyBoolean.of( Pattern.compile( ".*" + regex + ".*", flags ).matcher( comp ).matches() );
+        int flags = Pattern.UNIX_LINES;
+        if ( isInsensitive.value ) {
+            flags |= Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
         }
-        return PolyBoolean.FALSE;
+        if ( isMultiline.value ) {
+            flags |= Pattern.MULTILINE;
+        }
+        if ( allowsDot.value ) {
+            flags |= Pattern.DOTALL;
+        }
+
+        boolean extended = doesIgnoreWhitespace.value;
+        if ( extended ) {
+            flags |= Pattern.COMMENTS;
+        }
+        Pattern pattern = Pattern.compile( protectRegexClassLiterals( regex.value, extended ), flags );
+        return PolyBoolean.of( anyMatchPathValue( input, ( value, traverse ) ->
+                matchesRegex( value, pattern )
+                        || (traverse && value instanceof PolyList<?> list && list.value != null
+                        && list.stream().anyMatch( element -> matchesRegex( element, pattern ) )) ) );
+    }
+
+
+    private static String protectRegexClassLiterals( String pattern, boolean extended ) {
+        if ( !extended && !pattern.contains( "(?" ) && !pattern.contains( "&&" ) ) {
+            return pattern;
+        }
+        Matcher optionGroup = REGEX_OPTION_GROUP.matcher( pattern );
+        ArrayDeque<Boolean> modes = new ArrayDeque<>();
+        StringBuilder result = new StringBuilder( pattern.length() );
+        int firstClassCharacter = -1;
+        boolean quoted = false;
+        for ( int i = 0; i < pattern.length(); i++ ) {
+            char c = pattern.charAt( i );
+            if ( c == '\\' && i + 1 < pattern.length() ) {
+                char escaped = pattern.charAt( ++i );
+                result.append( c ).append( escaped );
+                if ( !quoted && escaped == 'Q' ) {
+                    quoted = true;
+                } else if ( quoted && escaped == 'E' ) {
+                    quoted = false;
+                }
+                continue;
+            }
+            if ( quoted ) {
+                result.append( c );
+                continue;
+            }
+            if ( firstClassCharacter >= 0 ) {
+                // Java COMMENTS applies inside a class, where MongoDB extended mode treats these as literals.
+                if ( c == ']' && i > firstClassCharacter ) {
+                    firstClassCharacter = -1;
+                } else if ( c == '&' || (extended && "# \t\n\r\f\u000b".indexOf( c ) >= 0) ) {
+                    // MongoDB character classes treat ampersands literally rather than as an intersection.
+                    result.append( '\\' );
+                }
+            } else if ( c == '[' ) {
+                firstClassCharacter = i + 1;
+                if ( firstClassCharacter < pattern.length() && pattern.charAt( firstClassCharacter ) == '^' ) {
+                    firstClassCharacter++;
+                }
+            } else if ( c == '#' && extended ) {
+                int endOfComment = pattern.indexOf( '\n', i + 1 );
+                if ( endOfComment < 0 ) {
+                    result.append( pattern, i, pattern.length() );
+                    break;
+                }
+                result.append( pattern, i, endOfComment + 1 );
+                i = endOfComment;
+                continue;
+            } else if ( c == '(' ) {
+                if ( optionGroup.region( i, pattern.length() ).lookingAt() ) {
+                    if ( optionGroup.group( 3 ).equals( ":" ) ) {
+                        modes.push( extended );
+                    }
+                    extended = (extended || optionGroup.group( 1 ).contains( "x" ))
+                            && (optionGroup.group( 2 ) == null || !optionGroup.group( 2 ).contains( "x" ));
+                    result.append( pattern, i, optionGroup.end() );
+                    i = optionGroup.end() - 1;
+                    continue;
+                }
+                modes.push( extended );
+            } else if ( c == ')' && !modes.isEmpty() ) {
+                extended = modes.pop();
+            }
+            result.append( c );
+        }
+        return result.toString();
+    }
+
+
+    private static boolean matchesRegex( PolyValue value, Pattern pattern ) {
+        return value instanceof PolyString string && string.value != null && pattern.matcher( string.value ).find();
     }
 
 
@@ -461,53 +1049,27 @@ public class MqlFunctions {
     }
 
 
-    /**
-     * Retrieves an element in the underlying array
-     *
-     * @param input the array to relScan
-     * @param index the element, which is retrieved, negative starts form behind
-     * @return the element at the specified position, else null
-     */
-    @SuppressWarnings("UnusedDeclaration")
-    private static PolyValue docItemAny( List<PolyValue> input, int index ) {
-        // mongo starts at 0 and allows retrieving from behind with negative
-        if ( input.size() > Math.abs( index ) ) {
-            if ( index < 0 ) {
-                index = input.size() + index;
-            }
-            return input.get( index );
+    @SuppressWarnings("unused")
+    public static PolyValue docItem( PolyValue input, PolyValue index ) {
+        if ( input == null || input.isNull() || isUnsetValue( input ) || index == null || index.isNull() || isUnsetValue( index ) ) {
+            return PolyNull.NULL;
         }
-        return null;
-    }
-
-
-    /**
-     * Retrieves an element in the underlying array
-     *
-     * @param input the array to relScan
-     * @param index the element, which is retrieved, negative starts form behind
-     * @return the element at the specified position, else null
-     */
-    @SuppressWarnings("UnusedDeclaration")
-    public static PolyValue docItemAny( PolyValue input, Object index ) {
-        return docItem( input, ((Number) index).intValue() );
-    }
-
-
-    /**
-     * Retrieves an element in the underlying array
-     *
-     * @param input the array to relScan
-     * @param index the element, which is retrieved, negative starts form behind
-     * @return the element at the specified position, else null
-     */
-    @SuppressWarnings("UnusedDeclaration")
-    public static PolyValue docItem( PolyValue input, int index ) {
-        if ( input.isList() ) {
-            return input.asList().get( index );
+        if ( !(input instanceof PolyList<?> list) ) {
+            throw new GenericRuntimeException( "$arrayElemAt requires an array as its first operand" );
         }
-
-        return null;
+        if ( !(index instanceof PolyNumber number) ) {
+            throw new GenericRuntimeException( "$arrayElemAt requires an integer index" );
+        }
+        int position;
+        try {
+            position = number.bigDecimalValue().intValueExact();
+        } catch ( ArithmeticException | NumberFormatException e ) {
+            throw new GenericRuntimeException( "$arrayElemAt requires a 32-bit integer index", e );
+        }
+        if ( position < 0 ) {
+            position += list.size();
+        }
+        return position >= 0 && position < list.size() ? list.get( position ) : PolyDocument.ofUnset();
     }
 
 
@@ -523,12 +1085,10 @@ public class MqlFunctions {
     @SuppressWarnings("UnusedDeclaration")
     public static PolyDocument mergeDocumentAdd( PolyValue value, List<PolyList<PolyString>> names, PolyValue... documents ) {
         assert names.size() == documents.length;
-        Map<PolyString, PolyValue> doc = new HashMap<>();
-        if ( value.isDocument() ) {
-            doc.putAll( value.asDocument() );
+        for ( int i = 0; i < documents.length; i++ ) {
+            value = addProjectionField( value, names.get( i ), 0, documents[i] );
         }
-        addFieldsToDoc( doc, names, documents );
-        return PolyDocument.ofDocument( doc );
+        return value.asDocument();
     }
 
 
@@ -571,10 +1131,9 @@ public class MqlFunctions {
         if ( !size.isNumber() ) {
             return PolyBoolean.FALSE;
         }
-        if ( input.isList() ) {
-            return PolyBoolean.of( input.asList().size() == size.asNumber().intValue() );
-        }
-        return PolyBoolean.FALSE;
+        int expectedSize = size.asNumber().intValue();
+        return PolyBoolean.of( anyMatchPathValue( input,
+                value -> value instanceof PolyList<?> list && list.value != null && list.size() == expectedSize ) );
     }
 
 
@@ -588,11 +1147,14 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docEq( PolyValue b0, PolyValue b1 ) {
-        if ( b0 instanceof PolyList<?> list && list.value != null ) {
-            return PolyBoolean.of( wholeValueEquals( b0, b1 )
-                    || list.stream().anyMatch( element -> wholeValueEquals( element, b1 ) ) );
-        }
-        return docExprEq( b0, b1 );
+        return PolyBoolean.of( anyMatchPathValue( b0, ( value, traverse ) -> {
+            if ( isUnsetValue( value ) && (b1 == null || b1.isNull()) ) {
+                return true;
+            }
+            return wholeValueEquals( value, b1 )
+                    || (traverse && value instanceof PolyList<?> list && list.value != null
+                    && list.stream().anyMatch( element -> wholeValueEquals( element, b1 ) ));
+        } ) );
     }
 
 
@@ -694,7 +1256,7 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docGt( PolyValue b0, PolyValue b1 ) {
-        return compareNumbers( b0, b1, cmp -> cmp > 0 );
+        return compareField( b0, b1, cmp -> cmp > 0 );
     }
 
 
@@ -708,7 +1270,7 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docGte( PolyValue b0, PolyValue b1 ) {
-        return compareNumbers( b0, b1, cmp -> cmp >= 0 );
+        return compareField( b0, b1, cmp -> cmp >= 0 );
     }
 
 
@@ -731,7 +1293,7 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docLt( PolyValue b0, PolyValue b1 ) {
-        return compareNumbers( b0, b1, cmp -> cmp < 0 );
+        return compareField( b0, b1, cmp -> cmp < 0 );
     }
 
 
@@ -745,7 +1307,7 @@ public class MqlFunctions {
      */
     @SuppressWarnings("UnusedDeclaration")
     public static PolyBoolean docLte( PolyValue b0, PolyValue b1 ) {
-        return compareNumbers( b0, b1, cmp -> cmp <= 0 );
+        return compareField( b0, b1, cmp -> cmp <= 0 );
     }
 
 
@@ -773,7 +1335,207 @@ public class MqlFunctions {
     }
 
 
-    private static int compareBsonValues( PolyValue left, PolyValue right ) {
+    public static Comparator<PolyValue> sortComparator( boolean descending ) {
+        Comparator<PolyValue> comparator = ( left, right ) -> compareSortKeys( left, right, descending );
+        return descending ? comparator.reversed() : comparator;
+    }
+
+
+    public static int compareSortKeys( PolyValue left, PolyValue right, boolean descending ) {
+        if ( left instanceof CompoundSortValue a && right instanceof CompoundSortValue b ) {
+            return compareSortTuples( a.keys, b.keys, a.descending );
+        }
+        return compareSortKeys( sortKey( left, descending ), sortKey( right, descending ) );
+    }
+
+
+    private static int compareSortKeys( BsonSortKey left, BsonSortKey right ) {
+        // Empty terminal arrays sort before null. An empty array selected from a nonempty array is a BSON array.
+        return left.emptyArray() || right.emptyArray()
+                ? Boolean.compare( right.emptyArray(), left.emptyArray() )
+                : compareBsonValues( left.value(), right.value() );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docCompoundSortKey( PolyValue id, PolyValue data, List<PolyString> paths, List<PolyBoolean> descending ) {
+        PolyValue document = decodeSortInput( data );
+        PolyValue identifier = decodeSortInput( id );
+        List<SortKeyPath> sortPaths = paths.stream().map( key -> {
+            List<PolyString> path = Arrays.stream( key.value.split( "\\." ) ).map( PolyString::of ).toList();
+            return DocumentType.DOCUMENT_ID.equals( path.get( 0 ).value )
+                    ? new SortKeyPath( identifier, path, 1, null )
+                    : new SortKeyPath( document, path, 0, null );
+        } ).toList();
+        return new CompoundSortValue( compoundSortKeys( sortPaths, descending ), descending );
+    }
+
+
+    private static List<BsonSortKey> compoundSortKeys( List<SortKeyPath> paths, List<PolyBoolean> descending ) {
+        List<SortKeyPath> candidates = paths.stream().map( SortKeyPath::advance ).toList();
+        PolyList<?> array = null;
+        for ( SortKeyPath candidate : candidates ) {
+            PolyList<?> nextArray = candidate.array();
+            if ( nextArray != null && array != null && nextArray != array ) {
+                throw new GenericRuntimeException( "Cannot sort with keys that are parallel arrays" );
+            }
+            if ( nextArray != null ) {
+                array = nextArray;
+            }
+        }
+        if ( array == null ) {
+            return candidates.stream().map( SortKeyPath::sortValue ).toList();
+        }
+
+        PolyList<?> expandedArray = array;
+        // Positional paths use the same fixed element for each candidate tuple, but their array still counts above.
+        List<SortKeyPath> positional = candidates.stream().map( candidate ->
+                candidate.array() == expandedArray ? candidate.selectPosition( expandedArray ) : candidate ).toList();
+        if ( positional.stream().noneMatch( candidate -> candidate.array() == expandedArray ) ) {
+            return compoundSortKeys( positional, descending );
+        }
+
+        // The remaining paths evaluate all fields through the same element of a shared array.
+        List<BsonSortKey> best = null;
+        Iterable<? extends PolyValue> elements = array.isEmpty() ? List.of( PolyNull.NULL ) : array;
+        for ( PolyValue element : elements ) {
+            List<SortKeyPath> selected = positional.stream().map( candidate ->
+                    candidate.array() == expandedArray ? candidate.select( element, expandedArray.isEmpty() ) : candidate ).toList();
+            List<BsonSortKey> keys = compoundSortKeys( selected, descending );
+            if ( best == null || compareSortTuples( keys, best, descending ) < 0 ) {
+                best = keys;
+            }
+        }
+        return best;
+    }
+
+
+    private static int compareSortTuples( List<BsonSortKey> left, List<BsonSortKey> right, List<PolyBoolean> descending ) {
+        for ( int i = 0; i < left.size(); i++ ) {
+            int result = compareSortKeys( left.get( i ), right.get( i ) );
+            if ( result != 0 ) {
+                return descending.get( i ).value ? -result : result;
+            }
+        }
+        return 0;
+    }
+
+
+    private static PolyValue decodeSortInput( PolyValue input ) {
+        return input instanceof PolyString string ? PolyValue.fromTypedJson( string.value, PolyValue.class ) : input;
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue docSortQueryValue( PolyValue input, List<PolyString> path, PolyBoolean descending ) {
+        SortKeyPath key = new SortKeyPath( decodeSortInput( input ), path, 0, null );
+        return new SortPathValue( compoundSortKeys( List.of( key ), List.of( descending ) ).get( 0 ) );
+    }
+
+
+    private static BsonSortKey sortKey( PolyValue value, boolean descending ) {
+        if ( value instanceof SortPathValue result ) {
+            return result.key;
+        }
+        if ( isUnsetValue( value ) ) {
+            return new BsonSortKey( PolyNull.NULL, false );
+        }
+        if ( value instanceof PolyList<?> list && list.value != null ) {
+            if ( list.isEmpty() ) {
+                return new BsonSortKey( PolyNull.NULL, true );
+            }
+            Comparator<PolyValue> comparator = MqlFunctions::compareBsonValues;
+            return new BsonSortKey( list.stream().min( descending ? comparator.reversed() : comparator ).orElseThrow(), false );
+        }
+        return new BsonSortKey( value, false );
+    }
+
+
+    private record BsonSortKey( PolyValue value, boolean emptyArray ) {
+
+    }
+
+
+    private record SortKeyPath( PolyValue value, List<PolyString> path, int offset, BsonSortKey selectedKey ) {
+
+        private SortKeyPath advance() {
+            PolyValue current = value;
+            int next = offset;
+            while ( next < path.size() && current instanceof PolyDocument document ) {
+                current = document.get( path.get( next++ ) );
+            }
+            return next == offset ? this : new SortKeyPath( current, path, next, null );
+        }
+
+
+        private PolyList<?> array() {
+            return value instanceof PolyList<?> list ? list : null;
+        }
+
+
+        private SortKeyPath selectPosition( PolyList<?> array ) {
+            if ( offset == path.size() ) {
+                return this;
+            }
+            PolyString field = path.get( offset );
+            int index = matchArrayIndex( field.value );
+            if ( index < 0 || index >= array.size() ) {
+                return this;
+            }
+            if ( array.stream().anyMatch( child -> child instanceof PolyDocument doc && doc.containsKey( field ) ) ) {
+                throw new GenericRuntimeException( "Ambiguous field name found in array: " + field.value );
+            }
+            PolyValue element = array.get( index );
+            if ( offset + 1 == path.size() && element instanceof PolyList<?> ) {
+                return new SortKeyPath( null, path, offset + 1, new BsonSortKey( element, false ) );
+            }
+            return new SortKeyPath( element, path, offset + 1, null );
+        }
+
+
+        private SortKeyPath select( PolyValue element, boolean empty ) {
+            if ( offset == path.size() ) {
+                return new SortKeyPath( null, path, offset, new BsonSortKey( element, empty ) );
+            }
+            return new SortKeyPath( element instanceof PolyDocument ? element : null, path, offset, null );
+        }
+
+
+        private BsonSortKey sortValue() {
+            return selectedKey == null ? sortKey( offset == path.size() ? value : null, false ) : selectedKey;
+        }
+
+    }
+
+
+    // Exists only in an Enumerable sort's key projection, never in returned documents.
+    private static final class SortPathValue extends PolyDocument {
+
+        private final BsonSortKey key;
+
+
+        private SortPathValue( BsonSortKey key ) {
+            this.key = key;
+        }
+
+    }
+
+
+    private static final class CompoundSortValue extends PolyDocument {
+
+        private final List<BsonSortKey> keys;
+        private final List<PolyBoolean> descending;
+
+
+        private CompoundSortValue( List<BsonSortKey> keys, List<PolyBoolean> descending ) {
+            this.keys = keys;
+            this.descending = descending;
+        }
+
+    }
+
+
+    public static int compareBsonValues( PolyValue left, PolyValue right ) {
         BsonComparisonType leftType = bsonComparisonType( left );
         BsonComparisonType rightType = bsonComparisonType( right );
         if ( leftType != rightType ) {
@@ -788,7 +1550,8 @@ public class MqlFunctions {
             case ARRAY -> compareBsonArrays( left.asList(), right.asList() );
             case BINARY -> compareBsonBinary( left.asBinary().value, right.asBinary().value );
             case BOOLEAN -> Boolean.compare( left.asBoolean().value, right.asBoolean().value );
-            case DATE, TIMESTAMP -> Long.compare( left.asTemporal().getMillisSinceEpoch(), right.asTemporal().getMillisSinceEpoch() );
+            case DATE -> Long.compare( temporalValue( left, false ), temporalValue( right, false ) );
+            case TIMESTAMP -> Long.compareUnsigned( temporalValue( left, true ), temporalValue( right, true ) );
         };
     }
 
@@ -810,8 +1573,18 @@ public class MqlFunctions {
             case BOOLEAN -> BsonComparisonType.BOOLEAN;
             case DATE -> value.asTemporal().getMillisSinceEpoch() == null ? BsonComparisonType.NULL : BsonComparisonType.DATE;
             case TIMESTAMP -> value.asTemporal().getMillisSinceEpoch() == null ? BsonComparisonType.NULL : BsonComparisonType.TIMESTAMP;
+            case BSON_TEMPORAL -> ((PolyBsonTemporal) value).logicalTimestamp ? BsonComparisonType.TIMESTAMP : BsonComparisonType.DATE;
             default -> throw new GenericRuntimeException( "Unsupported value type in MQL expression comparison: " + value.getType() );
         };
+    }
+
+
+    private static long temporalValue( PolyValue value, boolean timestamp ) {
+        if ( value instanceof PolyBsonTemporal temporal ) {
+            return temporal.value;
+        }
+        long millis = value.asTemporal().getMillisSinceEpoch();
+        return timestamp ? Math.floorDiv( millis, 1000 ) << 32 : millis;
     }
 
 
@@ -877,23 +1650,21 @@ public class MqlFunctions {
     }
 
 
-    private static PolyBoolean compareNumbers( PolyValue field, PolyValue operand, IntPredicate comparison ) {
-        if ( !(operand instanceof PolyNumber right) || right.toJava() == null ) {
-            return PolyBoolean.FALSE;
-        }
-        if ( field instanceof PolyList<?> list && list.value != null ) {
-            return PolyBoolean.of( list.stream().anyMatch( element -> matchesNumericBound( element, right, comparison ) ) );
-        }
-        return PolyBoolean.of( matchesNumericBound( field, right, comparison ) );
+    private static PolyBoolean compareField( PolyValue field, PolyValue operand, IntPredicate comparison ) {
+        return PolyBoolean.of( anyMatchPathValue( field, ( value, traverse ) ->
+                matchesBound( value, operand, comparison )
+                        || (traverse && value instanceof PolyList<?> list && list.value != null
+                        && list.stream().anyMatch( element -> matchesBound( element, operand, comparison ) )) ) );
     }
 
 
-    private static boolean matchesNumericBound( PolyValue value, PolyNumber bound, IntPredicate comparison ) {
-        if ( !(value instanceof PolyNumber number) || number.toJava() == null ) {
-            return false;
+    private static boolean matchesBound( PolyValue value, PolyValue bound, IntPredicate comparison ) {
+        if ( value instanceof PolyNumber number && bound instanceof PolyNumber operand && number.toJava() != null && operand.toJava() != null ) {
+            // A range with a NaN operand can match only another NaN.
+            return isNaN( number ) == isNaN( operand ) && comparison.test( compareNumericValues( number, operand ) );
         }
-        // A range with a NaN operand can match only another NaN.
-        return isNaN( number ) == isNaN( bound ) && comparison.test( compareNumericValues( number, bound ) );
+        return value instanceof PolyString string && bound instanceof PolyString operand && string.value != null && operand.value != null
+                && comparison.test( compareBsonStrings( string.value, operand.value ) );
     }
 
 
@@ -902,33 +1673,88 @@ public class MqlFunctions {
     }
 
 
-    /**
-     * Extracts the specified range of elements from a provided array/list.
-     * If the provided object/document is not a list/array, null is returned
-     *
-     * @param input the object/document, which should have type array
-     * @param skip the elements to skip
-     * @param elements how many elements are returned
-     * @return the sliced elements
-     */
-    @SuppressWarnings("UnusedDeclaration")
-    public static PolyValue docSlice( PolyValue input, PolyNumber skip, PolyNumber elements ) {
-        if ( !(input.isList()) ) {
-            return null;
-        } else {
-            PolyList<PolyValue> list = input.asList();
-            // if elements is negative the selection starts from the end
-            int end;
-            int start;
-            if ( elements.intValue() > 0 ) {
-                start = Math.min( skip.intValue(), list.size() );
-                end = Math.min( list.size(), skip.intValue() + elements.intValue() );
-            } else {
-                end = Math.max( 0, list.size() - skip.intValue() );
-                start = Math.max( 0, end + elements.intValue() );
-            }
-            return PolyList.copyOf( list.subList( start, end ) );
+    @SuppressWarnings("unused")
+    public static PolyValue docSlice( PolyValue... args ) {
+        PolyValue input = args[0];
+        PolyValue positionOrCount = args[1];
+        if ( isNullish( input ) || isNullish( positionOrCount ) ) {
+            return PolyNull.NULL;
         }
+        if ( !input.isList() ) {
+            throw new GenericRuntimeException( "$slice requires an array as its first argument" );
+        }
+        int position = sliceInteger( positionOrCount );
+        if ( args.length == 2 ) {
+            return sliceArray( input.asList(), null, position );
+        }
+        if ( isNullish( args[2] ) ) {
+            return PolyNull.NULL;
+        }
+        int count = sliceInteger( args[2] );
+        if ( count <= 0 ) {
+            throw new GenericRuntimeException( "$slice requires a positive count when a position is specified" );
+        }
+        return sliceArray( input.asList(), position, count );
+    }
+
+
+    private static int sliceInteger( PolyValue value ) {
+        if ( value instanceof PolyNumber number && Double.isFinite( number.doubleValue() ) ) {
+            try {
+                return number.bigDecimalValue().intValueExact();
+            } catch ( ArithmeticException ignored ) {
+                // A fractional or out-of-range value is invalid.
+            }
+        }
+        throw new GenericRuntimeException( "$slice position and count must be 32-bit integers" );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyValue projectSlices( PolyValue input, PolyValue specifications ) {
+        for ( Entry<PolyString, PolyValue> specification : specifications.asDocument().entrySet() ) {
+            String[] path = specification.getKey().value.split( "\\.", -1 );
+            PolyList<PolyValue> args = specification.getValue().asList();
+            Integer position = args.size() == 1 ? null : args.get( 0 ).asNumber().intValue();
+            input = projectSlice( input, path, 0, position, args.get( args.size() - 1 ).asNumber().intValue() );
+        }
+        return input;
+    }
+
+
+    private static PolyValue projectSlice( PolyValue input, String[] path, int depth, Integer position, int count ) {
+        if ( input instanceof PolyList<?> list && list.value != null ) {
+            return PolyList.copyOf( list.stream().map( element -> projectSlice( element, path, depth, position, count ) ).toList() );
+        }
+        if ( !(input instanceof PolyDocument doc) ) {
+            return input;
+        }
+        PolyString field = PolyString.of( path[depth] );
+        PolyValue value = doc.get( field );
+        PolyValue sliced = depth + 1 == path.length
+                ? (value instanceof PolyList<?> list && list.value != null ? sliceArray( value.asList(), position, count ) : value)
+                : projectSlice( value, path, depth + 1, position, count );
+        if ( sliced == value ) {
+            return input;
+        }
+        PolyDocument projected = new PolyDocument( doc );
+        projected.put( field, sliced );
+        return projected;
+    }
+
+
+    private static PolyList<PolyValue> sliceArray( PolyList<PolyValue> values, Integer position, int count ) {
+        int size = values.size();
+        int start;
+        int end;
+        if ( position == null ) {
+            start = count < 0 ? Math.max( 0, size + count ) : 0;
+            end = count < 0 ? size : Math.min( size, count );
+        } else {
+            start = position < 0 ? Math.max( 0, size + position ) : Math.min( size, position );
+            end = (int) Math.min( size, (long) start + count );
+        }
+        return PolyList.copyOf( values.subList( start, end ) );
     }
 
 
@@ -1002,27 +1828,8 @@ public class MqlFunctions {
         if ( !opIfExists.isBoolean() ) {
             throw new GenericRuntimeException( "The second parameter must be a boolean" );
         }
-        boolean ifExists = opIfExists.asBoolean().value;
-        if ( obj == null || !obj.isDocument() ) {
-            return PolyBoolean.FALSE;
-        }
-        PolyDocument map = obj.asDocument();
-        Iterator<PolyString> iter = path.iterator();
-        PolyString current = iter.next();
-
-        while ( map.containsKey( current ) ) {
-            obj = map.get( current );
-            if ( !iter.hasNext() ) {
-                return ifExists ? PolyBoolean.TRUE : PolyBoolean.FALSE;
-            }
-            if ( !(obj instanceof Map) ) {
-                return ifExists ? PolyBoolean.FALSE : PolyBoolean.TRUE;
-            }
-            map = map.get( current ).asDocument();
-            current = iter.next();
-        }
-
-        return ifExists ? PolyBoolean.FALSE : PolyBoolean.TRUE;
+        boolean exists = anyMatchPathValue( docMatchQueryValue( obj, path ), value -> !isUnsetValue( value ) );
+        return PolyBoolean.of( exists == opIfExists.asBoolean().value );
     }
 
 
@@ -1034,19 +1841,56 @@ public class MqlFunctions {
 
     @SuppressWarnings("UnusedDeclaration")
     public static PolyNumber plus( PolyValue a, PolyValue b ) {
-        if ( a.isNumber() && b.isNumber() ) {
-            return Functions.plus( a.asNumber(), b.asNumber() );
-        }
-        throw new NotImplementedException();
+        return arithmetic( "$add", a, b, Math::addExact, Double::sum, BigDecimal::add, MqlFunctions::decimal128AddOperand );
     }
 
 
     @SuppressWarnings("UnusedDeclaration")
     public static PolyNumber minus( PolyValue a, PolyValue b ) {
-        if ( a.isNumber() && b.isNumber() ) {
-            return Functions.minus( a.asNumber(), b.asNumber() );
+        return arithmetic( "$subtract", a, b, Math::subtractExact, ( left, right ) -> left - right,
+                BigDecimal::subtract, MqlFunctions::decimal128Operand );
+    }
+
+
+    @SuppressWarnings("unused")
+    public static PolyNumber multiply( PolyValue a, PolyValue b ) {
+        return arithmetic( "$multiply", a, b, Math::multiplyExact, ( left, right ) -> left * right,
+                BigDecimal::multiply, MqlFunctions::decimal128Operand );
+    }
+
+
+    private static BigDecimal decimal128AddOperand( PolyNumber number ) {
+        // $add accumulates binary inputs before converting the subtotal to Decimal128.
+        return number instanceof PolyDouble || number instanceof PolyFloat
+                ? new BigDecimal( number.doubleValue(), MathContext.DECIMAL128 )
+                : number.bigDecimalValue();
+    }
+
+
+    private static PolyNumber arithmetic( String operator, PolyValue a, PolyValue b, LongBinaryOperator integers,
+            DoubleBinaryOperator doubles, BinaryOperator<BigDecimal> decimals, Function<PolyNumber, BigDecimal> decimalOperand ) {
+        if ( a == null || a.isNull() || isUnsetValue( a ) || b == null || b.isNull() || isUnsetValue( b ) ) {
+            return null;
         }
-        throw new NotImplementedException();
+        if ( !(a instanceof PolyNumber left) || !(b instanceof PolyNumber right) ) {
+            throw new GenericRuntimeException( operator + " requires numeric operands" );
+        }
+        if ( left instanceof PolyBigDecimal || right instanceof PolyBigDecimal ) {
+            return PolyBigDecimal.of( decimals.apply( decimalOperand.apply( left ), decimalOperand.apply( right ) ).round( MathContext.DECIMAL128 ) );
+        }
+        if ( left instanceof PolyDouble || left instanceof PolyFloat || right instanceof PolyDouble || right instanceof PolyFloat ) {
+            return PolyDouble.of( doubles.applyAsDouble( left.doubleValue(), right.doubleValue() ) );
+        }
+        try {
+            long result = integers.applyAsLong( left.longValue(), right.longValue() );
+            if ( left instanceof PolyInteger && right instanceof PolyInteger && result >= Integer.MIN_VALUE && result <= Integer.MAX_VALUE ) {
+                return PolyInteger.of( (int) result );
+            }
+            return PolyLong.of( result );
+        } catch ( ArithmeticException e ) {
+            // MongoDB promotes overflow beyond a signed 64-bit integer to double.
+            return PolyDouble.of( doubles.applyAsDouble( left.doubleValue(), right.doubleValue() ) );
+        }
     }
 
 

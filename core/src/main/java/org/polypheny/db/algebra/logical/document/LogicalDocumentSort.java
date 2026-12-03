@@ -29,6 +29,7 @@ import org.polypheny.db.algebra.polyalg.arguments.ListArg;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArg;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.algebra.polyalg.arguments.RexArg;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
@@ -58,10 +59,12 @@ public class LogicalDocumentSort extends DocumentSort implements DocumentAlg {
         ListArg<RexArg> targets = args.getListArg( "targets", RexArg.class );
         RexArg limit = args.getArg( "limit", RexArg.class );
         RexArg offset = args.getArg( "offset", RexArg.class );
-        return create( children.get( 0 ),
-                AlgCollations.of( collations.map( CollationArg::getColl ) ),
-                targets.map( RexArg::getNode ),
-                offset.getNode(), limit.getNode() );
+        List<RexNode> fieldExps = targets.map( RexArg::getNode );
+        AlgCollation collation = AlgCollations.of( collations.map( CollationArg::getColl ) );
+        if ( collation.getFieldCollations().stream().anyMatch( field -> field.getFieldIndex() < 0 || field.getFieldIndex() >= fieldExps.size() ) ) {
+            throw new GenericRuntimeException( "Document sort order must reference a target index" );
+        }
+        return create( children.get( 0 ), collation, fieldExps, offset.getNode(), limit.getNode() );
     }
 
 
@@ -88,7 +91,7 @@ public class LogicalDocumentSort extends DocumentSort implements DocumentAlg {
         PolyAlgArgs args = new PolyAlgArgs( getPolyAlgDeclaration() );
 
         PolyAlgArg collArg = new ListArg<>( collation.getFieldCollations(), CollationArg::new );
-        PolyAlgArg targetsArg = new ListArg<>( fieldExps, RexArg::new );
+        PolyAlgArg targetsArg = new ListArg<>( fieldExps, RexArg::documentSortTarget );
 
         return args.put( "order", collArg )
                 .put( "targets", targetsArg )

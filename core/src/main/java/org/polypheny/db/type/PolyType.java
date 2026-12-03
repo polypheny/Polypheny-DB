@@ -328,6 +328,12 @@ public enum PolyType {
             true,
             Types.OTHER,
             PolyTypeFamily.ANY
+    ),
+    BSON_TEMPORAL(
+            PrecScale.NO_NO,
+            true,
+            Types.OTHER,
+            PolyTypeFamily.ANY
     );
 
 

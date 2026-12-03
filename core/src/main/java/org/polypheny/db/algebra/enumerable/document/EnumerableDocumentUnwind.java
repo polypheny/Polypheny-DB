@@ -16,186 +16,113 @@
 
 package org.polypheny.db.algebra.enumerable.document;
 
-import com.google.common.collect.ImmutableList;
-import java.lang.reflect.Modifier;
-import java.lang.reflect.Type;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.stream.Collectors;
-import org.apache.calcite.linq4j.Enumerator;
+import org.apache.calcite.linq4j.Enumerable;
+import org.apache.calcite.linq4j.Linq4j;
+import org.apache.calcite.linq4j.function.Function1;
 import org.apache.calcite.linq4j.tree.BlockBuilder;
-import org.apache.calcite.linq4j.tree.BlockStatement;
-import org.apache.calcite.linq4j.tree.Blocks;
-import org.apache.calcite.linq4j.tree.ConditionalStatement;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
-import org.apache.calcite.linq4j.tree.MemberDeclaration;
-import org.apache.calcite.linq4j.tree.MethodCallExpression;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
-import org.apache.calcite.linq4j.tree.Types;
-import org.apache.calcite.linq4j.tree.Types.ArrayType;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.document.DocumentUnwind;
-import org.polypheny.db.algebra.enumerable.EnumUtils;
 import org.polypheny.db.algebra.enumerable.EnumerableAlg;
 import org.polypheny.db.algebra.enumerable.EnumerableAlgImplementor;
-import org.polypheny.db.algebra.enumerable.PhysType;
+import org.polypheny.db.algebra.enumerable.JavaTupleFormat;
 import org.polypheny.db.algebra.enumerable.PhysTypeImpl;
 import org.polypheny.db.functions.MqlFunctions;
-import org.polypheny.db.functions.RefactorFunctions;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.type.entity.PolyList;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.type.entity.numerical.PolyLong;
 import org.polypheny.db.util.BuiltInMethod;
 
 public class EnumerableDocumentUnwind extends DocumentUnwind implements EnumerableAlg {
 
-
-    private MethodCallExpression value;
-
-
-    public EnumerableDocumentUnwind( AlgCluster cluster, AlgTraitSet traits, AlgNode input, String path ) {
-        super( cluster, traits, input, path );
+    public EnumerableDocumentUnwind( AlgCluster cluster, AlgTraitSet traits, AlgNode input, String path, boolean preserveNullAndEmptyArrays, @Nullable String includeArrayIndex ) {
+        super( cluster, traits, input, path, preserveNullAndEmptyArrays, includeArrayIndex );
     }
 
 
     @Override
     public EnumerableDocumentUnwind copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new EnumerableDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), path );
+        return new EnumerableDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ),
+                path, preserveNullAndEmptyArrays, includeArrayIndex );
     }
 
 
     @Override
     public Result implement( EnumerableAlgImplementor implementor, Prefer pref ) {
         BlockBuilder builder = new BlockBuilder();
-        Result res = implementor.visitChild( this, 0, (EnumerableAlg) input, pref );
+        Result child = implementor.visitChild( this, 0, (EnumerableAlg) input, Prefer.ARRAY );
+        Expression rows = builder.append( "unwindInput", child.block() );
+        ParameterExpression row = Expressions.parameter( PolyValue[].class, "row" );
+        Expression unwind = Expressions.call( EnumerableDocumentUnwind.class, "unwindRow", row,
+                pathParts( path ).asExpression(), Expressions.constant( preserveNullAndEmptyArrays ),
+                Expressions.constant( includeArrayIndex, String.class ) );
+        builder.add( Expressions.return_( null, Expressions.call( rows, BuiltInMethod.SELECT_MANY.method,
+                Expressions.lambda( Function1.class, unwind, row ) ) ) );
+        return implementor.result( PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), JavaTupleFormat.ARRAY ), builder.toBlock() );
+    }
 
-        final PhysType physType = PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), pref.prefer( res.format() ) );
 
-        Type outputJavaType = physType.getJavaTupleType();
-        final Type enumeratorType = Types.of( Enumerator.class, outputJavaType );
-        Type inputJavaType = res.physType().getJavaTupleType();
+    @SuppressWarnings("unused")
+    public static Enumerable<PolyValue[]> unwindRow( PolyValue[] row, List<PolyString> path, boolean preserveNullAndEmptyArrays, @Nullable String includeArrayIndex ) {
+        PolyValue selected = MqlFunctions.docQueryValue( row[0], path );
+        List<PolyString> indexPath = includeArrayIndex == null ? List.of() : pathParts( includeArrayIndex );
+        if ( selected instanceof PolyList<?> elements && !elements.isEmpty() ) {
+            return Linq4j.asEnumerable( elements ).select( (element, index) -> {
+                PolyDocument document = withField( row[0].asDocument(), path, 0, element );
+                return outputRow( row, document, indexPath, PolyLong.of( index ) );
+            } );
+        }
 
-        ParameterExpression inputEnumerator = Expressions.parameter( Types.of( Enumerator.class, PolyValue[].class ), "inputEnumerator" );
+        boolean emptyArray = selected instanceof PolyList<?>;
+        boolean missingOrNull = selected == null || selected.isNull() || selected instanceof PolyDocument doc && doc.isUnset;
+        if ( (emptyArray || missingOrNull) && !preserveNullAndEmptyArrays ) {
+            return Linq4j.emptyEnumerable();
+        }
+        PolyDocument document = row[0].asDocument();
+        if ( emptyArray ) {
+            document = withField( document, path, 0, null );
+        }
+        return Linq4j.singletonEnumerable( outputRow( row, document, indexPath, PolyNull.NULL ) );
+    }
 
-        Expression inputEnumerable = builder.append( builder.newName( "inputEnumerable" + System.nanoTime() ), res.block(), false );
 
-        final ParameterExpression i_ = Expressions.parameter( int.class, "_i" );
-        final ParameterExpression list_ = Expressions.parameter( Types.of( List.class, PolyValue.class ), "_callList" );
-        final ParameterExpression unset_ = Expressions.parameter( boolean.class, "_unset" );
-        final ParameterExpression doc_ = Expressions.parameter( PolyValue.class, "_doc" );
+    private static PolyValue[] outputRow( PolyValue[] row, PolyDocument document, List<PolyString> indexPath, PolyValue index ) {
+        PolyValue[] output = row.clone();
+        output[0] = indexPath.isEmpty() ? document : withField( document, indexPath, 0, index );
+        return output;
+    }
 
-        BlockStatement moveNextBody;
-        BlockBuilder unwindBlock = new BlockBuilder();
 
-        Expression fullCurrent = Expressions.arrayIndex( Expressions.convert_( Expressions.call( inputEnumerator, BuiltInMethod.ENUMERATOR_CURRENT.method ), PolyValue[].class ), Expressions.constant( 0 ) );
-        value = Expressions.call(
-                BuiltInMethod.MQL_QUERY_VALUE.method,
-                Expressions.convert_( doc_, PolyValue.class ),
-                PolyList.copyOf( Arrays.stream( path.split( "\\." ) ).map( PolyString::of ).collect( Collectors.toList() ) ).asExpression() );
+    private static PolyDocument withField( PolyDocument source, List<PolyString> path, int depth, @Nullable PolyValue value ) {
+        PolyDocument copy = new PolyDocument( new LinkedHashMap<>( source ) );
+        PolyString name = path.get( depth );
+        if ( depth == path.size() - 1 ) {
+            if ( value == null ) {
+                copy.remove( name );
+            } else {
+                copy.put( name, value );
+            }
+        } else {
+            PolyDocument child = source.get( name ) instanceof PolyDocument document ? document : new PolyDocument();
+            copy.put( name, withField( child, path, depth + 1, value ) );
+        }
+        return copy;
+    }
 
-        value = Expressions.call( MqlFunctions.class, "getAsList", value );
 
-        ConditionalStatement ifNotSetInitial = EnumUtils.ifThen(
-                unset_,
-                Expressions.block(
-                        Expressions.statement( Expressions.call( inputEnumerator, BuiltInMethod.ENUMERATOR_MOVE_NEXT.method ) ),
-                        /*
-                         list = docQueryValue( enumerable.next(), PolyList[]);
-                         */
-                        Expressions.statement( Expressions.assign( doc_, fullCurrent ) ),
-                        Expressions.statement( Expressions.assign( list_, Expressions.convert_( value, Types.of( List.class, PolyValue.class ) ) ) ),
-                        Expressions.statement( Expressions.assign( i_, Expressions.constant( -1 ) ) ),
-                        Expressions.statement( Expressions.assign( unset_, Expressions.constant( false ) ) )
-                ) );
-
-        unwindBlock.add( ifNotSetInitial );
-
-        unwindBlock.add(
-                EnumUtils.ifThenElse(
-                        Expressions.lessThan( i_, Expressions.subtract( Expressions.call( list_, "size" ), Expressions.constant( 1 ) ) ),
-                        Expressions.block(
-                                Expressions.statement(
-                                        Expressions.assign(
-                                                i_,
-                                                Expressions.add(
-                                                        i_,
-                                                        Expressions.constant( 1 ) ) ) ),
-                                Expressions.return_( null, Expressions.constant( true ) ) ),
-                        Expressions.block(
-                                Expressions.statement( Expressions.assign( unset_, Expressions.constant( true ) ) ),
-                                Expressions.statement( Expressions.assign( i_, Expressions.constant( 0 ) ) ),
-                                Expressions.return_( null, Expressions.call( inputEnumerator, BuiltInMethod.ENUMERATOR_MOVE_NEXT.method ) ) ) )
-        );
-        moveNextBody = unwindBlock.toBlock();
-
-        BlockBuilder currentBuilder = new BlockBuilder();
-
-        ConditionalStatement ifNotSet = EnumUtils.ifThen(
-                unset_,
-                Expressions.block(
-                        Expressions.statement( Expressions.assign( doc_, fullCurrent ) ),
-                        Expressions.statement( Expressions.assign( list_, Expressions.convert_( value, Types.of( List.class, PolyValue.class ) ) ) ),
-                        Expressions.statement( Expressions.assign( i_, Expressions.constant( 0 ) ) ),
-                        Expressions.statement( Expressions.assign( unset_, Expressions.constant( false ) ) )
-                ) );
-
-        currentBuilder.add( ifNotSet );
-        // return mergeDocuments( doc_, Pair(path, list.get(i_)));
-        currentBuilder.add(
-                Expressions.return_( null,
-                        Expressions.newArrayInit( new ArrayType( PolyValue.class ),
-                                Expressions.call( RefactorFunctions.class, "mergeDocuments", doc_,
-                                        Expressions.call( BuiltInMethod.PAIR_OF.method, Expressions.constant( path ), Expressions.call( list_, "get", i_ ) ) ) ) ) );
-
-        BlockStatement currentBody = currentBuilder.toBlock();
-
-        Expression body = Expressions.new_(
-                enumeratorType,
-                EnumUtils.NO_EXPRS,
-                Expressions.list(
-                        Expressions.fieldDecl( Modifier.PUBLIC, list_, Expressions.constant( Collections.emptyList() ) ),
-                        Expressions.fieldDecl( Modifier.PUBLIC, i_, Expressions.constant( 0 ) ),
-                        Expressions.fieldDecl( Modifier.PUBLIC, unset_, Expressions.constant( true ) ),
-                        Expressions.fieldDecl( Modifier.PUBLIC, doc_, Expressions.constant( null ) ),
-                        Expressions.fieldDecl(
-                                Modifier.PUBLIC | Modifier.FINAL,
-                                inputEnumerator,
-                                Expressions.call( inputEnumerable, BuiltInMethod.ENUMERABLE_ENUMERATOR.method ) ),
-                        EnumUtils.overridingMethodDecl(
-                                BuiltInMethod.ENUMERATOR_RESET.method,
-                                EnumUtils.NO_PARAMS,
-                                Blocks.toFunctionBlock( Expressions.call( inputEnumerator, BuiltInMethod.ENUMERATOR_RESET.method ) ) ),
-                        EnumUtils.overridingMethodDecl(
-                                BuiltInMethod.ENUMERATOR_MOVE_NEXT.method,
-                                EnumUtils.NO_PARAMS,
-                                moveNextBody ),
-                        EnumUtils.overridingMethodDecl(
-                                BuiltInMethod.ENUMERATOR_CLOSE.method,
-                                EnumUtils.NO_PARAMS,
-                                Blocks.toFunctionBlock( Expressions.call( inputEnumerator, BuiltInMethod.ENUMERATOR_CLOSE.method ) ) ),
-                        Expressions.methodDecl(
-                                Modifier.PUBLIC,
-                                EnumUtils.BRIDGE_METHODS
-                                        ? Object.class
-                                        : outputJavaType,
-                                "current",
-                                EnumUtils.NO_PARAMS,
-                                currentBody ) ) );
-
-        builder.add(
-                Expressions.return_(
-                        null,
-                        Expressions.new_(
-                                BuiltInMethod.ABSTRACT_ENUMERABLE_CTOR.constructor,
-                                // TODO: generics
-                                //   Collections.singletonList(inputRowType),
-                                EnumUtils.NO_EXPRS,
-                                ImmutableList.<MemberDeclaration>of( Expressions.methodDecl( Modifier.PUBLIC, enumeratorType, BuiltInMethod.ENUMERABLE_ENUMERATOR.method.getName(), EnumUtils.NO_PARAMS, Blocks.toFunctionBlock( body ) ) ) ) ) );
-        return implementor.result( physType, builder.toBlock() );
+    private static PolyList<PolyString> pathParts( String path ) {
+        return PolyList.copyOf( Arrays.stream( path.split( "\\." ) ).map( PolyString::of ).toList() );
     }
 
 }

@@ -119,13 +119,16 @@ public class PolyAlgUtils {
      *
      * @param exps List of strings to be assigned an alias
      * @param aliases List with each element being the alias for the corresponding value in exps
+     * @param quoteAliases Whether aliases are exact document field names that should be emitted as JSON strings
      * @return Copy of the list exps with aliases appended where values differ
      */
-    public static List<String> appendAliases( List<String> exps, List<String> aliases ) {
+    public static List<String> appendAliases( List<String> exps, List<String> aliases, boolean quoteAliases ) {
         assert exps.size() == aliases.size();
         List<String> list = new ArrayList<>();
         for ( int i = 0; i < exps.size(); i++ ) {
-            list.add( appendAlias( exps.get( i ), aliases.get( i ) ) );
+            String alias = aliases.get( i );
+            String expression = exps.get( i );
+            list.add( quoteAliases && alias != null ? expression + " AS " + PolyString.of( alias ).toQuotedJson() : appendAlias( expression, alias ) );
         }
         return list;
     }
@@ -251,6 +254,17 @@ public class PolyAlgUtils {
     }
 
 
+    public static String digestWithDocumentFieldPaths( RexNode expr, List<String> inputFieldNames ) {
+        return expr.accept( new NameReplacer( inputFieldNames, true ) );
+    }
+
+
+    public static String documentFieldPath( RexNameRef field ) {
+        String index = field.getIndex().map( i -> ", " + i ).orElse( "" );
+        return RexArg.FIELD_PATH + "(" + PolyString.of( field.getName() ).toQuotedJson() + index + ")";
+    }
+
+
     public static ObjectNode wrapInRename( AlgNode child, ListArg<RexArg> projections, AlgNode context, List<String> inputFieldNames, ObjectMapper mapper, GlobalStats gs ) {
         ObjectNode node = mapper.createObjectNode();
         PolyAlgDeclaration decl = PolyAlgRegistry.getDeclaration( LogicalRelProject.class );
@@ -284,10 +298,17 @@ public class PolyAlgUtils {
     public static class NameReplacer implements RexVisitor<String> {
 
         private final List<String> names;
+        private final boolean documentFieldPaths;
 
 
         public NameReplacer( List<String> names ) {
+            this( names, false );
+        }
+
+
+        private NameReplacer( List<String> names, boolean documentFieldPaths ) {
             this.names = names;
+            this.documentFieldPaths = documentFieldPaths;
         }
 
 
@@ -417,6 +438,9 @@ public class PolyAlgUtils {
 
         @Override
         public String visitNameRef( RexNameRef nameRef ) {
+            if ( documentFieldPaths && !nameRef.isScoped() ) {
+                return documentFieldPath( nameRef );
+            }
             String names = String.join( ".", nameRef.getNames() );
             if ( nameRef.getIndex().isPresent() ) {
                 return names + "@" + nameRef.getIndex().get();

@@ -19,7 +19,9 @@ package org.polypheny.db.algebra.core.document;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import lombok.experimental.NonFinal;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
@@ -30,18 +32,30 @@ import org.polypheny.db.plan.AlgTraitSet;
 public class DocumentUnwind extends SingleAlg implements DocumentAlg {
 
     public String path;
+    public boolean preserveNullAndEmptyArrays;
+    public @Nullable String includeArrayIndex;
 
 
-    protected DocumentUnwind( AlgCluster cluster, AlgTraitSet traits, AlgNode input, String path ) {
+    protected DocumentUnwind( AlgCluster cluster, AlgTraitSet traits, AlgNode input, String path, boolean preserveNullAndEmptyArrays, @Nullable String includeArrayIndex ) {
         super( cluster, traits, input );
 
         this.path = path;
+        this.preserveNullAndEmptyArrays = preserveNullAndEmptyArrays;
+        this.includeArrayIndex = includeArrayIndex;
     }
 
 
     @Override
     public DocType getDocType() {
         return DocType.UNWIND;
+    }
+
+
+    @Override
+    public AlgWriter explainTerms( AlgWriter writer ) {
+        return super.explainTerms( writer ).item( "path", path )
+                .itemIf( "preserveNullAndEmptyArrays", true, preserveNullAndEmptyArrays )
+                .itemIf( "includeArrayIndex", includeArrayIndex, includeArrayIndex != null );
     }
 
 

@@ -220,6 +220,7 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
             case TIME -> value.isTime();
             case TIMESTAMP -> value.isTimestamp();
             case CYPHER_TEMPORAL -> value.getType() == PolyType.CYPHER_TEMPORAL;
+            case BSON_TEMPORAL -> value.getType() == PolyType.BSON_TEMPORAL;
             case INTERVAL ->
                 // The value of a DAY-TIME interval (whatever the start and end units, even say HOUR TO MINUTE) is in milliseconds (perhaps fractional milliseconds). The value of a YEAR-MONTH interval is in months.
                     value.isInterval();
@@ -424,6 +425,7 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
                 pw.print( value.asTimestamp() );
                 break;
             case CYPHER_TEMPORAL:
+            case BSON_TEMPORAL:
                 pw.print( value );
                 break;
             case INTERVAL:

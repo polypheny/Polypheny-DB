@@ -173,20 +173,17 @@ public class LanguageCrud {
         if ( context.getTransactions().isEmpty() ) {
             context.addTransaction( transaction );
         }
-        List<ExecutedContext> executedContexts = LanguageManager.getINSTANCE().anyQuery( context );
-
         List<Result<?, ?>> results = new ArrayList<>();
         TriFunction<ExecutedContext, UIRequest, Statement, ResultBuilder<?, ?, ?, ?>> builder = REGISTER.get( context.getLanguage() );
 
-        for ( ExecutedContext executedContext : executedContexts ) {
+        List<ExecutedContext> executedContexts = LanguageManager.getINSTANCE().anyQuery( context, executedContext -> {
             if ( executedContext.getException().isPresent() ) {
                 log.warn( "Caught exception", executedContext.getException().get() );
                 results.add( buildErrorResult( executedContext.getStatement().getTransaction(), executedContext, executedContext.getException().get() ).build() );
-                break;
+            } else {
+                results.add( builder.apply( executedContext, request, executedContext.getStatement() ).build() );
             }
-
-            results.add( builder.apply( executedContext, request, executedContext.getStatement() ).build() );
-        }
+        } );
 
         commitAndFinish( executedContexts, queryAnalyzer, results, executedContexts.stream().map( ExecutedContext::getExecutionTime ).reduce( Long::sum ).orElse( -1L ) );
 
@@ -566,17 +563,24 @@ public class LanguageCrud {
     public static ResultBuilder<?, ?, ?, ?> getDocResult( ExecutedContext context, UIRequest request, Statement statement ) {
         ResultIterator iterator = context.getIterator();
         List<List<PolyValue>> data = new ArrayList<>();
+        boolean isUpdateCount = context.getImplementation().getResultKind() == ResultKind.UPDATE_COUNT;
 
         try {
-            for ( int i = 0; i < request.currentPage; i++ ) {
-                data = iterator.getNextBatch();
+            if ( isUpdateCount ) {
+                data = iterator.getNextBatch( -1 );
+            } else {
+                for ( int i = 0; i < request.currentPage; i++ ) {
+                    data = iterator.getNextBatch();
+                }
             }
 
             iterator.close();
 
-            boolean hasMoreRows = context.getIterator().hasMoreRows();
-
-            String[] normalizedData = data.stream().map( d -> d.get( 0 ).toJson() ).toArray( String[]::new );
+            boolean hasMoreRows = !isUpdateCount && iterator.hasMoreRows();
+            long affectedTuples = isUpdateCount ? data.stream().mapToLong( row -> row.get( 0 ).asNumber().longValue() ).sum() : data.size();
+            String[] normalizedData = isUpdateCount
+                    ? new String[]{ Long.toString( affectedTuples ) }
+                    : data.stream().map( d -> d.get( 0 ).toJson() ).toArray( String[]::new );
 
             return DocResult.builder()
                     .header( new FieldDefinition[]{ FieldDefinition.builder().name( "Document" ).dataType( DataModel.DOCUMENT.name() ).build() } )
@@ -585,7 +589,7 @@ public class LanguageCrud {
                     .language( context.getQuery().getLanguage() )
                     .queryType( QueryType.from( context.getImplementation().getKind() ) )
                     .hasMore( hasMoreRows )
-                    .affectedTuples( data.size() )
+                    .affectedTuples( affectedTuples )
                     .xid( statement.getTransaction().getXid().toString() )
                     .dataModel( context.getIterator().getImplementation().getDataModel() )
                     .namespace( request.namespace );

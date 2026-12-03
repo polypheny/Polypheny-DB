@@ -27,7 +27,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.AfterAll;
@@ -37,17 +39,24 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.ResultIterator;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.algebra.AlgCollations;
+import org.polypheny.db.algebra.AlgFieldCollation;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelFilter;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelSort;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.polyalg.PolyAlgRegistry;
 import org.polypheny.db.algebra.polyalg.parser.PolyAlgParser;
 import org.polypheny.db.algebra.polyalg.parser.PolyAlgToAlgConverter;
 import org.polypheny.db.algebra.polyalg.parser.nodes.PolyAlgNode;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.snapshot.Snapshot;
@@ -57,6 +66,7 @@ import org.polypheny.db.information.InformationPolyAlg;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
 import org.polypheny.db.languages.LanguageManager;
 import org.polypheny.db.languages.NodeParseException;
+import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.mql.MqlTestTemplate;
 import org.polypheny.db.plan.AlgCluster;
@@ -65,6 +75,9 @@ import org.polypheny.db.processing.ImplementationContext.ExecutedContext;
 import org.polypheny.db.processing.QueryContext;
 import org.polypheny.db.processing.QueryContext.TranslatedQueryContext;
 import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexNameRef;
+import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.routing.UiRoutingPageUtil;
 import org.polypheny.db.transaction.QueryAnalyzer;
 import org.polypheny.db.transaction.Statement;
@@ -346,6 +359,104 @@ public class PolyAlgParsingTest {
         // Remove any whitespaces before comparing
         String polyAlgAfter = toPolyAlg( node );
         assertEquals( polyAlgBefore.replaceAll( "\\s", "" ), polyAlgAfter.replaceAll( "\\s", "" ) );
+    }
+
+
+    @Test
+    public void documentUnwindPreservesQuotedPaths() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( """
+                DOC_VALUES[docs={"_id":"a"}]
+                """ ).alg;
+        String path = "items with space.a";
+        String index = "i, j\"\\k";
+        AlgNode original = LogicalDocumentUnwind.create( path, true, index, input );
+        LogicalDocumentUnwind parsed = (LogicalDocumentUnwind) buildFromPolyAlg( toPolyAlg( original ) ).alg;
+
+        assertEquals( path, parsed.path );
+        assertEquals( index, parsed.includeArrayIndex );
+        assertTrue( parsed.preserveNullAndEmptyArrays );
+        assertEqualAfterRoundtrip( toPolyAlg( original ), parsed );
+    }
+
+
+    @Test
+    public void documentSortRoundTripsMultipleTargetOrdinals() throws NodeParseException {
+        String polyAlg = """
+                DOC_SORT[order=[0 DESC, 1], targets=[nested.x, _id]](
+                 DOC_VALUES[docs={"_id":"a"}])
+                """;
+        AlgNode node = buildFromPolyAlg( polyAlg ).alg;
+        String canonical = toPolyAlg( node );
+        assertTrue( canonical.contains( "order=[0 DESC, 1]" ) );
+        assertEqualAfterRoundtrip( canonical, buildFromPolyAlg( canonical ).alg );
+    }
+
+
+    @Test
+    public void documentSortPreservesFieldNamesThatLookLikeExpressions() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( "DOC_VALUES[docs={\"_id\":\"a\"}]" ).alg;
+        List<String> fields = List.of( "0", "true", "null", "has space", "a@b", "quote\"and\\slash", "nested.0" );
+        List<RexNameRef> refs = fields.stream().map( name -> RexNameRef.create( name, null, DocumentType.ofDoc() ) ).toList();
+        AlgNode original = LogicalDocumentSort.create( input, AlgCollations.of( new AlgFieldCollation( 0 ) ), List.copyOf( refs ), null, null );
+        LogicalDocumentSort roundTrip = (LogicalDocumentSort) buildFromPolyAlg( toPolyAlg( original ) ).alg;
+
+        assertEquals( refs, roundTrip.fieldExps );
+        assertEqualAfterRoundtrip( toPolyAlg( original ), roundTrip );
+    }
+
+
+    @Test
+    public void documentProjectPreservesAddFieldsAssignments() throws NodeParseException {
+        String polyAlg = """
+                DOC_PROJECT[adds=[a AS b, b AS a]](DOC_VALUES[docs={"_id":"a"}])
+                """;
+        LogicalDocumentProject project = (LogicalDocumentProject) buildFromPolyAlg( polyAlg ).alg;
+        assertEquals( "b", ((RexNameRef) project.adds.get( "a" )).getName() );
+        assertEquals( "a", ((RexNameRef) project.adds.get( "b" )).getName() );
+        String canonical = toPolyAlg( project );
+        assertEqualAfterRoundtrip( canonical, buildFromPolyAlg( canonical ).alg );
+    }
+
+
+    @Test
+    public void documentProjectPreservesNestedFieldNamesThatLookLikeExpressions() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( "DOC_VALUES[docs={\"_id\":\"a\"}]" ).alg;
+        List<String> names = List.of( "0", "true", "null", "has space", "a@b", "quote\"and\\slash", "nested.0" );
+        Map<String, RexNode> additions = new LinkedHashMap<>();
+        var lookup = OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE );
+        for ( int i = 0; i < names.size(); i++ ) {
+            RexNameRef field = RexNameRef.create( names.get( i ), null, DocumentType.ofDoc() );
+            additions.put( "copied" + i, new RexCall( DocumentType.ofDoc(), lookup, List.of( field ) ) );
+        }
+        AlgNode project = LogicalDocumentProject.create( input, Map.of(), List.of(), additions );
+        LogicalDocumentProject roundTrip = (LogicalDocumentProject) buildFromPolyAlg( toPolyAlg( project ) ).alg;
+
+        for ( int i = 0; i < names.size(); i++ ) {
+            RexCall expression = (RexCall) roundTrip.adds.get( "copied" + i );
+            assertEquals( RexNameRef.create( names.get( i ), null, DocumentType.ofDoc() ), expression.operands.get( 0 ) );
+        }
+    }
+
+
+    @Test
+    public void documentProjectPreservesOutputAliasesAndExclusions() throws NodeParseException {
+        AlgNode input = buildFromPolyAlg( "DOC_VALUES[docs={\"_id\":\"a\",\"n\":7}]" ).alg;
+        List<String> names = List.of( "0", "ASC", "true", "a\"b", "a\\b", "'quoted'" );
+        Map<String, RexNode> additions = new LinkedHashMap<>();
+        var lookup = OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_EXPR_QUERY_VALUE );
+        RexNode expression = new RexCall( DocumentType.ofDoc(), lookup, List.of( RexNameRef.create( "n", null, DocumentType.ofDoc() ) ) );
+        names.forEach( name -> additions.put( name, expression ) );
+        LogicalDocumentProject withAdditions = LogicalDocumentProject.create( input, Map.of(), List.of(), additions );
+        LogicalDocumentProject withExclusions = LogicalDocumentProject.create( input, Map.of(), names, Map.of() );
+
+        assertEquals( additions, ((LogicalDocumentProject) buildFromPolyAlg( toPolyAlg( withAdditions ) ).alg).adds );
+        assertEquals( names, ((LogicalDocumentProject) buildFromPolyAlg( toPolyAlg( withExclusions ) ).alg).excludes );
+    }
+
+
+    @Test
+    public void documentFindSliceProjectionRoundTrips() throws NodeParseException {
+        testMqlRoundTrip( "db." + DOC_COLL + ".find({},{dim_cm:{$slice:-1}})" );
     }
 
 

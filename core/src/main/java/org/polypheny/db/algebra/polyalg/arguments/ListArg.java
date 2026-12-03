@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.NonNull;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.core.document.DocumentProject;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
 import org.polypheny.db.util.Pair;
@@ -112,7 +113,7 @@ public class ListArg<E extends PolyAlgArg> implements PolyAlgArg {
                 args.stream().map( a -> a.toPolyAlg( context, inputFieldNames ) ).toList();
 
         if ( aliases != null ) {
-            strArgs = PolyAlgUtils.appendAliases( strArgs, aliases );
+            strArgs = PolyAlgUtils.appendAliases( strArgs, aliases, context instanceof DocumentProject );
         }
         if ( containsListArg || enforceBrackets ) {
             return PolyAlgUtils.joinMultiValuedWithBrackets( strArgs );

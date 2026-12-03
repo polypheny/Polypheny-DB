@@ -39,12 +39,22 @@ public class LogicalDocumentProject extends DocumentProject {
      * Subclass of {@link DocumentProject} not targeted at any particular engine or calling convention.
      */
     public LogicalDocumentProject( AlgCluster cluster, AlgTraitSet traits, AlgNode input, Map<String, ? extends RexNode> includes, List<String> excludes, @NotNull Map<String, ? extends RexNode> adds ) {
-        super( cluster, traits, input, includes, excludes, adds );
+        this( cluster, traits, input, includes, excludes, adds, null );
+    }
+
+
+    public LogicalDocumentProject( AlgCluster cluster, AlgTraitSet traits, AlgNode input, Map<String, ? extends RexNode> includes, List<String> excludes, @NotNull Map<String, ? extends RexNode> adds, RexNode findSlices ) {
+        super( cluster, traits, input, includes, excludes, adds, findSlices );
     }
 
 
     public static LogicalDocumentProject create( AlgNode node, Map<String, RexNode> includes, List<String> excludes, Map<String, RexNode> adds ) {
-        return new LogicalDocumentProject( node.getCluster(), node.getTraitSet(), node, includes, excludes, adds );
+        return create( node, includes, excludes, adds, null );
+    }
+
+
+    public static LogicalDocumentProject create( AlgNode node, Map<String, RexNode> includes, List<String> excludes, Map<String, RexNode> adds, RexNode findSlices ) {
+        return new LogicalDocumentProject( node.getCluster(), node.getTraitSet(), node, includes, excludes, adds, findSlices );
     }
 
 
@@ -61,16 +71,18 @@ public class LogicalDocumentProject extends DocumentProject {
     public static LogicalDocumentProject create( PolyAlgArgs args, List<AlgNode> children, AlgCluster cluster ) {
         ListArg<RexArg> includes = args.getListArg( "includes", RexArg.class );
         ListArg<StringArg> excludes = args.getListArg( "excludes", StringArg.class );
+        Map<String, RexNode> additions = args.getListArg( "adds", RexArg.class ).toStringKeyedMap( RexArg::getAlias, RexArg::getNode );
         return create( children.get( 0 ),
-                includes.map( RexArg::getNode ),
-                includes.map( RexArg::getAlias ),
-                excludes.map( StringArg::getArg ) );
+                includes.toStringKeyedMap( RexArg::getAlias, RexArg::getNode ),
+                excludes.map( StringArg::getArg ),
+                additions,
+                args.getArg( "findSlices", RexArg.class ).getNode() );
     }
 
 
     @Override
     public LogicalDocumentProject copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new LogicalDocumentProject( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), includes, excludes, adds );
+        return new LogicalDocumentProject( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), includes, excludes, adds, findSlices );
     }
 
 
@@ -84,8 +96,12 @@ public class LogicalDocumentProject extends DocumentProject {
     public PolyAlgArgs bindArguments() {
         PolyAlgArgs args = new PolyAlgArgs( getPolyAlgDeclaration() );
 
+        if ( findSlices != null ) {
+            args.put( "findSlices", new RexArg( findSlices ) );
+        }
         return args.put( "includes", new ListArg<>( includes, RexArg::new ) )
-                .put( "excludes", new ListArg<>( excludes, StringArg::new ) );
+                .put( "excludes", new ListArg<>( excludes, StringArg::quoted ) )
+                .put( "adds", new ListArg<>( adds, RexArg::new ) );
     }
 
 }

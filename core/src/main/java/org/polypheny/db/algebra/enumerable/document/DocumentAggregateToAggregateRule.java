@@ -22,7 +22,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.LaxAggregateCall;
+import org.polypheny.db.algebra.core.document.DocumentAggregate.OutputMode;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableProject;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentAggregate;
@@ -37,6 +39,7 @@ import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
 import org.polypheny.db.rex.RexIndexRef;
+import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.schema.trait.ModelTrait;
@@ -45,6 +48,7 @@ import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.ImmutableBitSet;
 
 public class DocumentAggregateToAggregateRule extends AlgOptRule {
@@ -65,6 +69,13 @@ public class DocumentAggregateToAggregateRule extends AlgOptRule {
     @Override
     public void onMatch( AlgOptRuleCall call ) {
         LogicalDocumentAggregate alg = call.alg( 0 );
+        if ( alg.getOutputMode() == OutputMode.GROUP
+                && alg.aggCalls.stream().allMatch( EnumerableDocumentAggregate::supports ) ) {
+            var traits = alg.getTraitSet().replace( EnumerableConvention.INSTANCE );
+            AlgNode input = convert( alg.getInput(), alg.getInput().getTraitSet().replace( EnumerableConvention.INSTANCE ) );
+            call.transformTo( new EnumerableDocumentAggregate( alg.getCluster(), traits, input, alg.getGroup().orElse( null ), alg.aggCalls ) );
+            return;
+        }
 
         AlgBuilder builder = call.builder();
         List<RexNode> nodes = new ArrayList<>();
@@ -83,6 +94,11 @@ public class DocumentAggregateToAggregateRule extends AlgOptRule {
                             PolyList.copyOf( Arrays.stream( groupKey.split( "\\." ) ).map( o -> (PolyValue) PolyString.of( o ) ).toList() ) ) );
             nodes.add( node );
             names.add( DocumentType.DOCUMENT_ID );
+        } else if ( alg.getOutputMode() != OutputMode.GLOBAL ) {
+            // A constant group key makes an empty input produce no group. A global COUNT still returns zero.
+            groupSet = ImmutableBitSet.of( 0 );
+            nodes.add( new RexLiteral( PolyDocument.ofUnset(), DocumentType.ofDoc(), PolyType.DOCUMENT ) );
+            names.add( alg.getOutputMode() == OutputMode.GROUP ? DocumentType.DOCUMENT_ID : "$group" );
         }
 
         for ( LaxAggregateCall agg : alg.aggCalls ) {
@@ -96,8 +112,14 @@ public class DocumentAggregateToAggregateRule extends AlgOptRule {
                                 PolyList.copyOf( agg.getInput().map( r -> r.unwrap( RexNameRef.class ).map( n -> n.names.stream().map( o -> (PolyValue) PolyString.of( o ) ) ).orElseThrow() ).orElseThrow().toList() ) ) );
             }
 
-            if ( agg.requiresCast( alg.getCluster() ).isPresent() ) {
-                node = builder.getRexBuilder().makeAbstractCast( agg.requiresCast( alg.getCluster() ).get(), node );
+            Kind kind = agg.function.getKind();
+            var castType = agg.requiresCast( alg.getCluster() );
+            if ( castType.isPresent() && (kind == Kind.SUM || kind == Kind.SUM0 || kind == Kind.AVG) ) {
+                node = builder.getRexBuilder().makeCall(
+                        castType.get(),
+                        OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_AGG_NUMERIC ), node );
+            } else if ( castType.isPresent() ) {
+                node = builder.getRexBuilder().makeAbstractCast( castType.get(), node );
             }
 
             if ( node.getType().getPolyType() != PolyType.DOCUMENT ) {
@@ -120,15 +142,16 @@ public class DocumentAggregateToAggregateRule extends AlgOptRule {
 
         AlgNode enumerableAggregate = aggregate.copy( aggregate.getTraitSet().replace( ModelTrait.DOCUMENT ), aggregate.getInputs() );
 
-        //RexNode doc = builder.getRexBuilder().makeCall( DocumentType.ofId(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_MERGE ) );
-        Map<String, RexNode> docs = enumerableAggregate.getTupleType().getFields().stream().collect( Collectors.toMap( AlgDataTypeField::getName, e -> e.getName().equals( DocumentType.DOCUMENT_ID )
-                ? builder.getRexBuilder().makeCall( DocumentType.ofDoc(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_NOT_UNSET ), builder.getRexBuilder().makeInputRef( DocumentType.ofDoc(), e.getIndex() ) )
-                : builder.getRexBuilder().makeInputRef( DocumentType.ofDoc(), e.getIndex() ) ) );
-
-        // RexNode doc = builder.getRexBuilder().makeCall( DocumentType.ofId(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_MERGE ), nodes );
+        Map<String, RexNode> docs = enumerableAggregate.getTupleType().getFields().stream()
+                .filter( field -> alg.getOutputMode() != OutputMode.COUNT_STAGE || field.getIndex() != 0 )
+                .collect( Collectors.toMap( AlgDataTypeField::getName, field ->
+                        field.getIndex() == 0 && alg.getOutputMode() == OutputMode.GROUP
+                                ? builder.getRexBuilder().makeCall( DocumentType.ofDoc(),
+                                        OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.MQL_NOT_UNSET ),
+                                        builder.getRexBuilder().makeInputRef( DocumentType.ofDoc(), field.getIndex() ) )
+                                : builder.getRexBuilder().makeInputRef( DocumentType.ofDoc(), field.getIndex() ) ) );
 
         call.transformTo( LogicalDocumentProject.create( enumerableAggregate, docs, List.of(), Map.of() ) );
-        // call.transformTo( LogicalAggregate.create( alg.getInput(), alg.groupSet, alg.groupSets, alg.aggCalls ) );*/
     }
 
 }

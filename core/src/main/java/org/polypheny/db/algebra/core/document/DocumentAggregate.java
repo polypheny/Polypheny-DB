@@ -22,6 +22,7 @@ import java.util.Optional;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.algebra.core.LaxAggregateCall;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -38,17 +39,26 @@ public class DocumentAggregate extends SingleAlg implements DocumentAlg {
     @NotNull
     public final List<LaxAggregateCall> aggCalls;
 
-    @Nullable // null means "group by all fields in the input tuple"
+    public enum OutputMode {
+        GROUP,
+        COUNT_STAGE,
+        GLOBAL
+    }
+
+
+    @Nullable
     private final RexNameRef group;
+    private final OutputMode outputMode;
 
 
     /**
      * Creates a {@link DocumentAggregate}.
      * {@link ModelTrait#DOCUMENT} native node of an aggregate.
      */
-    protected DocumentAggregate( AlgCluster cluster, AlgTraitSet traits, AlgNode child, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls ) {
+    protected DocumentAggregate( AlgCluster cluster, AlgTraitSet traits, AlgNode child, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls, OutputMode outputMode ) {
         super( cluster, traits, child );
         this.group = group;
+        this.outputMode = outputMode;
         this.aggCalls = ImmutableList.copyOf( aggCalls );
         this.rowType = DocumentType.ofDoc();
     }
@@ -56,6 +66,20 @@ public class DocumentAggregate extends SingleAlg implements DocumentAlg {
 
     public Optional<RexNameRef> getGroup() {
         return Optional.ofNullable( group );
+    }
+
+
+    public OutputMode getOutputMode() {
+        return outputMode;
+    }
+
+
+    @Override
+    public AlgWriter explainTerms( AlgWriter writer ) {
+        return super.explainTerms( writer )
+                .itemIf( "group", group, group != null )
+                .item( "aggs", aggCalls )
+                .item( "outputMode", outputMode );
     }
 
 

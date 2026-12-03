@@ -23,6 +23,7 @@ import lombok.Getter;
 import lombok.NonNull;
 import org.polypheny.db.algebra.AlgFieldCollation;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 
 public class CollationArg implements PolyAlgArg {
@@ -50,7 +51,7 @@ public class CollationArg implements PolyAlgArg {
             return "";
         }
         int idx = coll.getFieldIndex();
-        String str = inputFieldNames.size() > idx ? inputFieldNames.get( idx ) : Integer.toString( idx );
+        String str = fieldName( idx, context instanceof LogicalDocumentSort ? List.of() : inputFieldNames );
         boolean notDefaultNullDir = coll.nullDirection != coll.direction.defaultNullDirection();
         if ( coll.direction != AlgFieldCollation.Direction.ASCENDING || notDefaultNullDir ) {
             str += " " + coll.direction.shortString;
@@ -64,7 +65,7 @@ public class CollationArg implements PolyAlgArg {
 
     @Override
     public ObjectNode serialize( AlgNode context, @NonNull List<String> inputFieldNames, ObjectMapper mapper ) {
-        return serialize( coll, inputFieldNames, mapper );
+        return serialize( coll, context instanceof LogicalDocumentSort ? List.of() : inputFieldNames, mapper );
     }
 
 
@@ -72,11 +73,15 @@ public class CollationArg implements PolyAlgArg {
         ObjectNode node = mapper.createObjectNode();
         if ( coll != null ) {
             int idx = coll.getFieldIndex();
-            node.put( "field", inputFieldNames.size() > idx ? inputFieldNames.get( idx ) : Integer.toString( idx ) );
+            node.put( "field", fieldName( idx, inputFieldNames ) );
             node.put( "direction", coll.direction.shortString );
             node.put( "nullDirection", coll.nullDirection.toString() );
         }
         return node;
+    }
+
+    private static String fieldName( int index, List<String> inputFieldNames ) {
+        return inputFieldNames.size() > index ? inputFieldNames.get( index ) : Integer.toString( index );
     }
 
 }

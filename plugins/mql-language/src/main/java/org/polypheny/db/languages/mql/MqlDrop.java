@@ -16,13 +16,8 @@
 
 package org.polypheny.db.languages.mql;
 
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.jetbrains.annotations.Nullable;
-import org.polypheny.db.catalog.entity.logical.LogicalCollection;
-import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
-import org.polypheny.db.catalog.logistic.Pattern;
 import org.polypheny.db.ddl.DdlManager;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.languages.mql.Mql.Type;
@@ -51,21 +46,8 @@ public class MqlDrop extends MqlCollectionStatement implements ExecutableStateme
     @Override
     public void execute( Context context, Statement statement, ParsedQueryContext parsedQueryContext ) {
         DdlManager ddlManager = DdlManager.getInstance();
-        long namespaceId = parsedQueryContext.getNamespaceId();
-
-        Optional<LogicalNamespace> optionalNamespace = context.getSnapshot().getNamespace( namespaceId );
-        if ( optionalNamespace.isEmpty() ) {
-            // dropping a document database( namespace ), which does not exist, which is a no-op
-            return;
-        }
-
-        LogicalNamespace namespace = optionalNamespace.get();
-        List<LogicalCollection> collections = context.getSnapshot().doc().getCollections( namespace.id, new Pattern( collection ) );
-        if ( collections.size() != 1 ) {
-            // dropping a collection, which does not exist, which is a no-op
-            return;
-        }
-        ddlManager.dropCollection( collections.get( 0 ), statement );
+        context.getSnapshot().doc().getCollection( parsedQueryContext.getNamespaceId(), collection )
+                .ifPresent( entity -> ddlManager.dropCollection( entity, statement ) );
     }
 
 
@@ -77,17 +59,9 @@ public class MqlDrop extends MqlCollectionStatement implements ExecutableStateme
 
     @Override
     public Map<Lockable, LockType> deriveLockables( Context context, ParsedQueryContext parsedQueryContext ) {
-        long namespaceId = parsedQueryContext.getNamespaceId();
-        Optional<LogicalNamespace> optionalNamespace = context.getSnapshot().getNamespace( namespaceId );
-        if ( optionalNamespace.isEmpty() ) {
-            return Map.of();
-        }
-        LogicalNamespace namespace = optionalNamespace.get();
-        List<LogicalCollection> collections = context.getSnapshot().doc().getCollections( namespace.id, new Pattern( collection ) );
-        if ( collections.size() != 1 ) {
-            return Map.of();
-        }
-        return LockableUtils.getMapOfLockableFromObject( collections.get( 0 ), LockType.EXCLUSIVE );
+        return context.getSnapshot().doc().getCollection( parsedQueryContext.getNamespaceId(), collection )
+                .map( entity -> LockableUtils.getMapOfLockableFromObject( entity, LockType.EXCLUSIVE ) )
+                .orElseGet( Map::of );
     }
 
 }
