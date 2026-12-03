@@ -390,9 +390,13 @@ public abstract class BaseRouter implements Router {
                     scans.add( Pair.of( name.value, algBuilder.build() ) );
                 } );
             } else if ( namespace.dataModel == DataModel.RELATIONAL ) {
-                snapshot.rel().getTable( graph.namespaceId, name.value )
-                        .ifPresent( t ->
-                                scans.add( Pair.of( name.value, handleRelScan( RoutedAlgBuilder.create( statement, alg.getCluster() ), statement, t ).build() ) ) );
+                snapshot.rel().getTable( graph.namespaceId, name.value ).ifPresent( table -> {
+                    List<Long> columnIds = snapshot.rel().getColumns( table.id ).stream().map( column -> column.id ).toList();
+                    List<Long> partitionIds = snapshot.alloc().getPartitionsFromLogical( table.id ).stream().map( partition -> partition.id ).toList();
+                    ColumnDistribution distribution = new ColumnDistribution( table.id, columnIds, partitionIds, partitionIds, List.of(), snapshot );
+                    AlgNode scan = buildJoinedScan( distribution, new RoutingContext( alg.getCluster(), statement, null ) );
+                    scans.add( Pair.of( name.value, scan ) );
+                } );
             }
         }
 
