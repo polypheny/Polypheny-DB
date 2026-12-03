@@ -45,6 +45,7 @@ import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
+import org.polypheny.db.schema.trait.ModelTrait;
 
 
 /**
@@ -75,7 +76,7 @@ public final class LogicalRelUnion extends Union implements RelAlg {
      */
     public static LogicalRelUnion create( List<AlgNode> inputs, boolean all ) {
         final AlgCluster cluster = inputs.get( 0 ).getCluster();
-        final AlgTraitSet traitSet = cluster.traitSetOf( Convention.NONE );
+        final AlgTraitSet traitSet = cluster.traitSetOf( Convention.NONE ).replace( ModelTrait.RELATIONAL );
         return new LogicalRelUnion( cluster, traitSet, inputs, all );
     }
 

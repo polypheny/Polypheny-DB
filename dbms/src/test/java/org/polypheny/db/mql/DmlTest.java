@@ -79,6 +79,17 @@ public class DmlTest extends MqlTestTemplate {
 
 
     @Test
+    public void insertEscapedStringsTest() {
+        String data = "{\"value\":\"\\\"\",\"s\":\"a-b\"}";
+        insert( data );
+
+        DocResult result = find( "{}", "{}" );
+
+        assertTrue( MongoConnection.checkDocResultSet( result, List.of( data ), true, true ) );
+    }
+
+
+    @Test
     public void handleDollarTest() {
         String data = "{\"test\": \"Test with $\"}";
         insert( data );
