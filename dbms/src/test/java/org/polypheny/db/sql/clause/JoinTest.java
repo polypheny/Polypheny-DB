@@ -150,6 +150,15 @@ public class JoinTest {
                             new Object[]{ null, 3 }, new Object[]{ null, 4 }, new Object[]{ null, 5 } ), 7, 1, 6, 2, 9 );
                     String oneSided = "SELECT s.item AS lookup_item, l.seq AS lookup_seq FROM lookup_stock s JOIN lookup_lines l ON s.item=l.item WHERE s.g=? AND s.qty<?";
                     checkJoin( jdbc.getConnection(), oneSided, List.of( new Object[]{ 10, 1 }, new Object[]{ 10, 2 }, new Object[]{ 10, 1 } ), 2, 9 );
+
+                    ddl.executeUpdate( "INSERT INTO lookup_stock VALUES (4,12,10),(4,13,10),(4,10,11)" );
+                    String selfJoin = """
+                            SELECT s.qty AS lookup_item, r.item AS lookup_seq FROM lookup_stock s JOIN lookup_stock r ON s.item=r.qty
+                            WHERE r.qty>=? AND s.g=? AND r.g=? AND s.qty<? AND r.item<?
+                            """;
+                    String selfPlan = checkJoin( jdbc.getConnection(), selfJoin, List.of( new Object[]{ 5, 12 }, new Object[]{ 5, 13 } ), 3, 1, 4, 9, 14 );
+                    assertFalse( selfPlan.contains( "JOIN (SELECT" ), selfPlan );
+                    assertFalse( selfPlan.contains( "FROM (SELECT" ), selfPlan );
                 } finally {
                     ddl.executeUpdate( "DROP TABLE lookup_lines" );
                 }

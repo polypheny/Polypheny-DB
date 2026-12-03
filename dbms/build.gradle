@@ -148,6 +148,7 @@ compileJava {
  * JARs
  */
 jar {
+    archiveClassifier.set('plain')
     manifest {
         attributes "Manifest-Version": "1.0"
         attributes "Copyright": "The Polypheny Project (polypheny.org)"
