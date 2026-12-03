@@ -1,5 +1,7 @@
 # TPC-C und TPC-H auf Polypheny-DB
 
+Die [Folgemessung zu Q5, StockLevel und Delivery](blockers/README.md) verwendet den Endstand dieser Reihe als Ausgangspunkt und untersucht die drei dort verbliebenen Engpässe.
+
 ## TPC-C mit einem Warehouse
 
 Über alle fünf Transaktionstypen stieg der Durchsatz von **123,88 auf 133,59 Commits/s (+7,84 %)**. Der Endstand war in allen vier Serverpaaren schneller. Für NewOrder allein stieg der Durchsatz von 3.328,42 auf 3.589,31 erfolgreichen Transaktionen pro Minute. Identische Eingaben ergaben je Stand 3.984 Commits und 16 erwartete Rollbacks bei 4.000 gewerteten Versuchen. [Einzelfenster und Eingabeprüfungen](tpcc.md)

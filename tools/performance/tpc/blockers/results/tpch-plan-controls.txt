@@ -1,0 +1,229 @@
+Q05 · before
+
+JdbcToEnumerableConverter(model=[RELATIONAL])
+  JdbcSort(model=[RELATIONAL], sort0=[$1], dir0=[DESC])
+    JdbcAggregate(model=[RELATIONAL], group=[{0}], revenue=[$SUM0($1)])
+      JdbcProject(model=[RELATIONAL], n_name=[$9], $f1=[*($2, -(?3:INTEGER, $3))])
+        JdbcJoin(model=[RELATIONAL], condition=[AND(=($0, $13), =($4, $14))], joinType=[inner])
+          JdbcJoin(model=[RELATIONAL], condition=[=($1, $6)], joinType=[inner])
+            JdbcProject(model=[RELATIONAL], l_orderkey=[$0], l_suppkey=[$2], l_extendedprice=[$5], l_discount=[$6])
+              JdbcScan(model=[RELATIONAL], table=[7], layer=[PHYSICAL])
+            JdbcJoin(model=[RELATIONAL], condition=[=($1, $3)], joinType=[inner])
+              JdbcProject(model=[RELATIONAL], c_custkey=[$0], c_nationkey=[$3])
+                JdbcScan(model=[RELATIONAL], table=[5], layer=[PHYSICAL])
+              JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], s_suppkey=[$0], s_nationkey=[$3])
+                  JdbcScan(model=[RELATIONAL], table=[3], layer=[PHYSICAL])
+                JdbcJoin(model=[RELATIONAL], condition=[=($2, $3)], joinType=[inner])
+                  JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1], n_regionkey=[$2])
+                    JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+                  JdbcProject(model=[RELATIONAL], r_regionkey=[$0], r_name=[$1])
+                    JdbcFilter(model=[RELATIONAL], condition=[=($1, ?0:VARCHAR)])
+                      JdbcScan(model=[RELATIONAL], table=[1], layer=[PHYSICAL])
+          JdbcProject(model=[RELATIONAL], o_orderkey=[$0], o_custkey=[$1], o_orderdate=[$4])
+            JdbcFilter(model=[RELATIONAL], condition=[AND(>=($4, ?1:DATE), <($4, +(?2:DATE, 12-0:INTERVAL YEAR)))])
+              JdbcScan(model=[RELATIONAL], table=[6], layer=[PHYSICAL])
+
+SELECT "t2"."n_name", COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) AS "revenue"
+FROM (SELECT "col45" AS "l_orderkey", "col47" AS "l_suppkey", "col50" AS "l_extendedprice", "col51" AS "l_discount"
+FROM "PUBLIC"."tab7") AS "t"
+INNER JOIN ((SELECT "col28" AS "c_custkey", "col31" AS "c_nationkey"
+FROM "PUBLIC"."tab5") AS "t0"
+INNER JOIN ((SELECT "col16" AS "s_suppkey", "col19" AS "s_nationkey"
+FROM "PUBLIC"."tab3") AS "t1"
+INNER JOIN ((SELECT "col0" AS "n_nationkey", "col1" AS "n_name", "col2" AS "n_regionkey"
+FROM "PUBLIC"."tab0") AS "t2"
+INNER JOIN (SELECT "col4" AS "r_regionkey", "col5" AS "r_name"
+FROM "PUBLIC"."tab1"
+WHERE "col5" = CAST(? AS VARCHAR(25))) AS "t4" ON "t2"."n_regionkey" = "t4"."r_regionkey") ON "t1"."s_nationkey" = "t2"."n_nationkey") ON "t0"."c_nationkey" = "t1"."s_nationkey") ON "t"."l_suppkey" = "t1"."s_suppkey"
+INNER JOIN (SELECT "col36" AS "o_orderkey", "col37" AS "o_custkey", "col40" AS "o_orderdate"
+FROM "PUBLIC"."tab6"
+WHERE "col40" >= CAST(? AS DATE) AND "col40" < (CAST(? AS DATE) + INTERVAL '1' YEAR)) AS "t6" ON "t"."l_orderkey" = "t6"."o_orderkey" AND "t0"."c_custkey" = "t6"."o_custkey"
+GROUP BY "t2"."n_name"
+ORDER BY COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) DESC
+
+Q05 · after
+
+JdbcToEnumerableConverter(model=[RELATIONAL])
+  JdbcSort(model=[RELATIONAL], sort0=[$1], dir0=[DESC])
+    JdbcAggregate(model=[RELATIONAL], group=[{0}], revenue=[$SUM0($1)])
+      JdbcProject(model=[RELATIONAL], n_name=[$7], $f1=[*($2, -(?3:INTEGER, $3))])
+        JdbcJoin(model=[RELATIONAL], condition=[AND(=($15, $5), =($14, $12))], joinType=[inner])
+          JdbcJoin(model=[RELATIONAL], condition=[=($0, $11)], joinType=[inner])
+            JdbcJoin(model=[RELATIONAL], condition=[=($1, $4)], joinType=[inner])
+              JdbcProject(model=[RELATIONAL], l_orderkey=[$0], l_suppkey=[$2], l_extendedprice=[$5], l_discount=[$6])
+                JdbcScan(model=[RELATIONAL], table=[7], layer=[PHYSICAL])
+              JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], s_suppkey=[$0], s_nationkey=[$3])
+                  JdbcScan(model=[RELATIONAL], table=[3], layer=[PHYSICAL])
+                JdbcJoin(model=[RELATIONAL], condition=[=($2, $3)], joinType=[inner])
+                  JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1], n_regionkey=[$2])
+                    JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+                  JdbcProject(model=[RELATIONAL], r_regionkey=[$0], r_name=[$1])
+                    JdbcFilter(model=[RELATIONAL], condition=[=($1, ?0:VARCHAR)])
+                      JdbcScan(model=[RELATIONAL], table=[1], layer=[PHYSICAL])
+            JdbcProject(model=[RELATIONAL], o_orderkey=[$0], o_custkey=[$1], o_orderdate=[$4])
+              JdbcFilter(model=[RELATIONAL], condition=[AND(>=($4, ?1:DATE), <($4, +(?2:DATE, 12-0:INTERVAL YEAR)))])
+                JdbcScan(model=[RELATIONAL], table=[6], layer=[PHYSICAL])
+          JdbcProject(model=[RELATIONAL], c_custkey=[$0], c_nationkey=[$3])
+            JdbcScan(model=[RELATIONAL], table=[5], layer=[PHYSICAL])
+
+SELECT "t1"."n_name", COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) AS "revenue"
+FROM (SELECT "col45" AS "l_orderkey", "col47" AS "l_suppkey", "col50" AS "l_extendedprice", "col51" AS "l_discount"
+FROM "PUBLIC"."tab7") AS "t"
+INNER JOIN ((SELECT "col16" AS "s_suppkey", "col19" AS "s_nationkey"
+FROM "PUBLIC"."tab3") AS "t0"
+INNER JOIN ((SELECT "col0" AS "n_nationkey", "col1" AS "n_name", "col2" AS "n_regionkey"
+FROM "PUBLIC"."tab0") AS "t1"
+INNER JOIN (SELECT "col4" AS "r_regionkey", "col5" AS "r_name"
+FROM "PUBLIC"."tab1"
+WHERE "col5" = CAST(? AS VARCHAR(25))) AS "t3" ON "t1"."n_regionkey" = "t3"."r_regionkey") ON "t0"."s_nationkey" = "t1"."n_nationkey") ON "t"."l_suppkey" = "t0"."s_suppkey"
+INNER JOIN (SELECT "col36" AS "o_orderkey", "col37" AS "o_custkey", "col40" AS "o_orderdate"
+FROM "PUBLIC"."tab6"
+WHERE "col40" >= CAST(? AS DATE) AND "col40" < (CAST(? AS DATE) + INTERVAL '1' YEAR)) AS "t5" ON "t"."l_orderkey" = "t5"."o_orderkey"
+INNER JOIN (SELECT "col28" AS "c_custkey", "col31" AS "c_nationkey"
+FROM "PUBLIC"."tab5") AS "t6" ON "t0"."s_nationkey" = "t6"."c_nationkey" AND "t5"."o_custkey" = "t6"."c_custkey"
+GROUP BY "t1"."n_name"
+ORDER BY COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) DESC
+
+Q07 · before = after
+
+EnumerableSort(model=[RELATIONAL], sort0=[$0], sort1=[$1], sort2=[$2], dir0=[ASC], dir1=[ASC], dir2=[ASC])
+  EnumerableAggregate(model=[RELATIONAL], group=[{0, 1, 2}], revenue=[$SUM0($3)])
+    EnumerableCalc(model=[RELATIONAL], expr#0..14=[{inputs}], expr#15=[FLAG(YEAR)], expr#16=[EXTRACT($t15, $t10)], expr#17=[?6:INTEGER], expr#18=[-($t17, $t9)], expr#19=[*($t8, $t18)], expr#20=[?0:VARCHAR], expr#21=[=($t14, $t20)], expr#22=[?1:VARCHAR], expr#23=[=($t5, $t22)], expr#24=[AND($t21, $t23)], expr#25=[?2:VARCHAR], expr#26=[=($t14, $t25)], expr#27=[?3:VARCHAR], expr#28=[=($t5, $t27)], expr#29=[AND($t26, $t28)], expr#30=[OR($t24, $t29)], supp_nation=[$t14], cust_nation=[$t5], l_year=[$t16], volume=[$t19], $condition=[$t30])
+      EnumerableJoin(model=[RELATIONAL], condition=[=($0, $6)], joinType=[inner])
+        JdbcToEnumerableConverter(model=[RELATIONAL])
+          JdbcJoin(model=[RELATIONAL], condition=[=($2, $1)], joinType=[inner])
+            JdbcProject(model=[RELATIONAL], o_orderkey=[$0], o_custkey=[$1])
+              JdbcScan(model=[RELATIONAL], table=[6], layer=[PHYSICAL])
+            JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+              JdbcProject(model=[RELATIONAL], c_custkey=[$0], c_nationkey=[$3])
+                JdbcScan(model=[RELATIONAL], table=[5], layer=[PHYSICAL])
+              JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1])
+                JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+        JdbcToEnumerableConverter(model=[RELATIONAL])
+          JdbcJoin(model=[RELATIONAL], condition=[=($5, $1)], joinType=[inner])
+            JdbcProject(model=[RELATIONAL], l_orderkey=[$0], l_suppkey=[$2], l_extendedprice=[$5], l_discount=[$6], l_shipdate=[$10])
+              JdbcFilter(model=[RELATIONAL], condition=[AND(>=($10, ?4:DATE), <=($10, ?5:DATE))])
+                JdbcScan(model=[RELATIONAL], table=[7], layer=[PHYSICAL])
+            JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+              JdbcProject(model=[RELATIONAL], s_suppkey=[$0], s_nationkey=[$3])
+                JdbcScan(model=[RELATIONAL], table=[3], layer=[PHYSICAL])
+              JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1])
+                JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+
+SELECT *
+FROM (SELECT "col36" AS "o_orderkey", "col37" AS "o_custkey"
+FROM "PUBLIC"."tab6") AS "t"
+INNER JOIN ((SELECT "col28" AS "c_custkey", "col31" AS "c_nationkey"
+FROM "PUBLIC"."tab5") AS "t0"
+INNER JOIN (SELECT "col0" AS "n_nationkey", "col1" AS "n_name"
+FROM "PUBLIC"."tab0") AS "t1" ON "t0"."c_nationkey" = "t1"."n_nationkey") ON "t"."o_custkey" = "t0"."c_custkey"
+
+SELECT *
+FROM (SELECT "col45" AS "l_orderkey", "col47" AS "l_suppkey", "col50" AS "l_extendedprice", "col51" AS "l_discount", "col55" AS "l_shipdate"
+FROM "PUBLIC"."tab7"
+WHERE "col55" >= CAST(? AS DATE) AND "col55" <= CAST(? AS DATE)) AS "t0"
+INNER JOIN ((SELECT "col16" AS "s_suppkey", "col19" AS "s_nationkey"
+FROM "PUBLIC"."tab3") AS "t1"
+INNER JOIN (SELECT "col0" AS "n_nationkey", "col1" AS "n_name"
+FROM "PUBLIC"."tab0") AS "t2" ON "t1"."s_nationkey" = "t2"."n_nationkey") ON "t0"."l_suppkey" = "t1"."s_suppkey"
+
+Q08 · before = after
+
+JdbcToEnumerableConverter(model=[RELATIONAL])
+  JdbcSort(model=[RELATIONAL], sort0=[$0], dir0=[ASC])
+    JdbcProject(model=[RELATIONAL], o_year=[$0], mkt_share=[/($1, $2)])
+      JdbcAggregate(model=[RELATIONAL], group=[{0}], agg#0=[$SUM0($1)], agg#1=[$SUM0($2)])
+        JdbcProject(model=[RELATIONAL], o_year=[EXTRACT(FLAG(YEAR), $13)], $f1=[CASE(=($10, ?4:VARCHAR), *($3, -(?5:INTEGER, $4)), ?6:DECIMAL)], volume=[*($3, -(?7:INTEGER, $4))])
+          JdbcJoin(model=[RELATIONAL], condition=[=($0, $11)], joinType=[inner])
+            JdbcJoin(model=[RELATIONAL], condition=[=($7, $2)], joinType=[inner])
+              JdbcJoin(model=[RELATIONAL], condition=[=($5, $1)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], l_orderkey=[$0], l_partkey=[$1], l_suppkey=[$2], l_extendedprice=[$5], l_discount=[$6])
+                  JdbcScan(model=[RELATIONAL], table=[7], layer=[PHYSICAL])
+                JdbcProject(model=[RELATIONAL], p_partkey=[$0], p_type=[$4])
+                  JdbcFilter(model=[RELATIONAL], condition=[=($4, ?3:VARCHAR)])
+                    JdbcScan(model=[RELATIONAL], table=[2], layer=[PHYSICAL])
+              JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], s_suppkey=[$0], s_nationkey=[$3])
+                  JdbcScan(model=[RELATIONAL], table=[3], layer=[PHYSICAL])
+                JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1])
+                  JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+            JdbcJoin(model=[RELATIONAL], condition=[=($1, $3)], joinType=[inner])
+              JdbcProject(model=[RELATIONAL], o_orderkey=[$0], o_custkey=[$1], o_orderdate=[$4])
+                JdbcFilter(model=[RELATIONAL], condition=[AND(>=($4, ?1:DATE), <=($4, ?2:DATE))])
+                  JdbcScan(model=[RELATIONAL], table=[6], layer=[PHYSICAL])
+              JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], c_custkey=[$0], c_nationkey=[$3])
+                  JdbcScan(model=[RELATIONAL], table=[5], layer=[PHYSICAL])
+                JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                  JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_regionkey=[$2])
+                    JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+                  JdbcProject(model=[RELATIONAL], r_regionkey=[$0], r_name=[$1])
+                    JdbcFilter(model=[RELATIONAL], condition=[=($1, ?0:VARCHAR)])
+                      JdbcScan(model=[RELATIONAL], table=[1], layer=[PHYSICAL])
+
+SELECT EXTRACT(YEAR FROM "t5"."o_orderdate") AS "o_year", COALESCE(SUM(CASE WHEN "t3"."n_name" = CAST(? AS VARCHAR(25)) THEN "t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount") ELSE CAST(? AS DECIMAL(19, 4)) END), 0) / COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) AS "mkt_share"
+FROM (SELECT "col45" AS "l_orderkey", "col46" AS "l_partkey", "col47" AS "l_suppkey", "col50" AS "l_extendedprice", "col51" AS "l_discount"
+FROM "PUBLIC"."tab7") AS "t"
+INNER JOIN (SELECT "col7" AS "p_partkey", "col11" AS "p_type"
+FROM "PUBLIC"."tab2"
+WHERE "col11" = CAST(? AS VARCHAR(25))) AS "t1" ON "t"."l_partkey" = "t1"."p_partkey"
+INNER JOIN ((SELECT "col16" AS "s_suppkey", "col19" AS "s_nationkey"
+FROM "PUBLIC"."tab3") AS "t2"
+INNER JOIN (SELECT "col0" AS "n_nationkey", "col1" AS "n_name"
+FROM "PUBLIC"."tab0") AS "t3" ON "t2"."s_nationkey" = "t3"."n_nationkey") ON "t"."l_suppkey" = "t2"."s_suppkey"
+INNER JOIN ((SELECT "col36" AS "o_orderkey", "col37" AS "o_custkey", "col40" AS "o_orderdate"
+FROM "PUBLIC"."tab6"
+WHERE "col40" >= CAST(? AS DATE) AND "col40" <= CAST(? AS DATE)) AS "t5"
+INNER JOIN ((SELECT "col28" AS "c_custkey", "col31" AS "c_nationkey"
+FROM "PUBLIC"."tab5") AS "t6"
+INNER JOIN ((SELECT "col0" AS "n_nationkey", "col2" AS "n_regionkey"
+FROM "PUBLIC"."tab0") AS "t7"
+INNER JOIN (SELECT "col4" AS "r_regionkey", "col5" AS "r_name"
+FROM "PUBLIC"."tab1"
+WHERE "col5" = CAST(? AS VARCHAR(25))) AS "t9" ON "t7"."n_regionkey" = "t9"."r_regionkey") ON "t6"."c_nationkey" = "t7"."n_nationkey") ON "t5"."o_custkey" = "t6"."c_custkey") ON "t"."l_orderkey" = "t5"."o_orderkey"
+GROUP BY EXTRACT(YEAR FROM "t5"."o_orderdate")
+ORDER BY EXTRACT(YEAR FROM "t5"."o_orderdate")
+
+Q09 · before = after
+
+JdbcToEnumerableConverter(model=[RELATIONAL])
+  JdbcSort(model=[RELATIONAL], sort0=[$0], sort1=[$1], dir0=[ASC], dir1=[DESC])
+    JdbcAggregate(model=[RELATIONAL], group=[{0, 1}], sum_profit=[$SUM0($2)])
+      JdbcProject(model=[RELATIONAL], nation=[$9], o_year=[EXTRACT(FLAG(YEAR), $16)], amount=[-(*($4, -(?1:INTEGER, $5)), *($14, $3))])
+        JdbcJoin(model=[RELATIONAL], condition=[=($15, $0)], joinType=[inner])
+          JdbcJoin(model=[RELATIONAL], condition=[AND(=($13, $2), =($12, $1))], joinType=[inner])
+            JdbcJoin(model=[RELATIONAL], condition=[=($10, $1)], joinType=[inner])
+              JdbcJoin(model=[RELATIONAL], condition=[=($6, $2)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], l_orderkey=[$0], l_partkey=[$1], l_suppkey=[$2], l_quantity=[$4], l_extendedprice=[$5], l_discount=[$6])
+                  JdbcScan(model=[RELATIONAL], table=[7], layer=[PHYSICAL])
+                JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                  JdbcProject(model=[RELATIONAL], s_suppkey=[$0], s_nationkey=[$3])
+                    JdbcScan(model=[RELATIONAL], table=[3], layer=[PHYSICAL])
+                  JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1])
+                    JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+              JdbcProject(model=[RELATIONAL], p_partkey=[$0], p_name=[$1])
+                JdbcFilter(model=[RELATIONAL], condition=[LIKE($1, ?0:CHAR)])
+                  JdbcScan(model=[RELATIONAL], table=[2], layer=[PHYSICAL])
+            JdbcProject(model=[RELATIONAL], ps_partkey=[$0], ps_suppkey=[$1], ps_supplycost=[$3])
+              JdbcScan(model=[RELATIONAL], table=[4], layer=[PHYSICAL])
+          JdbcProject(model=[RELATIONAL], o_orderkey=[$0], o_orderdate=[$4])
+            JdbcScan(model=[RELATIONAL], table=[6], layer=[PHYSICAL])
+
+SELECT "t1"."n_name" AS "nation", EXTRACT(YEAR FROM "t5"."o_orderdate") AS "o_year", COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount") - "t4"."ps_supplycost" * "t"."l_quantity"), 0) AS "sum_profit"
+FROM (SELECT "col45" AS "l_orderkey", "col46" AS "l_partkey", "col47" AS "l_suppkey", "col49" AS "l_quantity", "col50" AS "l_extendedprice", "col51" AS "l_discount"
+FROM "PUBLIC"."tab7") AS "t"
+INNER JOIN ((SELECT "col16" AS "s_suppkey", "col19" AS "s_nationkey"
+FROM "PUBLIC"."tab3") AS "t0"
+INNER JOIN (SELECT "col0" AS "n_nationkey", "col1" AS "n_name"
+FROM "PUBLIC"."tab0") AS "t1" ON "t0"."s_nationkey" = "t1"."n_nationkey") ON "t"."l_suppkey" = "t0"."s_suppkey"
+INNER JOIN (SELECT "col7" AS "p_partkey", "col8" AS "p_name"
+FROM "PUBLIC"."tab2"
+WHERE "col8" LIKE CAST(? AS CHAR(7))) AS "t3" ON "t"."l_partkey" = "t3"."p_partkey"
+INNER JOIN (SELECT "col23" AS "ps_partkey", "col24" AS "ps_suppkey", "col26" AS "ps_supplycost"
+FROM "PUBLIC"."tab4") AS "t4" ON "t"."l_suppkey" = "t4"."ps_suppkey" AND "t"."l_partkey" = "t4"."ps_partkey"
+INNER JOIN (SELECT "col36" AS "o_orderkey", "col40" AS "o_orderdate"
+FROM "PUBLIC"."tab6") AS "t5" ON "t"."l_orderkey" = "t5"."o_orderkey"
+GROUP BY "t1"."n_name", EXTRACT(YEAR FROM "t5"."o_orderdate")
+ORDER BY "t1"."n_name", EXTRACT(YEAR FROM "t5"."o_orderdate") DESC
