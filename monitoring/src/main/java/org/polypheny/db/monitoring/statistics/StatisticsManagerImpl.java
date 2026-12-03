@@ -410,9 +410,7 @@ public class StatisticsManagerImpl extends StatisticsManager {
 
         map.put( columnId, statisticColumn );
 
-        if ( !entityStatistic.containsKey( tableId ) ) {
-            entityStatistic.put( tableId, new StatisticTable( tableId ) );
-        }
+        entityStatistic.computeIfAbsent( tableId, StatisticTable::new );
     }
 
 
@@ -907,30 +905,16 @@ public class StatisticsManagerImpl extends StatisticsManager {
      */
     @Override
     public void updateRowCountPerEntity( long entityId, long number, MonitoringType type ) {
-        StatisticTable table = entityStatistic.get( entityId );
-        if ( table == null ) {
-            table = new StatisticTable( entityId );
-        }
-        switch ( type ) {
-            case INSERT:
-                long plus = table.getNumberOfRows() + number;
-                table.setNumberOfRows( plus );
-                break;
-            case DELETE:
-                long minus = table.getNumberOfRows() - number;
-                table.setNumberOfRows( minus );
-
-                break;
-            case SET_ROW_COUNT:
-            case TRUNCATE:
-                table.setNumberOfRows( number );
-
-                break;
-            default:
-                throw new GenericRuntimeException( "updateRowCountPerEntity is not implemented for: " + type );
-        }
-
-        entityStatistic.put( entityId, table );
+        entityStatistic.compute( entityId, ( id, existing ) -> {
+            StatisticTable table = existing != null ? existing : new StatisticTable( id );
+            switch ( type ) {
+                case INSERT -> table.setNumberOfRows( table.getNumberOfRows() + number );
+                case DELETE -> table.setNumberOfRows( table.getNumberOfRows() - number );
+                case SET_ROW_COUNT, TRUNCATE -> table.setNumberOfRows( number );
+                default -> throw new GenericRuntimeException( "updateRowCountPerEntity is not implemented for: " + type );
+            }
+            return table;
+        } );
     }
 
 
@@ -942,19 +926,7 @@ public class StatisticsManagerImpl extends StatisticsManager {
      */
     @Override
     public void setIndexSize( long entityId, int indexSize ) {
-        if ( entityStatistic.containsKey( entityId ) ) {
-            long numberOfRows = entityStatistic.remove( entityId ).getNumberOfRows();
-            if ( numberOfRows != indexSize ) {
-                // Use indexSize because it should be correct
-                StatisticTable statisticTable = entityStatistic.get( entityId );
-                statisticTable.setNumberOfRows( indexSize );
-                entityStatistic.put( entityId, statisticTable );
-            }
-        } else {
-            StatisticTable statisticTable = new StatisticTable( entityId );
-            statisticTable.setNumberOfRows( indexSize );
-            entityStatistic.put( entityId, statisticTable );
-        }
+        updateRowCountPerEntity( entityId, indexSize, MonitoringType.SET_ROW_COUNT );
     }
 
 
@@ -968,71 +940,32 @@ public class StatisticsManagerImpl extends StatisticsManager {
      */
     @Override
     public void setEntityCalls( long entityId, MonitoringType type ) {
-        TableCalls calls;
-        StatisticTable table = entityStatistic.get( entityId );
-        if ( table != null ) {
-            calls = table.getCalls();
+        entityStatistic.compute( entityId, ( id, existing ) -> {
+            TableCalls calls = existing == null ? null : existing.getCalls();
             if ( calls == null ) {
-                calls = new TableCalls( entityId, 0, 0, 0, 0 );
+                calls = new TableCalls( id, 0, 0, 0, 0 );
             }
-        } else {
-            calls = new TableCalls( entityId, 0, 0, 0, 0 );
-        }
-        updateRelCalls( entityId, type, calls );
-    }
-
-
-    /**
-     * Updates the TableCalls.
-     */
-    private synchronized void updateRelCalls( long tableId, MonitoringType kind, TableCalls calls ) {
-        StatisticTable statisticTable;
-        if ( entityStatistic.containsKey( tableId ) ) {
-            statisticTable = entityStatistic.remove( tableId );
-        } else {
-            statisticTable = new StatisticTable( tableId );
-        }
-
-        switch ( kind ) {
-            case SELECT:
-                statisticTable.setCalls( new TableCalls(
-                        calls.getTableId(),
-                        calls.getNumberOfSelects() + 1,
-                        calls.getNumberOfInserts(),
-                        calls.getNumberOfDeletes(),
-                        calls.getNumberOfUpdates() ) );
-                entityStatistic.put( tableId, statisticTable );
-                break;
-            case INSERT:
-                statisticTable.setCalls( new TableCalls(
-                        calls.getTableId(),
-                        calls.getNumberOfSelects(),
-                        calls.getNumberOfInserts() + 1,
-                        calls.getNumberOfDeletes(),
-                        calls.getNumberOfUpdates() ) );
-                entityStatistic.put( tableId, statisticTable );
-                break;
-            case DELETE:
-                statisticTable.setCalls( new TableCalls(
-                        calls.getTableId(),
-                        calls.getNumberOfSelects(),
-                        calls.getNumberOfInserts(),
-                        calls.getNumberOfDeletes() + 1,
-                        calls.getNumberOfUpdates() ) );
-                entityStatistic.put( tableId, statisticTable );
-                break;
-            case UPDATE:
-                statisticTable.setCalls( new TableCalls(
-                        calls.getTableId(),
-                        calls.getNumberOfSelects() + 1,
-                        calls.getNumberOfInserts(),
-                        calls.getNumberOfDeletes(),
-                        calls.getNumberOfUpdates() + 1 ) );
-                entityStatistic.put( tableId, statisticTable );
-                break;
-            default:
-                log.warn( "Currently, only SELECT, INSERT, DELETE and UPDATE are available in Statistics. Found " + kind );
-        }
+            int selects = calls.getNumberOfSelects();
+            int inserts = calls.getNumberOfInserts();
+            int deletes = calls.getNumberOfDeletes();
+            int updates = calls.getNumberOfUpdates();
+            switch ( type ) {
+                case SELECT -> selects++;
+                case INSERT -> inserts++;
+                case DELETE -> deletes++;
+                case UPDATE -> {
+                    selects++;
+                    updates++;
+                }
+                default -> {
+                    log.warn( "Currently, only SELECT, INSERT, DELETE and UPDATE are available in Statistics. Found {}", type );
+                    return existing;
+                }
+            }
+            StatisticTable table = existing != null ? existing : new StatisticTable( id );
+            table.setCalls( new TableCalls( id, selects, inserts, deletes, updates ) );
+            return table;
+        } );
     }
 
 
@@ -1096,12 +1029,9 @@ public class StatisticsManagerImpl extends StatisticsManager {
      * @return the number of rows of a given table
      */
     @Override
-    public synchronized Long tupleCountPerEntity( long entityId ) {
-        if ( entityStatistic.containsKey( entityId ) ) {
-            return entityStatistic.get( entityId ).getNumberOfRows();
-        } else {
-            return null;
-        }
+    public Long tupleCountPerEntity( long entityId ) {
+        StatisticTable table = entityStatistic.get( entityId );
+        return table == null ? null : table.getNumberOfRows();
     }
 
 

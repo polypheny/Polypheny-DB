@@ -41,7 +41,7 @@ public class StatisticTable {
     private final long tableId;
 
     @Setter
-    private TableCalls calls;
+    private volatile TableCalls calls;
 
     private DataModel dataModel;
 
@@ -49,7 +49,7 @@ public class StatisticTable {
 
     private EntityType entityType;
 
-    private long numberOfRows;
+    private volatile long numberOfRows;
 
     @Setter
     private List<AlphabeticStatisticColumn> alphabeticColumn;
