@@ -8,9 +8,6 @@ on:
       prism_ref:
         description: Prism API ref with the 2.5 protocol
         required: true
-      jdbc_ref:
-        description: JDBC Driver ref for version 3.3
-        required: true
       ui_ref:
         description: Polypheny UI ref to bundle and test
         required: true
@@ -60,13 +57,6 @@ jobs:
           python -m pip install -r requirements.txt
           python -m unittest discover -s tests -v
 
-      - name: Test and package JDBC from source
-        id: jdbc
-        uses: ./db/.github/actions/setup-test-jdbc
-        with:
-          jdbc-ref: ${{ inputs.jdbc_ref || vars.IDENTITY_JDBC_REF }}
-          run-tests: 'true'
-
       - name: Build and test the UI
         working-directory: ui
         run: |
@@ -78,26 +68,24 @@ jobs:
 
       - name: Build DB and run identity integration tests
         working-directory: db
-        env:
-          MAVEN_DIR: ${{ steps.jdbc.outputs.maven-dir }}
         run: |
           POLYPHENY_HOME="$RUNNER_TEMP/identity-db-home" \
-            ./gradlew "-Dmaven.repo.local=$MAVEN_DIR" "-PpolyphenyUiZip=$UI_ARCHIVE" \
+            ./gradlew "-PpolyphenyUiZip=$UI_ARCHIVE" \
               :dbms:assemble :core:test --tests '*Identity*' --tests '*DurableFile*' \
               :dbms:test --tests 'org.polypheny.db.sql.Identity*' --tests '*IdentityWebUiTest' --tests '*JdbcStatementTest' \
               --tests '*JdbcPreparedStatementsTest' --tests '*CatalogTransactionTest' --tests '*UniqueConstraintTest' \
               --tests '*LockableImplTest'
 
           POLYPHENY_HOME="$RUNNER_TEMP/identity-sql-home" \
-            ./gradlew "-Dmaven.repo.local=$MAVEN_DIR" "-PpolyphenyUiZip=$UI_ARCHIVE" \
+            ./gradlew "-PpolyphenyUiZip=$UI_ARCHIVE" \
               :plugins:sql-language:test --tests '*SqlParserTest.testInsertReturningIsAContextualKeyword'
 
           POLYPHENY_HOME="$RUNNER_TEMP/identity-prism-home" \
-            ./gradlew "-Dmaven.repo.local=$MAVEN_DIR" "-PpolyphenyUiZip=$UI_ARCHIVE" \
+            ./gradlew "-PpolyphenyUiZip=$UI_ARCHIVE" \
               :plugins:prism-interface:test --tests '*PrismIdentityKeysTest' --tests '*PreparedIndexedStatementTest' \
               --tests '*PrismErrorResponseTest' --tests '*PrismNativeCastErrorTest' --tests '*PrismAutocommitTest' \
               --tests '*PrismQueryTimeoutTest'
 
           POLYPHENY_HOME="$RUNNER_TEMP/identity-workflow-home" \
-            ./gradlew "-Dmaven.repo.local=$MAVEN_DIR" "-PpolyphenyUiZip=$UI_ARCHIVE" \
+            ./gradlew "-PpolyphenyUiZip=$UI_ARCHIVE" \
               :plugins:workflow-engine:test --tests '*StorageManagerTest.previewIdentityColumnAndLiteralDefault'

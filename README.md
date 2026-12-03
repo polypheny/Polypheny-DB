@@ -29,16 +29,14 @@ The restart sets the next generated value. Entity Settings shows and changes the
 
 ### Build and verify changes across repositories
 
-The default build uses Prism API 2.5 and JDBC Driver 3.3 from Maven Central. GitHub Actions builds the pinned JDBC driver into an isolated local Maven repository for each test job. Publish the matching UI bundle before releasing the DB.
+The DB build and CI use Prism API 2.5 and JDBC Driver 3.3 from Maven Central. Publish the matching UI bundle before releasing the DB with the Entity Settings controls.
 
-Before those releases, use an empty Maven directory and build the artifacts from the corresponding source checkouts. Run each command from the named checkout with the same absolute Maven directory.
+To verify a matching UI checkout locally, build its archive and pass it to the DB build. Use an empty local Maven directory to resolve the published dependencies.
 
 ```sh
-# Polypheny-Prism-API
-./gradlew -Dmaven.repo.local="$maven_dir" -Pversion=2.5 publishToMavenLocal
-
-# Polypheny-JDBC-Driver (using Java 17)
-./gradlew -Dmaven.repo.local="$maven_dir" -PdisableToolchain publishToMavenLocal
+verification_dir="$(mktemp -d)"
+maven_dir="$verification_dir/maven"
+ui_archive="$verification_dir/polypheny-ui.zip"
 
 # Polypheny-UI
 npm ci --legacy-peer-deps
@@ -52,7 +50,7 @@ POLYPHENY_HOME="$(mktemp -d)" ./gradlew -Dmaven.repo.local="$maven_dir" -Ppolyph
   :plugins:prism-interface:test --tests '*PrismIdentityKeysTest'
 ```
 
-The Identity integration workflow runs on draft and ready pull requests. It runs the protocol tests from the Prism 2.5 tag and builds the pinned JDBC and UI companion commits. The DB and JDBC builds resolve Prism 2.5 from Maven Central. Set `IDENTITY_PRISM_REF`, `IDENTITY_JDBC_REF`, and `IDENTITY_UI_REF` in the DB repository's Actions variables to verify other branches, tags, commits, or upstream pull request refs. Manual runs accept the refs as workflow inputs once the workflow is available on the DB default branch. Use a DB server that advertises identity support to manage identity columns in Entity Settings.
+The Identity integration workflow runs on draft and ready pull requests. It tests the released Prism protocol and builds the pinned UI companion commit. DB integration tests use the published JDBC driver. Set `IDENTITY_PRISM_REF` and `IDENTITY_UI_REF` in the DB repository's Actions variables to select other refs for the protocol tests and UI build. Manual runs accept the same refs as workflow inputs once the workflow is available on the DB default branch. Use a DB server that advertises identity support to manage identity columns in Entity Settings.
 
 ## Roadmap ##
 See the [open issues](https://github.com/polypheny/Polypheny-DB/issues) for a list of proposed features (and known issues).
