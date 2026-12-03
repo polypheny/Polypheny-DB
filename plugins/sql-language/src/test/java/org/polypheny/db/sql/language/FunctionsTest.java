@@ -21,9 +21,11 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.AnyOf.anyOf;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.polypheny.db.functions.Functions.charLength;
 import static org.polypheny.db.functions.Functions.concat;
@@ -50,6 +52,7 @@ import org.polypheny.db.TestHelper;
 import org.polypheny.db.functions.Functions;
 import org.polypheny.db.runtime.PolyphenyDbException;
 import org.polypheny.db.runtime.Utilities;
+import org.polypheny.db.type.entity.PolyBinary;
 import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
@@ -536,6 +539,25 @@ public class FunctionsTest {
         final String base64String = byteString.toBase64String();
         final ByteString byteString1 = ByteString.ofBase64( base64String );
         assertThat( byteString, equalTo( byteString1 ) );
+    }
+
+
+    @Test
+    public void testBinarySlicesAndCastsCopyTheirResult() {
+        byte[] source = { 1, 2, 3, 4 };
+        PolyBinary input = PolyBinary.of( source, 8 );
+        PolyBinary slice = Functions.substring( input, PolyInteger.of( -2 ), PolyInteger.of( 9 ) );
+        PolyBinary prefix = Functions.truncate( input, 2 );
+        PolyBinary fixed = Functions.truncateOrPad( input, 6 );
+        assertSame( input, Functions.truncateOrPad( input, 4 ) );
+        assertThrows( IllegalArgumentException.class, () -> Functions.truncateOrPad( input, -1 ) );
+        Arrays.fill( source, (byte) 0 );
+        assertArrayEquals( new byte[]{ 3, 4 }, slice.value );
+        assertArrayEquals( new byte[]{ 1, 2 }, prefix.value );
+        assertArrayEquals( new byte[]{ 1, 2, 3, 4, 0, 0 }, fixed.value );
+        assertNull( slice.count );
+        assertNull( prefix.count );
+        assertNull( fixed.count );
     }
 
 

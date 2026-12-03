@@ -38,7 +38,9 @@ public final class MqlNumericAccumulator {
     private static final BigDecimal LONG_MAX = BigDecimal.valueOf( Long.MAX_VALUE );
 
     private long count;
-    private BigDecimal exactSum = BigDecimal.ZERO;
+    private long integralSum;
+    private BigDecimal wideIntegerSum;
+    private BigDecimal floatingSum;
     private BigDecimal decimalSum;
     private Double nonFinite;
     private boolean includesDouble;
@@ -60,16 +62,36 @@ public final class MqlNumericAccumulator {
                 includesDouble = true;
                 if ( Double.isFinite( floating ) ) {
                     // Keep the binary input's actual value until the result type is known.
-                    exactSum = exactSum.add( new BigDecimal( floating ) );
+                    BigDecimal exact = new BigDecimal( floating );
+                    floatingSum = floatingSum == null ? exact : floatingSum.add( exact );
                 } else {
                     nonFinite = nonFinite == null ? floating : nonFinite + floating;
                 }
             }
             default -> {
                 includesLong |= number instanceof PolyLong;
-                exactSum = exactSum.add( BigDecimal.valueOf( number.longValue() ) );
+                addInteger( number.longValue() );
             }
         }
+    }
+
+
+    private void addInteger( long value ) {
+        if ( wideIntegerSum == null ) {
+            try {
+                integralSum = Math.addExact( integralSum, value );
+                return;
+            } catch ( ArithmeticException overflow ) {
+                wideIntegerSum = BigDecimal.valueOf( integralSum );
+            }
+        }
+        wideIntegerSum = wideIntegerSum.add( BigDecimal.valueOf( value ) );
+    }
+
+
+    private BigDecimal exactTotal() {
+        BigDecimal integers = wideIntegerSum == null ? BigDecimal.valueOf( integralSum ) : wideIntegerSum;
+        return floatingSum == null ? integers : integers.add( floatingSum );
     }
 
 
@@ -88,7 +110,7 @@ public final class MqlNumericAccumulator {
             throw new GenericRuntimeException( "$add date overflow" );
         }
         try {
-            BigDecimal total = decimalSum == null ? exactSum : decimalTotal();
+            BigDecimal total = decimalSum == null ? exactTotal() : decimalTotal();
             return total.setScale( 0, RoundingMode.HALF_EVEN ).longValueExact();
         } catch ( ArithmeticException e ) {
             throw new GenericRuntimeException( "$add date overflow" );
@@ -98,7 +120,7 @@ public final class MqlNumericAccumulator {
 
     private BigDecimal decimalTotal() {
         // Convert the non-decimal subtotal before combining it with the Decimal128 inputs.
-        return decimalSum.add( exactSum.round( DECIMAL_PRECISION ), DECIMAL_PRECISION );
+        return decimalSum.add( exactTotal().round( DECIMAL_PRECISION ), DECIMAL_PRECISION );
     }
 
 
@@ -110,16 +132,17 @@ public final class MqlNumericAccumulator {
             BigDecimal total = decimalTotal();
             return PolyBigDecimal.of( mean ? total.divide( BigDecimal.valueOf( count ), DECIMAL_PRECISION ) : total );
         }
+        BigDecimal total = exactTotal();
         if ( mean ) {
-            return PolyDouble.of( exactSum.doubleValue() / count );
+            return PolyDouble.of( total.doubleValue() / count );
         }
-        if ( includesDouble || exactSum.compareTo( LONG_MIN ) < 0 || exactSum.compareTo( LONG_MAX ) > 0 ) {
-            return PolyDouble.of( exactSum.doubleValue() );
+        if ( includesDouble || total.compareTo( LONG_MIN ) < 0 || total.compareTo( LONG_MAX ) > 0 ) {
+            return PolyDouble.of( total.doubleValue() );
         }
-        if ( includesLong || exactSum.compareTo( INT_MIN ) < 0 || exactSum.compareTo( INT_MAX ) > 0 ) {
-            return PolyLong.of( exactSum.longValue() );
+        if ( includesLong || total.compareTo( INT_MIN ) < 0 || total.compareTo( INT_MAX ) > 0 ) {
+            return PolyLong.of( total.longValue() );
         }
-        return PolyInteger.of( exactSum.intValue() );
+        return PolyInteger.of( total.intValue() );
     }
 
 }

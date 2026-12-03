@@ -31,7 +31,6 @@ import java.time.OffsetTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
-import java.util.Locale;
 import lombok.EqualsAndHashCode;
 import lombok.Value;
 import org.apache.calcite.linq4j.tree.Expression;
@@ -289,11 +288,16 @@ public class PolyCypherTemporal extends PolyValue {
 
 
     private static String formatTime( LocalTime time ) {
+        String text = time.toString();
         if ( time.getNano() == 0 ) {
-            return time.toString();
+            return text;
         }
-        String fraction = BigDecimal.valueOf( time.getNano(), 9 ).stripTrailingZeros().toPlainString().substring( 1 );
-        return String.format( Locale.ROOT, "%02d:%02d:%02d", time.getHour(), time.getMinute(), time.getSecond() ) + fraction;
+        // LocalTime pads fractional seconds to three, six or nine digits.
+        int end = text.length();
+        while ( text.charAt( end - 1 ) == '0' ) {
+            end--;
+        }
+        return text.substring( 0, end );
     }
 
 

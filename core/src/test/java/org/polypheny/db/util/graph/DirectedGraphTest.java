@@ -256,6 +256,22 @@ public class DirectedGraphTest {
     }
 
 
+    @Test
+    public void tiedConversionPathsAndCycles() {
+        DefaultDirectedGraph<String, DefaultEdge> graph = DefaultDirectedGraph.create();
+        List.of( "a", "b", "c", "d" ).forEach( graph::addVertex );
+        graph.addEdge( "a", "c" );
+        graph.addEdge( "b", "d" );
+        graph.addEdge( "a", "b" );
+        graph.addEdge( "c", "d" );
+        graph.addEdge( "d", "a" );
+        Graphs.FrozenGraph<String, DefaultEdge> frozen = Graphs.makeImmutable( graph );
+        assertEquals( List.of( "a", "c", "d" ), frozen.getShortestPath( "a", "d" ) );
+        assertEquals( List.of(), frozen.getShortestPath( "a", "a" ) );
+        assertEquals( List.of( List.of( "a", "c", "d", "a" ), List.of( "a", "b", "d", "a" ) ), frozen.getPaths( "a", "a" ) );
+    }
+
+
     /**
      * Unit test for {@link org.polypheny.db.util.graph.CycleDetector}.
      */

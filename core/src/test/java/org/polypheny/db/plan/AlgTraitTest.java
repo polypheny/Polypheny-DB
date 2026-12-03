@@ -35,6 +35,8 @@ package org.polypheny.db.plan;
 
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.collect.ImmutableList;
 import java.util.List;
@@ -79,6 +81,20 @@ public class AlgTraitTest {
     @Test
     public void compositeTwo() {
         assertCanonical( "composite with two elements", () -> ImmutableList.of( AlgCollations.of( 0 ), AlgCollations.of( 1 ) ) );
+    }
+
+
+    @Test
+    public void satisfactionComparesOnlyTheCommonTraits() {
+        AlgTraitSet empty = AlgTraitSet.createEmpty();
+        AlgTraitSet convention = empty.plus( Convention.NONE );
+        AlgTraitSet sorted = convention.plus( AlgCollations.of( 0 ) );
+        AlgTraitSet unordered = convention.plus( AlgCollations.EMPTY );
+        assertTrue( empty.satisfies( sorted ) );
+        assertTrue( sorted.satisfies( convention ) );
+        assertTrue( convention.satisfies( sorted ) );
+        assertTrue( sorted.satisfies( unordered ) );
+        assertFalse( unordered.satisfies( sorted ) );
     }
 
 }

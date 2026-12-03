@@ -56,6 +56,9 @@ class PolyCypherTemporalTest {
 
     @Test
     void rendersExactValues() {
+        assertEquals( "00:00", PolyCypherTemporal.of( LocalTime.MIDNIGHT ).toString() );
+        assertEquals( "00:00:00.1", PolyCypherTemporal.of( LocalTime.ofNanoOfDay( 100_000_000 ) ).toString() );
+        assertEquals( "00:00:00.00000001", PolyCypherTemporal.of( LocalTime.ofNanoOfDay( 10 ) ).toString() );
         assertEquals( "+999999999-12-31", PolyCypherTemporal.of( LocalDate.MAX ).toString() );
         assertEquals( "12:31:14.645876123", PolyCypherTemporal.of( LocalTime.parse( "12:31:14.645876123" ) ).toString() );
         assertEquals( "12:31:14.6405", PolyCypherTemporal.of( LocalTime.parse( "12:31:14.6405" ) ).toString() );

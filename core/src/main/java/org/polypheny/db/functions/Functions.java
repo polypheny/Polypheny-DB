@@ -917,7 +917,7 @@ public class Functions {
         }
         int s1 = Math.max( start, 1 );
         int e1 = Math.min( e, lc + 1 );
-        return PolyBinary.of( new ByteString( c.value ).substring( s1 - 1, e1 - 1 ) );
+        return PolyBinary.of( Arrays.copyOfRange( c.value, s1 - 1, e1 - 1 ) );
     }
 
 
@@ -2222,7 +2222,7 @@ public class Functions {
         if ( s == null || s.value == null ) {
             return null;
         } else if ( s.length() > maxLength ) {
-            return PolyBinary.of( new ByteString( s.value ).substring( 0, maxLength ) );
+            return PolyBinary.of( Arrays.copyOfRange( s.value, 0, maxLength ) );
         } else {
             return s;
         }
@@ -2285,7 +2285,7 @@ public class Functions {
         if ( s == null || s.value == null ) {
             return null;
         }
-        return s.length() == maxLength ? s : PolyBinary.of( truncateOrPad( new ByteString( s.value ), maxLength ) );
+        return s.length() == maxLength ? s : PolyBinary.of( Arrays.copyOfRange( s.value, 0, maxLength ) );
     }
 
 

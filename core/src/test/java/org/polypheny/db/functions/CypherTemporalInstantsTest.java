@@ -55,6 +55,8 @@ class CypherTemporalInstantsTest {
 
     @Test
     void parsesCalendarWeekQuarterAndOrdinalDates() {
+        assertEquals( "0000-02-29", parse( Kind.DATE, "0000-02-29" ).toString() );
+        assertEquals( "2015-07-01", parse( Kind.DATE, "201507" ).toString() );
         assertEquals( "2015-07-21", parse( Kind.DATE, "20150721" ).toString() );
         assertEquals( "2015-07-21", parse( Kind.DATE, "2015-W30-2" ).toString() );
         assertEquals( "2015-05-30", parse( Kind.DATE, "2015Q260" ).toString() );
@@ -64,6 +66,8 @@ class CypherTemporalInstantsTest {
         assertThrows( GenericRuntimeException.class, () -> parse( Kind.DATE, "2014-W53-1" ) );
         assertThrows( GenericRuntimeException.class, () -> parse( Kind.DATE, "2015-Q1-91" ) );
         assertThrows( GenericRuntimeException.class, () -> parse( Kind.DATE, "2015-366" ) );
+        assertThrows( GenericRuntimeException.class, () -> parse( Kind.DATE, "201513" ) );
+        assertThrows( GenericRuntimeException.class, () -> parse( Kind.DATE, "2015-0W-1" ) );
     }
 
 

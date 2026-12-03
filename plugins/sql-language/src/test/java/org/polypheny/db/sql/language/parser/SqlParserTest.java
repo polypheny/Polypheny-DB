@@ -4161,6 +4161,7 @@ public class SqlParserTest extends SqlLanguageDependent {
 
         // Check the inital zeroes don't get trimmed somehow
         checkExp( "x'001'=X'000102'", "(X'001' = X'000102')" );
+        checkExp( "x'+A'=X'００ａ'", "(X'0A' = X'00A')" );
     }
 
 

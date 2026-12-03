@@ -18,12 +18,25 @@ package org.polypheny.db.catalog;
 
 import static java.lang.String.format;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.polypheny.db.cypher.CypherTestTemplate.execute;
 
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.catalog.entity.allocation.AllocationPartition;
+import org.polypheny.db.catalog.entity.allocation.AllocationPartitionGroup;
+import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
+import org.polypheny.db.catalog.impl.allocation.PolyAllocRelCatalog;
+import org.polypheny.db.catalog.logistic.DataModel;
+import org.polypheny.db.catalog.logistic.DataPlacementRole;
+import org.polypheny.db.catalog.logistic.PartitionType;
+import org.polypheny.db.catalog.logistic.PlacementType;
+import org.polypheny.db.catalog.snapshot.impl.AllocSnapshotImpl;
 
 public class AllocCatalogTest {
 
@@ -96,6 +109,27 @@ public class AllocCatalogTest {
 
         assertAllocationStructure( initialAllocations, initialPlacements, initialPartitions );
 
+    }
+
+
+    @Test
+    void indexesOnlyKnownPartitionGroupsInSnapshotOrder() {
+        LogicalNamespace namespace = new LogicalNamespace( 1L, "test", DataModel.RELATIONAL, false, false );
+        PolyAllocRelCatalog catalog = new PolyAllocRelCatalog( namespace );
+        for ( long group : List.of( 7L, 8L ) ) {
+            catalog.partitionGroups.put( group, new AllocationPartitionGroup( group, "g" + group, 1, 1, 0, false ) );
+        }
+        for ( long id : List.of( 44L, 19L, 32L ) ) {
+            long group = id == 19 ? 99 : 7;
+            catalog.partitions.put( id, new AllocationPartition( id, 1, 1, group, PlacementType.MANUAL, "p" + id,
+                    DataPlacementRole.UP_TO_DATE, false, List.of(), PartitionType.HASH ) );
+        }
+        AllocSnapshotImpl snapshot = new AllocSnapshotImpl( Map.of( 1L, catalog ), Map.of() );
+        List<AllocationPartition> expected = snapshot.getPartitions().stream().filter( p -> p.groupId == 7 ).toList();
+        assertEquals( expected, snapshot.getPartitionsFromGroup( 7 ) );
+        assertEquals( List.of(), snapshot.getPartitionsOfGroup().get( 8L ) );
+        assertFalse( snapshot.getPartitionsOfGroup().containsKey( 99L ) );
+        assertThrows( UnsupportedOperationException.class, () -> snapshot.getPartitionsFromGroup( 7 ).clear() );
     }
 
 

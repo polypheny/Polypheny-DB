@@ -190,7 +190,21 @@ public class AllocSnapshotImpl implements AllocSnapshot {
 
 
     private ImmutableMap<Long, List<AllocationPartition>> buildPartitionsOfGroups() {
-        return ImmutableMap.copyOf( groups.values().stream().collect( Collectors.toMap( group -> group.id, group -> partitions.values().stream().filter( p -> p.groupId == group.id ).toList() ) ) );
+        if ( groups.isEmpty() ) {
+            return ImmutableMap.of();
+        }
+        Map<Long, List<AllocationPartition>> byGroup = new HashMap<>();
+        for ( Long groupId : groups.keySet() ) {
+            byGroup.put( groupId, new ArrayList<>() );
+        }
+        for ( AllocationPartition partition : partitions.values() ) {
+            List<AllocationPartition> members = byGroup.get( partition.groupId );
+            if ( members != null ) {
+                members.add( partition );
+            }
+        }
+        byGroup.replaceAll( ( id, members ) -> List.copyOf( members ) );
+        return ImmutableMap.copyOf( byGroup );
     }
 
 

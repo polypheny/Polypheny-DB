@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.nio.charset.Charset;
 import java.nio.charset.UnsupportedCharsetException;
 import java.util.Calendar;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import lombok.Getter;
@@ -763,13 +764,18 @@ public class SqlLiteral extends SqlNode implements Literal {
 
 
     public static SqlBinaryStringLiteral createBinaryString( String s, ParserPos pos ) {
-        BitString bits;
+        byte[] bytes;
         try {
-            bits = BitString.createFromHexString( s );
-        } catch ( NumberFormatException e ) {
-            throw CoreUtil.newContextException( pos, Static.RESOURCE.binaryLiteralInvalid() );
+            bytes = HexFormat.of().parseHex( (s.length() & 1) == 0 ? s : "0" + s );
+        } catch ( IllegalArgumentException e ) {
+            // The public factory also accepts signed values and Unicode digits via BigInteger.
+            try {
+                bytes = BitString.createFromHexString( s ).getAsByteArray();
+            } catch ( NumberFormatException invalid ) {
+                throw CoreUtil.newContextException( pos, Static.RESOURCE.binaryLiteralInvalid() );
+            }
         }
-        return new SqlBinaryStringLiteral( PolyBinary.of( bits.getAsByteArray(), s.length() ), pos );
+        return new SqlBinaryStringLiteral( PolyBinary.of( bytes, s.length() ), pos );
     }
 
 

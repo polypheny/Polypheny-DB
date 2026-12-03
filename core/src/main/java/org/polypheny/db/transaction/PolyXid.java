@@ -18,7 +18,10 @@ package org.polypheny.db.transaction;
 
 
 import java.io.Serializable;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.lang.reflect.Field;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.codec.binary.Hex;
@@ -31,6 +34,7 @@ import org.apache.commons.codec.binary.Hex;
 public class PolyXid implements javax.transaction.xa.Xid, Serializable {
 
     private static final long serialVersionUID = 1L;
+    private static final VarHandle BIG_ENDIAN_LONG = MethodHandles.byteArrayViewVarHandle( long[].class, ByteOrder.BIG_ENDIAN );
 
     // LSB = least significant bit/byte
     // MSB = most significant bit/byte
@@ -186,24 +190,19 @@ public class PolyXid implements javax.transaction.xa.Xid, Serializable {
 
 
     private PUID extractPUID( final byte[] polyXidPart, final int leastSignificantBytesIndex ) {
-        long[] field = getField( polyXidPart, leastSignificantBytesIndex );
-        return new PUID( field[0], field[1] );
+        return new PUID( (long) BIG_ENDIAN_LONG.get( polyXidPart, leastSignificantBytesIndex + Long.BYTES ),
+                (long) BIG_ENDIAN_LONG.get( polyXidPart, leastSignificantBytesIndex ) );
     }
 
 
     private long[] getField( final byte[] polyXidPart, final int lsbIndex ) {
-        byte[] leastSignificantBytes = new byte[Long.BYTES];
-        System.arraycopy( polyXidPart, lsbIndex, leastSignificantBytes, 0, leastSignificantBytes.length );
-        byte[] mostSignificantBytes = new byte[Long.BYTES];
-        System.arraycopy( polyXidPart, lsbIndex + Long.BYTES, mostSignificantBytes, 0, mostSignificantBytes.length );
-
-        return new long[]{ Utils.bytesToLong( mostSignificantBytes ), Utils.bytesToLong( leastSignificantBytes ) };
+        return new long[]{ (long) BIG_ENDIAN_LONG.get( polyXidPart, lsbIndex + Long.BYTES ), (long) BIG_ENDIAN_LONG.get( polyXidPart, lsbIndex ) };
     }
 
 
     private void setField( final byte[] polyXidPart, final int leastSignificantBytesIndex, final long mostSignificantBytes, final long leastSignificantBytes ) {
-        System.arraycopy( Utils.longToBytes( leastSignificantBytes ), 0, polyXidPart, leastSignificantBytesIndex, Long.BYTES );
-        System.arraycopy( Utils.longToBytes( mostSignificantBytes ), 0, polyXidPart, leastSignificantBytesIndex + Long.BYTES, Long.BYTES );
+        BIG_ENDIAN_LONG.set( polyXidPart, leastSignificantBytesIndex, leastSignificantBytes );
+        BIG_ENDIAN_LONG.set( polyXidPart, leastSignificantBytesIndex + Long.BYTES, mostSignificantBytes );
     }
 
 

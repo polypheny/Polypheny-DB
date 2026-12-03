@@ -268,32 +268,36 @@ public final class CypherTemporalInstants {
 
 
     private static LocalDate parseDate( String text ) {
-        Matcher week = WEEK_DATE.matcher( text );
-        if ( week.matches() ) {
-            return weekDate( digits( week, 1, 0 ), digits( week, 3, 1 ), digits( week, 4, 1 ) );
-        }
-        Matcher quarter = QUARTER_DATE.matcher( text );
-        if ( quarter.matches() ) {
-            return quarterDate( digits( quarter, 1, 0 ), digits( quarter, 3, 1 ), digits( quarter, 4, 1 ) );
-        }
-        Matcher extended = EXTENDED_DATE.matcher( text );
-        if ( extended.matches() ) {
-            int year = digits( extended, 1, 0 );
-            if ( extended.group( 4 ) != null ) {
-                return LocalDate.ofYearDay( year, digits( extended, 4, 1 ) );
+        if ( text.indexOf( 'W' ) >= 0 ) {
+            Matcher week = WEEK_DATE.matcher( text );
+            if ( week.matches() ) {
+                return weekDate( digits( text, week, 1, 0 ), digits( text, week, 3, 1 ), digits( text, week, 4, 1 ) );
             }
-            return LocalDate.of( year, digits( extended, 2, 1 ), digits( extended, 3, 1 ) );
-        }
-        Matcher basic = BASIC_DATE.matcher( text );
-        if ( basic.matches() ) {
-            int year = digits( basic, 1, 0 );
-            String remainder = basic.group( 2 );
-            if ( remainder.length() == 3 ) {
-                return LocalDate.ofYearDay( year, Integer.parseInt( remainder ) );
+        } else if ( text.indexOf( 'Q' ) >= 0 ) {
+            Matcher quarter = QUARTER_DATE.matcher( text );
+            if ( quarter.matches() ) {
+                return quarterDate( digits( text, quarter, 1, 0 ), digits( text, quarter, 3, 1 ), digits( text, quarter, 4, 1 ) );
             }
-            int month = Integer.parseInt( remainder.substring( 0, 2 ) );
-            int day = remainder.length() == 4 ? Integer.parseInt( remainder.substring( 2 ) ) : 1;
-            return LocalDate.of( year, month, day );
+        } else if ( text.length() > 4 && text.charAt( 0 ) != '+' && text.charAt( 0 ) != '-' && text.charAt( 4 ) != '-' ) {
+            Matcher basic = BASIC_DATE.matcher( text );
+            if ( basic.matches() ) {
+                int year = digits( text, basic, 1, 0 );
+                if ( text.length() == 7 ) {
+                    return LocalDate.ofYearDay( year, digits( text, basic, 2, 1 ) );
+                }
+                int month = Integer.parseInt( text, 4, 6, 10 );
+                int day = text.length() == 8 ? Integer.parseInt( text, 6, 8, 10 ) : 1;
+                return LocalDate.of( year, month, day );
+            }
+        } else {
+            Matcher extended = EXTENDED_DATE.matcher( text );
+            if ( extended.matches() ) {
+                int year = digits( text, extended, 1, 0 );
+                if ( extended.start( 4 ) >= 0 ) {
+                    return LocalDate.ofYearDay( year, digits( text, extended, 4, 1 ) );
+                }
+                return LocalDate.of( year, digits( text, extended, 2, 1 ), digits( text, extended, 3, 1 ) );
+            }
         }
         throw new DateTimeException( "Invalid ISO date: " + text );
     }
@@ -306,7 +310,7 @@ public final class CypherTemporalInstants {
         }
         String fraction = matcher.group( 5 );
         int nanos = fraction == null ? 0 : Integer.parseInt( (fraction + "000000000").substring( 0, 9 ) );
-        return LocalTime.of( digits( matcher, 1, 0 ), digits( matcher, 3, 0 ), digits( matcher, 4, 0 ), nanos );
+        return LocalTime.of( digits( text, matcher, 1, 0 ), digits( text, matcher, 3, 0 ), digits( text, matcher, 4, 0 ), nanos );
     }
 
 
@@ -645,8 +649,9 @@ public final class CypherTemporalInstants {
     }
 
 
-    private static int digits( Matcher matcher, int group, int fallback ) {
-        return matcher.group( group ) == null ? fallback : Integer.parseInt( matcher.group( group ) );
+    private static int digits( String text, Matcher matcher, int group, int fallback ) {
+        int start = matcher.start( group );
+        return start < 0 ? fallback : Integer.parseInt( text, start, matcher.end( group ), 10 );
     }
 
 

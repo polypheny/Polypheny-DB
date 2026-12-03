@@ -17,6 +17,9 @@ CASES = ('encode', 'file', 'cycle', 'project', 'like')
 ROUND_TWO = ('upload', 'typed-decode', 'binary-width', 'group-keys', 'topological', 'aliases',
              'integer-eq', 'mql-project', 'unicode-slice', 'decimal-bind')
 ROUND_TWO_CONTROLS = ('ascii-slice', 'mql-flat', 'aliases-distinct')
+ROUND_THREE = ('transaction-id', 'binary-slice', 'mql-sum', 'cypher-date', 'hex-literal',
+               'partition-groups', 'time-text', 'trait-tests', 'conversion-graph', 'field-permutation')
+ROUND_THREE_CONTROLS = ('small-groups', 'mql-mixed', 'small-graph')
 
 
 def main():
@@ -25,13 +28,25 @@ def main():
     parser.add_argument('candidate', type=Path)
     parser.add_argument('output', type=Path, help='destination for CSV samples')
     parser.add_argument('--forks', type=int, default=3)
-    parser.add_argument('--round-two', action='store_true', help='run the ten second-round workloads by default')
-    parser.add_argument('--cases', nargs='+', choices=(*CASES, 'like-varying', 'project-cold', 'project-narrow', *ROUND_TWO, *ROUND_TWO_CONTROLS))
+    rounds = parser.add_mutually_exclusive_group()
+    rounds.add_argument('--round-two', action='store_true', help='run the ten second-round workloads by default')
+    rounds.add_argument('--round-three', action='store_true', help='run the ten third-round workloads by default')
+    parser.add_argument('--cases', nargs='+', choices=(*CASES, 'like-varying', 'project-cold', 'project-narrow',
+                                                        *ROUND_TWO, *ROUND_TWO_CONTROLS, *ROUND_THREE, *ROUND_THREE_CONTROLS))
     parser.add_argument('--skip-build', action='store_true', help='use the existing performance-classpath in each build')
     args = parser.parse_args()
-    cases = args.cases or (ROUND_TWO if args.round_two else CASES)
+    default_cases = CASES
+    if args.round_two:
+        default_cases = ROUND_TWO
+    elif args.round_three:
+        default_cases = ROUND_THREE
+    cases = args.cases or default_cases
     round_two_cases = set(ROUND_TWO + ROUND_TWO_CONTROLS)
+    round_three_cases = set(ROUND_THREE + ROUND_THREE_CONTROLS)
     include_round_two = bool(round_two_cases.intersection(cases))
+    include_round_three = bool(round_three_cases.intersection(cases))
+    runners = dict.fromkeys(round_two_cases, 'RoundTwo')
+    runners.update(dict.fromkeys(round_three_cases, 'RoundThree'))
     if args.forks < 1:
         parser.error('--forks must be positive')
     jdk = Path(os.environ['JAVA_HOME']) / 'bin'
@@ -39,7 +54,7 @@ def main():
     classpaths = {}
     for variant, root in builds.items():
         if not args.skip_build:
-            options = ['-ProundTwoPerformance'] if include_round_two else []
+            options = ['-ProundTwoPerformance'] if include_round_two or include_round_three else []
             subprocess.run([root / 'gradlew', '-PwithoutpullingUi=true', *options, '-I', HERE / 'classpath.gradle', 'performanceClasspath'], cwd=root, check=True)
         classpaths[variant] = (root / 'build/performance-classpath').read_text().strip()
     checksums = {}
@@ -49,6 +64,8 @@ def main():
         sources = list(HERE.glob('*.java'))
         if include_round_two:
             sources.extend((HERE / 'round-two').glob('*.java'))
+        if include_round_three:
+            sources.extend((HERE / 'round-three').glob('*.java'))
         subprocess.run([jdk / 'javac', '-proc:none', '-cp', classpaths['before'], '-d', temp, *sorted(sources)], check=True)
         writer = csv.writer(csvfile, lineterminator="\n")
         writer.writerow(['workload', 'variant', 'fork', 'sample', 'ms', 'allocated_bytes', 'checksum'])
@@ -57,7 +74,7 @@ def main():
                 for variant in (builds if fork % 2 else reversed(builds)):
                     with tempfile.TemporaryDirectory(dir=temp) as home:
                         cp = os.pathsep.join([str(temp), classpaths[variant]])
-                        runner = 'RoundTwo' if case in round_two_cases else 'HotPaths'
+                        runner = runners.get(case, 'HotPaths')
                         result = subprocess.run([jdk / 'java', '-Xms512m', '-Xmx512m', '-cp', cp, runner, case],
                                                 env={**os.environ, 'POLYPHENY_HOME': home}, cwd=home, stdout=subprocess.PIPE, text=True, check=True)
                     samples = [line.split(',')[1:] for line in result.stdout.splitlines() if line.startswith('sample,')]
