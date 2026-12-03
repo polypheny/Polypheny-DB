@@ -74,7 +74,7 @@ public class UnsupportedDmlTest extends MqlTestTemplate {
         insert( "{\"hi\":3,\"stock\":32}" );
         insert( "{\"hi\":5,\"stock\":3}" );
 
-        MongoConnection.executeGetResponse( "db.test.update({ \"hi\": 3 },{\"$inc\": {\"stock\": -3}})" );
+        MongoConnection.executeGetResponse( "db.test.update({ \"hi\": 3 },{\"$inc\": {\"stock\": -3}},{\"multi\": true})" );
         DocResult res = find( "{}", "{}" );
 
         assertTrue(
