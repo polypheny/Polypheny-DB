@@ -16,6 +16,7 @@
 
 package org.polypheny.db.prisminterface.utils;
 
+import com.google.common.collect.Lists;
 import com.google.protobuf.ByteString;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,7 @@ import org.polypheny.prism.ProtoString;
 import org.polypheny.prism.ProtoTime;
 import org.polypheny.prism.ProtoTimestamp;
 import org.polypheny.prism.ProtoValue;
+import org.polypheny.prism.Row;
 
 public class PolyValueSerializer {
 
@@ -80,7 +82,12 @@ public class PolyValueSerializer {
     }
 
 
-    List<ProtoValue> serializeList( List<PolyValue> valuesList ) {
+    Row serializeRow( List<PolyValue> values ) {
+        return Row.newBuilder().addAllValues( Lists.transform( values, this::serializeValue ) ).build();
+    }
+
+
+    private List<ProtoValue> serializeList( List<PolyValue> valuesList ) {
         return valuesList.stream().map( this::serializeValue ).toList();
     }
 

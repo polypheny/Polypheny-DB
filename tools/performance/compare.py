@@ -27,12 +27,18 @@ ROUND_FIVE = ('sql-interval', 'unnamed-projects', 'grouping-order', 'mql-call-ha
               'distinct-rows', 'document-text', 'foreign-keys', 'route-columns', 'monitoring-window')
 ROUND_FIVE_CONTROLS = ('small-group-order', 'array-match', 'broad-window', 'small-route')
 
+ROUND_SIX = ('relational-frame', 'shared-expressions', 'group-nullability', 'sort-traits', 'binary-position',
+             'mongo-regex', 'cypher-number-order', 'collection-names', 'graph-list', 'index-membership')
+ROUND_SIX_CONTROLS = ('wide-frame', 'single-group', 'late-binary', 'changing-regex', 'decimal-order', 'small-graph-list',
+                      'short-expression', 'build-collections')
+
 # Option name, Java main class, default workloads and optional control workloads.
 ROUNDS = [
     ('round-two', 'RoundTwo', ROUND_TWO, ROUND_TWO_CONTROLS),
     ('round-three', 'RoundThree', ROUND_THREE, ROUND_THREE_CONTROLS),
     ('round-four', 'RoundFour', ROUND_FOUR, ROUND_FOUR_CONTROLS),
     ('round-five', 'RoundFive', ROUND_FIVE, ROUND_FIVE_CONTROLS),
+    ('round-six', 'RoundSix', ROUND_SIX, ROUND_SIX_CONTROLS),
 ]
 
 
@@ -63,7 +69,7 @@ def main():
     for variant, root in builds.items():
         if not args.skip_build:
             options = ['-ProundTwoPerformance'] if active_rounds else []
-            if 'RoundFour' in active_rounds:
+            if active_rounds.intersection({'RoundFour', 'RoundSix'}):
                 options.append('-ProundFourPerformance')
             if 'RoundFive' in active_rounds:
                 options.append('-ProundFivePerformance')
@@ -77,6 +83,8 @@ def main():
         for directory, runner, _, _ in ROUNDS:
             if runner in active_rounds:
                 sources.extend((HERE / directory).glob('*.java'))
+        if 'RoundSix' in active_rounds and 'RoundFour' not in active_rounds:
+            sources.append(HERE / 'round-four/PrismFourth.java')
         subprocess.run([jdk / 'javac', '-proc:none', '-cp', classpaths['before'], '-d', temp, *sorted(sources)], check=True)
         writer = csv.writer(csvfile, lineterminator="\n")
         writer.writerow(['workload', 'variant', 'fork', 'sample', 'ms', 'allocated_bytes', 'checksum'])

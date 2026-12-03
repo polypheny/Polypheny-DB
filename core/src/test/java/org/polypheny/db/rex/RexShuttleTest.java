@@ -26,9 +26,45 @@ import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.operators.OperatorName;
+import org.polypheny.db.algebra.type.AlgDataType;
+import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.DocumentType;
+import org.polypheny.db.nodes.LangFunctionOperator;
+import org.polypheny.db.type.PolyType;
 
 class RexShuttleTest {
+
+    @Test
+    void expansionReusesSharedSubtreesAndPreservesInputReferences() {
+        AlgDataType row = AlgDataTypeFactory.DEFAULT.builder().add( "x", null, PolyType.INTEGER ).build();
+        AlgDataType integer = row.getFields().get( 0 ).getType();
+        LangFunctionOperator plus = new LangFunctionOperator( "+", Kind.PLUS, PolyType.INTEGER );
+        plus.setOperatorName( OperatorName.PLUS );
+        RexIndexRef input = new RexIndexRef( 0, integer );
+        RexLocalRef first = new RexLocalRef( 0, integer );
+        RexLocalRef sum = new RexLocalRef( 1, integer );
+        RexLocalRef project = new RexLocalRef( 2, integer );
+        RexProgram program = new RexProgram( row, List.of( input,
+                new RexCall( integer, plus, first, first ), new RexCall( integer, plus, sum, sum ) ), List.of( project ), null, row );
+        RexCall expanded = (RexCall) program.expandLocalRef( project );
+        RexCall child = (RexCall) expanded.getOperands().get( 0 );
+        assertSame( plus, expanded.getOperator() );
+        assertSame( plus, child.getOperator() );
+        assertSame( child, expanded.getOperands().get( 1 ) );
+        assertSame( input, child.getOperands().get( 0 ) );
+        assertSame( input, child.getOperands().get( 1 ) );
+        assertSame( input, program.expandLocalRef( first ) );
+        RexLocalRef alternateRoot = new RexLocalRef( 2, integer ) {
+            @Override
+            public <R> R accept( RexVisitor<R> visitor ) {
+                return visitor.visitLocalRef( first );
+            }
+        };
+        assertSame( input, program.expandLocalRef( alternateRoot ) );
+    }
+
 
     @Test
     void rewritesPreserveUnchangedOperandsAndUpdateFlag() {

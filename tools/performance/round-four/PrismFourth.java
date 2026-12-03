@@ -16,14 +16,18 @@ import org.polypheny.prism.Row;
 
 public class PrismFourth {
     public static LongSupplier flagFrame() {
+        return flagFrame(4096, 8);
+    }
+
+    public static LongSupplier flagFrame(int rowCount, int flags) {
         List<List<PolyValue>> rows = new ArrayList<>();
         RelationalFrame.Builder reference = RelationalFrame.newBuilder();
-        for (int id = 0; id < 4096; id++) {
+        for (int id = 0; id < rowCount; id++) {
             List<PolyValue> values = new ArrayList<>();
             Row.Builder row = Row.newBuilder();
             values.add(PolyInteger.of(id));
             row.addValues(ProtoValue.newBuilder().setInteger(ProtoInteger.newBuilder().setInteger(id)));
-            for (int column = 0; column < 8; column++) {
+            for (int column = 0; column < flags; column++) {
                 int code = (id * 3 + column) % 8;
                 if (code < 2) {
                     values.add(null);

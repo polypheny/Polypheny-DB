@@ -85,6 +85,14 @@ import org.polypheny.db.util.Pair;
 public class MqlFunctions {
 
     private static final Pattern REGEX_OPTION_GROUP = Pattern.compile( "\\(\\?([idmsuxU]*)(?:-([idmsuxU]*))?([:)])" );
+    private static final int MAX_CACHED_REGEX_LENGTH = 4096;
+    private static final ThreadLocal<RegexPattern> LAST_REGEX = ThreadLocal.withInitial( RegexPattern::new );
+
+    private static class RegexPattern {
+        String expression;
+        int flags;
+        Pattern compiled;
+    }
 
 
     private MqlFunctions() {
@@ -975,11 +983,26 @@ public class MqlFunctions {
         if ( extended ) {
             flags |= Pattern.COMMENTS;
         }
-        Pattern pattern = Pattern.compile( protectRegexClassLiterals( regex.value, extended ), flags );
+        Pattern pattern = regexPattern( regex.value, flags );
         return PolyBoolean.of( anyMatchPathValue( input, ( value, traverse ) ->
                 matchesRegex( value, pattern )
                         || (traverse && value instanceof PolyList<?> list && list.value != null
                         && list.stream().anyMatch( element -> matchesRegex( element, pattern ) )) ) );
+    }
+
+
+    private static Pattern regexPattern( String expression, int flags ) {
+        boolean extended = (flags & Pattern.COMMENTS) != 0;
+        if ( expression.length() > MAX_CACHED_REGEX_LENGTH ) {
+            return Pattern.compile( protectRegexClassLiterals( expression, extended ), flags );
+        }
+        RegexPattern last = LAST_REGEX.get();
+        if ( flags != last.flags || !expression.equals( last.expression ) ) {
+            last.compiled = Pattern.compile( protectRegexClassLiterals( expression, extended ), flags );
+            last.expression = expression;
+            last.flags = flags;
+        }
+        return last.compiled;
     }
 
 

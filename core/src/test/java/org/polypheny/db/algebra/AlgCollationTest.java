@@ -37,7 +37,13 @@ package org.polypheny.db.algebra;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -48,6 +54,42 @@ import org.junit.jupiter.api.Test;
  * Tests for {@link AlgCollation} and {@link AlgFieldCollation}.
  */
 public class AlgCollationTest {
+
+    @Test
+    void retainsFieldHashAndCanonicalIdentityAfterSerialization() throws Exception {
+        List<AlgFieldCollation> keys = List.of( new AlgFieldCollation( 250, AlgFieldCollation.Direction.DESCENDING, AlgFieldCollation.NullDirection.LAST ),
+                new AlgFieldCollation( 3, AlgFieldCollation.Direction.ASCENDING, AlgFieldCollation.NullDirection.FIRST ) );
+        AlgCollation original = AlgCollationTraitDef.INSTANCE.canonize( AlgCollations.of( keys ) );
+        assertEquals( keys.hashCode(), original.hashCode() );
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try ( ObjectOutputStream out = new ObjectOutputStream( bytes ) ) {
+            out.writeObject( original );
+        }
+        try ( ObjectInputStream in = new ObjectInputStream( new ByteArrayInputStream( bytes.toByteArray() ) ) ) {
+            AlgCollation restored = (AlgCollation) in.readObject();
+            assertEquals( original, restored );
+            assertEquals( keys.hashCode(), restored.hashCode() );
+            assertSame( original, AlgCollationTraitDef.INSTANCE.canonize( restored ) );
+        }
+    }
+
+
+    @Test
+    void forwardsHashRequestsToExtensionFields() {
+        int[] requests = { 0 };
+        AlgFieldCollation extension = new AlgFieldCollation( 7 ) {
+            @Override
+            public int hashCode() {
+                requests[0]++;
+                return super.hashCode();
+            }
+        };
+        AlgCollation collation = AlgCollations.of( extension );
+        int before = requests[0];
+        assertEquals( collation.hashCode(), collation.hashCode() );
+        assertEquals( before + 2, requests[0] );
+    }
+
 
     /**
      * Unit test for {@code RelCollations#contains}.

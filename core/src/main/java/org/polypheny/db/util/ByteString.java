@@ -49,6 +49,8 @@ import org.apache.commons.codec.binary.Base64;
  */
 public class ByteString implements Comparable<ByteString>, Serializable {
 
+    private static final long serialVersionUID = 1730690874214738081L;
+
     private final byte[] bytes;
 
     /**
@@ -381,13 +383,21 @@ public class ByteString implements Comparable<ByteString>, Serializable {
      * string, starting at the specified index, or -1 if it does not occur.
      */
     public int indexOf( ByteString seek, int start ) {
+        return indexOf( bytes, seek.bytes, start );
+    }
+
+
+    /**
+     * Searches the supplied bytes directly. Both the start and the returned index are zero-based.
+     */
+    public static int indexOf( byte[] bytes, byte[] seek, int start ) {
         iLoop:
-        for ( int i = start; i < bytes.length - seek.bytes.length + 1; i++ ) {
+        for ( int i = start; i < bytes.length - seek.length + 1; i++ ) {
             for ( int j = 0; ; j++ ) {
-                if ( j == seek.bytes.length ) {
+                if ( j == seek.length ) {
                     return i;
                 }
-                if ( bytes[i + j] != seek.bytes[j] ) {
+                if ( bytes[i + j] != seek[j] ) {
                     continue iLoop;
                 }
             }

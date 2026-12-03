@@ -64,10 +64,8 @@ public class LogicalGraphSnapshotImpl implements LogicalGraphSnapshot {
 
     @Override
     public @NonNull List<LogicalGraph> getGraphs( @Nullable Pattern graphName ) {
-        List<LogicalGraph> graphs = List.copyOf( this.graphs.values() );
-
         if ( graphName == null ) {
-            return graphs;
+            return graphs.values().asList();
         }
 
         return graphNames.values().stream().filter( g -> g.caseSensitive ? g.name.matches( graphName.toRegex() ) : g.name.toLowerCase().matches( graphName.toRegex().toLowerCase() ) ).toList();

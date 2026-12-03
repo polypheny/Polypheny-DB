@@ -50,10 +50,11 @@ import org.polypheny.db.util.Util;
 /**
  * Simple implementation of {@link AlgCollation}.
  */
-@Getter
 public class AlgCollationImpl implements AlgCollation {
 
+    @Getter
     private final ImmutableList<AlgFieldCollation> fieldCollations;
+    private transient int cachedHash;
 
 
     protected AlgCollationImpl( ImmutableList<AlgFieldCollation> fieldCollations ) {
@@ -69,7 +70,21 @@ public class AlgCollationImpl implements AlgCollation {
 
 
     public int hashCode() {
-        return fieldCollations.hashCode();
+        int hash = cachedHash;
+        if ( hash != 0 ) {
+            return hash;
+        }
+        hash = 1;
+        boolean cacheable = true;
+        for ( AlgFieldCollation field : fieldCollations ) {
+            hash = 31 * hash + field.hashCode();
+            cacheable &= field.getClass() == AlgFieldCollation.class;
+        }
+        // Extensions may define additional mutable state in their field collations.
+        if ( cacheable ) {
+            cachedHash = hash;
+        }
+        return hash;
     }
 
 

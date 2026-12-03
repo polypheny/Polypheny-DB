@@ -18,8 +18,10 @@ package org.polypheny.db.prisminterface;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
@@ -34,6 +36,7 @@ import org.polypheny.db.type.entity.graph.PolyEdge;
 import org.polypheny.db.type.entity.graph.PolyEdge.EdgeDirection;
 import org.polypheny.db.type.entity.graph.PolyNode;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
+import org.polypheny.prism.ColumnMeta;
 import org.polypheny.prism.Frame;
 import org.polypheny.prism.ProtoValue;
 import org.polypheny.prism.ProtoValue.ValueCase;
@@ -81,6 +84,27 @@ public class PrismUtilsTest {
         List<List<PolyValue>> inputRows = List.of();
         List<Row> prismRows = PrismUtils.serializeToRows( inputRows );
         assertTrue( prismRows.isEmpty() );
+    }
+
+
+    @Test
+    public void relationalFramePreservesMetadataEmptyRowsAndGraphCapability() {
+        PolyNode node = new PolyNode( PolyDictionary.ofDict( Map.of() ), List.of(), PolyString.of( "n" ) );
+        List<List<PolyValue>> rows = List.of( List.of(), Arrays.asList( null, node ) );
+        List<ColumnMeta> metas = List.of( ColumnMeta.newBuilder().setColumnName( "v" ).build() );
+        Frame frame = PrismUtils.buildRelationalFrame( false, rows, metas, true );
+
+        assertFalse( frame.getIsLast() );
+        assertEquals( metas, frame.getRelationalFrame().getColumnMetaList() );
+        assertEquals( 2, frame.getRelationalFrame().getRowsCount() );
+        assertEquals( 0, frame.getRelationalFrame().getRows( 0 ).getValuesCount() );
+        assertTrue( frame.getRelationalFrame().getRows( 1 ).getValues( 0 ).hasNull() );
+        assertEquals( "n", frame.getRelationalFrame().getRows( 1 ).getValues( 1 ).getNode().getName() );
+        assertThrows( PIServiceException.class, () -> PrismUtils.buildRelationalFrame( true, rows, metas, false ) );
+        Frame empty = PrismUtils.buildRelationalFrame( true, List.of(), metas, false );
+        assertTrue( empty.getIsLast() );
+        assertEquals( metas, empty.getRelationalFrame().getColumnMetaList() );
+        assertEquals( 0, empty.getRelationalFrame().getRowsCount() );
     }
 
 

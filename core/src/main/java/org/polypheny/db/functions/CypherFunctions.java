@@ -72,6 +72,7 @@ import org.polypheny.db.type.entity.graph.PolyNode;
 import org.polypheny.db.type.entity.graph.PolyPath;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
+import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.type.entity.numerical.PolyLong;
 import org.polypheny.db.type.entity.relational.PolyMap;
 import org.polypheny.db.type.entity.spatial.GeometryTopologicalException;
@@ -1896,6 +1897,9 @@ public class CypherFunctions {
 
 
     public static int compareNumbers( PolyNumber left, PolyNumber right ) {
+        if ( (left instanceof PolyLong || left instanceof PolyInteger) && (right instanceof PolyLong || right instanceof PolyInteger) ) {
+            return Long.compare( left.longValue(), right.longValue() );
+        }
         int leftRank = numericRank( left );
         int rightRank = numericRank( right );
         return leftRank == 0 && rightRank == 0

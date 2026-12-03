@@ -63,12 +63,26 @@ ROUND_FIVE = {
 }
 
 
+ROUND_SIX = {
+    'relational-frame': ('plugins/prism-interface', 'prisminterface/utils/PrismUtils', 'prisminterface/utils/PolyValueSerializer'),
+    'shared-expressions': ('core', 'rex/RexProgram'),
+    'group-nullability': ('core', 'algebra/core/Aggregate'),
+    'sort-traits': ('core', 'algebra/AlgCollationImpl'),
+    'binary-position': ('core', 'functions/Functions', 'util/ByteString'),
+    'mongo-regex': ('core', 'functions/MqlFunctions'),
+    'cypher-number-order': ('core', 'functions/CypherFunctions'),
+    'collection-names': ('core', 'catalog/snapshot/impl/LogicalDocSnapshotImpl'),
+    'graph-list': ('core', 'catalog/snapshot/impl/LogicalGraphSnapshotImpl'),
+    'index-membership': ('core', 'adapter/index/CowMultiHashIndex'),
+}
+
+
 def copy_class_family(candidate, module, name, overlay):
     relative = Path('org/polypheny/db') / name
     classes = candidate / module / 'build/classes/java/main'
     outer = (classes / relative).with_suffix('.class')
     destination = (overlay / relative).parent
-    destination.mkdir(parents=True)
+    destination.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(outer, destination / outer.name)
     for member in outer.parent.glob(outer.stem + '$*.class'):
         shutil.copyfile(member, destination / member.name)
@@ -83,6 +97,7 @@ def main():
     rounds.add_argument('--round-three', dest='cases', action='store_const', const=ROUND_THREE)
     rounds.add_argument('--round-four', dest='cases', action='store_const', const=ROUND_FOUR)
     rounds.add_argument('--round-five', dest='cases', action='store_const', const=ROUND_FIVE)
+    rounds.add_argument('--round-six', dest='cases', action='store_const', const=ROUND_SIX)
     args = parser.parse_args()
     cases = args.cases or ROUND_TWO
     baseline = args.baseline.resolve()
@@ -94,10 +109,11 @@ def main():
         with combined.open('w', newline='') as csvfile:
             writer = csv.writer(csvfile, lineterminator='\n')
             header = None
-            for case, (module, name) in cases.items():
+            for case, (module, *names) in cases.items():
                 root = temp / case
                 overlay = root / 'classes'
-                copy_class_family(args.candidate, module, name, overlay)
+                for name in names:
+                    copy_class_family(args.candidate, module, name, overlay)
                 build = root / 'build'
                 build.mkdir()
                 (build / 'performance-classpath').write_text(os.pathsep.join([str(overlay), baseline_cp]))

@@ -150,20 +150,24 @@ public class CowMultiHashIndex extends Index {
 
     @Override
     public boolean contains( PolyXid xid, List<PolyValue> value ) {
-        Map<List<PolyValue>, Set<List<PolyValue>>> idx;
-        if ( (idx = cowIndex.get( xid )) != null ) {
-            if ( idx.containsKey( value ) ) {
-                return idx.get( value ).size() > 0;
-            }
+        return containsVisible( cowIndex.get( xid ), value );
+    }
+
+
+    private boolean containsVisible( Map<List<PolyValue>, Set<List<PolyValue>>> changes, List<PolyValue> value ) {
+        Set<List<PolyValue>> matches = changes == null ? null : changes.get( value );
+        if ( matches == null ) {
+            matches = index.get( value );
         }
-        return index.get( value ) != null && index.get( value ).size() > 0;
+        return matches != null && !matches.isEmpty();
     }
 
 
     @Override
     public boolean containsAny( PolyXid xid, Iterable<List<PolyValue>> values ) {
+        Map<List<PolyValue>, Set<List<PolyValue>>> changes = cowIndex.get( xid );
         for ( final List<PolyValue> tuple : values ) {
-            if ( contains( xid, tuple ) ) {
+            if ( containsVisible( changes, tuple ) ) {
                 return true;
             }
         }
@@ -173,8 +177,9 @@ public class CowMultiHashIndex extends Index {
 
     @Override
     public boolean containsAll( PolyXid xid, Iterable<List<PolyValue>> values ) {
+        Map<List<PolyValue>, Set<List<PolyValue>>> changes = cowIndex.get( xid );
         for ( final List<PolyValue> tuple : values ) {
-            if ( !contains( xid, tuple ) ) {
+            if ( !containsVisible( changes, tuple ) ) {
                 return false;
             }
         }

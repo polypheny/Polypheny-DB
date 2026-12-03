@@ -481,6 +481,22 @@ public class FunctionsTest {
 
 
     @Test
+    public void testBinaryPosition() {
+        PolyBinary input = PolyBinary.of( new byte[]{ -1, 0, -1, 1 } );
+        PolyBinary pattern = PolyBinary.of( new byte[]{ -1, 1 } );
+        PolyBinary empty = PolyBinary.of( new byte[0] );
+        assertEquals( 3, Functions.position( pattern, input ).intValue() );
+        assertEquals( 3, Functions.position( pattern, input, PolyInteger.of( 1 ) ).intValue() );
+        assertEquals( 1, Functions.position( empty, empty ).intValue() );
+        assertEquals( 0, Functions.position( input, empty ).intValue() );
+        assertEquals( 0, Functions.position( pattern, input, PolyInteger.of( 4 ) ).intValue() );
+        assertEquals( 0, Functions.position( empty, input, PolyInteger.of( 0 ) ).intValue() );
+        input.value[3] = 2;
+        assertEquals( 0, Functions.position( pattern, input ).intValue() );
+    }
+
+
+    @Test
     public void testByteString() {
         final byte[] bytes = { (byte) 0xAB, (byte) 0xFF };
         final ByteString byteString = new ByteString( bytes );

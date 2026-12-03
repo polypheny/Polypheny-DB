@@ -2307,7 +2307,7 @@ public class Functions {
      * SQL {@code POSITION(seek IN string)} function for byte strings.
      */
     public static PolyNumber position( PolyBinary seek, PolyBinary s ) {
-        return PolyInteger.of( new ByteString( s.value ).indexOf( new ByteString( seek.value ) ) + 1 );
+        return PolyInteger.of( ByteString.indexOf( s.value, seek.value, 0 ) + 1 );
     }
 
 
@@ -2333,7 +2333,7 @@ public class Functions {
             return PolyInteger.of( 0 );
         }
 
-        final int p = new ByteString( s.value ).indexOf( new ByteString( seek.value ), from0 );
+        final int p = ByteString.indexOf( s.value, seek.value, from0 );
         if ( p < 0 ) {
             return PolyInteger.of( 0 );
         }

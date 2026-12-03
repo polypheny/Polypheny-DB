@@ -19,15 +19,41 @@ package org.polypheny.db.adapter.index;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.transaction.PUID;
 import org.polypheny.db.transaction.PUID.Type;
 import org.polypheny.db.transaction.PolyXid;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.util.Pair;
 
 
 public class CowMultiHashIndexTest {
+
+    @Test
+    public void testBatchMembershipAcrossCommittedAndLocalKeys() {
+        CowMultiHashIndex index = new CowMultiHashIndex( 42L, "idx_test", null, null, List.of(), List.of() );
+        PolyXid xid = new PolyXid( new byte[]{ 1 }, new byte[]{ 2 } );
+        List<PolyValue> committed = CowHashIndexTest.asPolyValues( 1 );
+        List<PolyValue> local = CowHashIndexTest.asPolyValues( 2 );
+        List<PolyValue> deleted = CowHashIndexTest.asPolyValues( 3 );
+        List<PolyValue> missing = CowHashIndexTest.asPolyValues( 4 );
+        index.insert( committed, committed );
+        index.insert( xid, local, local );
+        index.insert( xid, deleted, deleted );
+        index.delete( xid, deleted );
+        index.barrier( xid );
+        Assertions.assertTrue( index.containsAll( xid, List.of( committed, local ) ) );
+        Assertions.assertFalse( index.containsAll( xid, List.of( committed, deleted ) ) );
+        Assertions.assertFalse( index.containsAny( xid, List.of( missing, deleted ) ) );
+        Assertions.assertTrue( index.containsAny( xid, List.of( missing, local ) ) );
+        Assertions.assertTrue( index.containsAll( xid, List.of() ) );
+        Assertions.assertFalse( index.containsAny( xid, List.of() ) );
+        IndexManager.getInstance().rollback( xid );
+        Assertions.assertTrue( index.contains( xid, committed ) );
+        Assertions.assertFalse( index.contains( xid, local ) );
+    }
 
     @Test
     public void testCopyOnWriteIsolation() {
