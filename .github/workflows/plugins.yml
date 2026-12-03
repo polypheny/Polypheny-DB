@@ -38,3 +38,6 @@ jobs:
             -   name: Execute tests
                 timeout-minutes: 30
                 run: ./gradlew -p plugins test -PwithoutpullingUi=true
+            -   name: Release Gradle cache locks
+                if: runner.os == 'Windows'
+                run: ./gradlew.bat --stop
