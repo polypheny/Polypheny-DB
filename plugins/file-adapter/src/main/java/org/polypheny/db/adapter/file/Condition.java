@@ -18,6 +18,7 @@ package org.polypheny.db.adapter.file;
 
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -143,6 +144,12 @@ public class Condition {
 
     private List<Integer> getInputRefs() {
         return values.stream().filter( v -> v instanceof InputValue ).map( v -> ((InputValue) v).getIndex() ).toList();
+    }
+
+
+    void addInputColumns( BitSet columns ) {
+        getInputRefs().forEach( columns::set );
+        operands.forEach( operand -> operand.addInputColumns( columns ) );
     }
 
 

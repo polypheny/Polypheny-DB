@@ -1,0 +1,12 @@
+// Use the runtime classpath of the revision under test, including its project dependencies.
+gradle.projectsEvaluated {
+    def modules = [rootProject.project(':core'), rootProject.project(':plugins:file-adapter')]
+    def classpath = rootProject.files(modules.collect { it.sourceSets.main.runtimeClasspath })
+    rootProject.tasks.register('performanceClasspath') {
+        dependsOn classpath
+        doLast {
+            rootProject.buildDir.mkdirs()
+            new File(rootProject.buildDir, 'performance-classpath').text = classpath.asPath
+        }
+    }
+}

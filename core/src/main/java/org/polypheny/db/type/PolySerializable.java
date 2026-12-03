@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.plugins.PolyPluginManager;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.util.Util;
 
 public interface PolySerializable {
@@ -52,13 +53,12 @@ public interface PolySerializable {
     <T extends PolySerializable> BinarySerializer<T> getSerializer();
 
     default String serialize() {
-        byte[] buffer = new byte[BUFFER_SIZE];
-        int i = getSerializer().encode( buffer, 0, this );
-        return new String( buffer, 0, i, SERIALIZAION_CHARSET );
+        return serialize( getSerializer(), this );
     }
 
     static <T> String serialize( BinarySerializer<T> serializer, T item ) {
-        byte[] buffer = new byte[BUFFER_SIZE];
+        int capacity = item instanceof PolyValue value ? value.serializationBufferSize( serializer ) : BUFFER_SIZE;
+        byte[] buffer = new byte[capacity];
         int i = serializer.encode( buffer, 0, item );
         return new String( buffer, 0, i, SERIALIZAION_CHARSET );
     }

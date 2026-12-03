@@ -175,6 +175,15 @@ public class Functions {
 
     private static final Pattern JSON_PATH_BASE = Pattern.compile( "^\\s*(?<mode>strict|lax)\\s+(?<spec>.+)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL | Pattern.MULTILINE );
 
+    private static final int MAX_CACHED_LIKE_LENGTH = 4096;
+    private static final ThreadLocal<LikePattern> LAST_LIKE = ThreadLocal.withInitial( LikePattern::new );
+
+    private static class LikePattern {
+        String pattern;
+        String escape;
+        Pattern compiled;
+    }
+
     private static final JsonProvider JSON_PATH_JSON_PROVIDER = new JacksonJsonProvider( PolyValue.JSON_WRAPPER.configure( Feature.ALLOW_UNQUOTED_FIELD_NAMES, true ) );
     private static final MappingProvider JSON_PATH_MAPPING_PROVIDER = new JacksonMappingProvider( PolyValue.JSON_WRAPPER );
 
@@ -1175,8 +1184,7 @@ public class Functions {
      * SQL {@code LIKE} function.
      */
     public static PolyBoolean like( PolyString s, PolyString pattern ) {
-        final String regex = Like.sqlToRegexLike( pattern.value, null );
-        return PolyBoolean.of( Pattern.matches( regex, s.value ) );
+        return matchLike( s, pattern.value, null );
     }
 
 
@@ -1184,8 +1192,27 @@ public class Functions {
      * SQL {@code LIKE} function with escape.
      */
     public static PolyBoolean like( PolyString s, PolyString pattern, PolyString escape ) {
-        final String regex = Like.sqlToRegexLike( pattern.value, escape.value );
-        return PolyBoolean.of( Pattern.matches( regex, s.value ) );
+        return matchLike( s, pattern.value, escape.value );
+    }
+
+
+    private static PolyBoolean matchLike( PolyString input, String pattern, String escape ) {
+        if ( pattern == null || pattern.length() > MAX_CACHED_LIKE_LENGTH ) {
+            return PolyBoolean.of( Pattern.matches( Like.sqlToRegexLike( pattern, escape ), input.value ) );
+        }
+        LikePattern last = LAST_LIKE.get();
+        if ( pattern.equals( last.pattern ) && Objects.equals( escape, last.escape ) ) {
+            if ( last.compiled == null ) {
+                last.compiled = Pattern.compile( Like.sqlToRegexLike( pattern, escape ) );
+            }
+            return PolyBoolean.of( last.compiled.matcher( input.value ).matches() );
+        }
+        // Compile into the cache only when a pattern recurs. Column-to-column LIKE can see a new pattern on every row.
+        boolean matches = Pattern.matches( Like.sqlToRegexLike( pattern, escape ), input.value );
+        last.pattern = pattern;
+        last.escape = escape;
+        last.compiled = null;
+        return PolyBoolean.of( matches );
     }
 
 

@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -40,7 +41,6 @@ import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.adapter.file.FileAlg.FileImplementor.Operation;
 import org.polypheny.db.adapter.file.Value.InputValue;
-import org.polypheny.db.adapter.file.Value.ValueType;
 import org.polypheny.db.adapter.java.JavaTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
@@ -73,7 +73,7 @@ public class FileEnumerator implements Enumerator<PolyValue[]> {
     final List<Value> projectionMapping;
     List<AlgDataTypeField> columnTypes;
 
-    List<AlgDataTypeField> projectedTypes;
+    private final BitSet readColumns = new BitSet();
     final Map<Integer, Value> updates = new HashMap<>();
     final Integer[] pkMapping;
     final File hardlinkFolder;
@@ -84,8 +84,7 @@ public class FileEnumerator implements Enumerator<PolyValue[]> {
 
     /**
      * FileEnumerator
-     * When no filter is available, it will only iterate the files in the projected columns
-     * If a filter is available, it will iterate over all columns and project each row
+     * A projected SELECT reads the columns referenced by its projection and filter.
      *
      * @param rootPath The rootPath is required to know where the files to iterate are placed
      * @param partitionId The id of the partition
@@ -135,24 +134,18 @@ public class FileEnumerator implements Enumerator<PolyValue[]> {
         }
         this.pkMapping = pkMapping;
 
-        // If there is a projection and no filter, it is sufficient to just load the data of the projected columns.
-        // If a filter is given, the whole table has to be loaded (because of the column references)
-        // If we have an UPDATE operation, the whole table has to be loaded as well, to generate the hashes
         this.columnTypes = entity.getTupleType().getFields();
-        this.projectedTypes = entity.getTupleType().getFields();
-
-        if ( condition == null && projectionMapping != null && operation != Operation.UPDATE ) {
-            List<AlgDataTypeField> projectedTypes = new ArrayList<>( Collections.nCopies( projectionMapping.size(), null ) );
-            for ( int i = 0; i < projectionMapping.size(); i++ ) {
-                Value value = projectionMapping.get( i );
-                AlgDataTypeField field = null;
-                if ( value.valueType == ValueType.INPUT ) {
-                    int index = ((InputValue) projectionMapping.get( i )).getIndex();
-                    field = entity.getTupleType().getFields().get( index );
+        if ( operation == Operation.SELECT && projectionMapping != null ) {
+            for ( Value value : projectionMapping ) {
+                if ( value instanceof InputValue input ) {
+                    readColumns.set( input.getIndex() );
                 }
-                projectedTypes.set( i, field );
             }
-            this.projectedTypes = projectedTypes;
+            if ( condition != null ) {
+                condition.addInputColumns( readColumns );
+            }
+        } else {
+            readColumns.set( 0, columnIds.length );
         }
         // We want to read data where an insert has been prepared and skip data where a deletion has been prepared.
         String xidHash = FileStore.SHA.hashString( dataContext.getStatement().getTransaction().getXid().toString(), FileStore.CHARSET ).toString();
@@ -387,22 +380,18 @@ public class FileEnumerator implements Enumerator<PolyValue[]> {
     @Nullable
     private List<PolyValue> fileToRow( final File currentFile ) throws IOException {
         List<PolyValue> curr = new ArrayList<>( Collections.nCopies( numOfCols, null ) );
-        int i = 0;
         boolean allNull = true;
-        for ( File colFolder : columnFolders ) {
+        for ( int i = readColumns.nextSetBit( 0 ); i >= 0; i = readColumns.nextSetBit( i + 1 ) ) {
+            File colFolder = columnFolders.get( i );
             File f = new File( colFolder, currentFile.getName() );
             String s;
 
             if ( f.exists() ) {
                 s = Files.readString( f.toPath(), FileStore.CHARSET );
                 if ( s.isEmpty() ) {
-                    curr.set( i, null );
-                    i++;
                     continue;
                 }
             } else {
-                curr.set( i, null );
-                i++;
                 continue;
             }
             allNull = false;
@@ -420,9 +409,18 @@ public class FileEnumerator implements Enumerator<PolyValue[]> {
             } else {
                 curr.set( i, PolyTypeUtil.stringToObject( s, columnTypes.get( i ) ) );
             }
-            i++;
         }
-        return allNull ? null : curr;
+        if ( allNull ) {
+            // Older rows can have missing or empty column files. A non-empty unprojected
+            // column still establishes row presence, including for literal-only projections.
+            for ( int i = readColumns.nextClearBit( 0 ); i < numOfCols; i = readColumns.nextClearBit( i + 1 ) ) {
+                if ( new File( columnFolders.get( i ), currentFile.getName() ).length() > 0 ) {
+                    return curr;
+                }
+            }
+            return null;
+        }
+        return curr;
     }
 
 

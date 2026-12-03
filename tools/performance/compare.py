@@ -1,0 +1,66 @@
+"""Run the same Java operator workloads against two Polypheny builds."""
+
+import argparse
+import csv
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+CASES = ('encode', 'file', 'cycle', 'project', 'like')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('baseline', type=Path)
+    parser.add_argument('candidate', type=Path)
+    parser.add_argument('output', type=Path, help='destination for CSV samples')
+    parser.add_argument('--forks', type=int, default=3)
+    parser.add_argument('--cases', nargs='+', choices=(*CASES, 'like-varying', 'project-cold', 'project-narrow'), default=CASES)
+    parser.add_argument('--skip-build', action='store_true', help='use the existing performance-classpath in each build')
+    args = parser.parse_args()
+    if args.forks < 1:
+        parser.error('--forks must be positive')
+    jdk = Path(os.environ['JAVA_HOME']) / 'bin'
+    builds = {'before': args.baseline.resolve(), 'after': args.candidate.resolve()}
+    classpaths = {}
+    for variant, root in builds.items():
+        if not args.skip_build:
+            subprocess.run([root / 'gradlew', '-PwithoutpullingUi=true', '-I', HERE / 'classpath.gradle', 'performanceClasspath'], cwd=root, check=True)
+        classpaths[variant] = (root / 'build/performance-classpath').read_text().strip()
+    checksums = {}
+    medians = {}
+    with tempfile.TemporaryDirectory() as temp, args.output.open('w', newline='') as csvfile:
+        temp = Path(temp)
+        subprocess.run([jdk / 'javac', '-proc:none', '-cp', classpaths['before'], '-d', temp, *sorted(HERE.glob('*.java'))], check=True)
+        writer = csv.writer(csvfile, lineterminator="\n")
+        writer.writerow(['workload', 'variant', 'fork', 'sample', 'ms', 'allocated_bytes', 'checksum'])
+        for fork in range(1, args.forks + 1):
+            for case in args.cases:
+                for variant in (builds if fork % 2 else reversed(builds)):
+                    with tempfile.TemporaryDirectory(dir=temp) as home:
+                        cp = os.pathsep.join([str(temp), classpaths[variant]])
+                        result = subprocess.run([jdk / 'java', '-Xms512m', '-Xmx512m', '-cp', cp, 'HotPaths', case],
+                                                env={**os.environ, 'POLYPHENY_HOME': home}, cwd=home, stdout=subprocess.PIPE, text=True, check=True)
+                    samples = [line.split(',')[1:] for line in result.stdout.splitlines() if line.startswith('sample,')]
+                    if len(samples) != 7:
+                        raise ValueError(f'{case} {variant} returned {len(samples)} samples')
+                    for sample, ms, allocated, checksum in samples:
+                        if checksums.setdefault(case, checksum) != checksum:
+                            raise ValueError(f'{case} returned different results across runs')
+                        writer.writerow([case, variant, fork, sample, ms, allocated, checksum])
+                    csvfile.flush()
+                    median = statistics.median(float(row[1]) for row in samples)
+                    medians.setdefault((case, variant), []).append(median)
+                    print(f'{case:8} {variant:6} fork {fork}: {median:.3f} ms', file=sys.stderr, flush=True)
+    for case in args.cases:
+        before, after = (statistics.median(medians[case, variant]) for variant in builds)
+        print(f'{case:8} {before:.3f} -> {after:.3f} ms ({before / after:.2f}x)')
+
+
+if __name__ == '__main__':
+    main()
