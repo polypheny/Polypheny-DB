@@ -43,47 +43,9 @@ jobs:
 
       - name: Resolve Gradle build dependencies
         working-directory: db
+        shell: bash
         timeout-minutes: 10
-        run: |
-          log="$RUNNER_TEMP/identity-gradle-bootstrap.log"
-          if ./gradlew help --console=plain > "$log" 2>&1; then
-            cat "$log"
-            exit 0
-          else
-            status=$?
-          fi
-          cat "$log"
-          if ! grep -Eq 'https://repo\.maven\.apache\.org/.*Received status code 429 from server' "$log"; then
-            exit "$status"
-          fi
-
-          echo "::warning::Maven Central rate-limited the Gradle bootstrap. Retrying with the Google-hosted Central mirror."
-          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
-          mkdir -p "$init_dir"
-          cat > "$init_dir/identity-central.gradle" <<'GROOVY'
-          def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
-          def addCentralMirror = { repositories ->
-              repositories.maven {
-                  url = mirror
-                  mavenContent { releasesOnly() }
-              }
-          }
-          beforeSettings { settings ->
-              addCentralMirror(settings.pluginManagement.repositories)
-              settings.pluginManagement.repositories.gradlePluginPortal()
-          }
-          allprojects { project ->
-              addCentralMirror(project.buildscript.repositories)
-              [project.buildscript.repositories, project.repositories].each { repositories ->
-                  repositories.withType(MavenArtifactRepository).configureEach { repo ->
-                      if (repo.url?.host == 'repo.maven.apache.org') {
-                          repo.url = mirror
-                      }
-                  }
-              }
-          }
-          GROOVY
-          ./gradlew help --console=plain
+        run: bash .github/scripts/gradle-bootstrap.sh
 
       - name: Build DB and run identity integration tests
         working-directory: db
