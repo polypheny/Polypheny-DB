@@ -23,15 +23,12 @@ import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.demo.DemoStore;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.TransactionManager;
-import java.io.IOException;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -59,11 +56,11 @@ public class GraphStore extends DemoStore {
     //private final static RelationshipPair LABEL_AREA = new RelationshipPair( "Label", "Area", "in_area");
     //private final static RelationshipPair PLACE_AREA = new RelationshipPair( "Place", "Area", "in_area");
 
-    private final static RelationshipPair ARTIST_TO_AREA = new RelationshipPair( "/graph/artist_to_area.jsonl", "Artist", "Area", "CURRENTLY_IN");
-    private final static RelationshipPair ARTIST_TO_BEGIN_AREA = new RelationshipPair( "/graph/artist_to_begin_area.jsonl", "Artist", "Area", "STARTED_IN");
-    private final static RelationshipPair ARTIST_TO_END_AREA = new RelationshipPair( "/graph/artist_to_end_area.jsonl", "Artist", "Area", "ENDED_IN");
-    private final static RelationshipPair ARTIST_TO_GENRE = new RelationshipPair( "/graph/artist_to_genre.jsonl", "Artist", "Genre", "IN");
-    private final static RelationshipPair AREA_TO_AREA = new RelationshipPair("/graph/area_to_area.jsonl",  "Area", "Area", "IS_IN" );
+    private final static RelationshipPair ARTIST_TO_AREA = new RelationshipPair( "/graph/artist_to_area.cypherl", "Artist", "Area", "CURRENTLY_IN");
+    private final static RelationshipPair ARTIST_TO_BEGIN_AREA = new RelationshipPair( "/graph/artist_to_begin_area.cypherl", "Artist", "Area", "STARTED_IN");
+    private final static RelationshipPair ARTIST_TO_END_AREA = new RelationshipPair( "/graph/artist_to_end_area.cypherl", "Artist", "Area", "ENDED_IN");
+    private final static RelationshipPair ARTIST_TO_GENRE = new RelationshipPair( "/graph/artist_to_genre.cypherl", "Artist", "Genre", "IN");
+    private final static RelationshipPair AREA_TO_AREA = new RelationshipPair("/graph/area_to_area.cypherl",  "Area", "Area", "IS_IN" );
     private final static RelationshipPair[] relationship_pairs = new RelationshipPair[]{ARTIST_TO_AREA, ARTIST_TO_BEGIN_AREA, ARTIST_TO_END_AREA, ARTIST_TO_GENRE, AREA_TO_AREA};
 
     private final FileNodePair[] files;
@@ -143,24 +140,19 @@ public class GraphStore extends DemoStore {
         log.info( "Creating graph relationships" );
         try {
             for (RelationshipPair pair: relationship_pairs) {
+                log.debug( "Creating relationship pair " );
+
                 Stream<String> stream = this.fileLoader.apply( pair.file() );
                 List<String> lines = stream.collect( Collectors.toList());
 
-                List<String> cypher_lines = new ArrayList<>();
-                for (String line: lines) {
-                    Relationship relationship = this.loadJsonFromString( line, Relationship.class );
-                    cypher_lines.add( String.format( "{ from_id: \"%s\", to_id: \"%s\" }", relationship.from_id, relationship.to_id ) );
-                }
+                int CHUNK_SIZE = Math.min( 100, lines.size() );
 
-                int CHUNK_SIZE = 100;
                 for (int CHUNK_LOWER = 0; CHUNK_LOWER < lines.size(); CHUNK_LOWER += CHUNK_SIZE) {
                     int CHUNK_UPPER = CHUNK_LOWER + CHUNK_SIZE;
 
-                    if (CHUNK_UPPER > lines.size()) {
-                        CHUNK_UPPER = lines.size();
-                    }
+                    CHUNK_UPPER = Math.min( CHUNK_UPPER, lines.size() );
 
-                    List<String> data_chunk = cypher_lines.subList( CHUNK_LOWER, CHUNK_UPPER );
+                    List<String> data_chunk = lines.subList( CHUNK_LOWER, CHUNK_UPPER );
                     String query = String.format( "UNWIND [%s] AS rel MATCH (a:%s { id: rel.from_id }), (b:%s { id: rel.to_id }) CREATE (a)-[:%s]->(b)", String.join( ", ", data_chunk ), pair.from(), pair.to(), pair.name() );
                     log.info( "Executing query {}", query );
                     HttpClient client = HttpClient.newHttpClient();
