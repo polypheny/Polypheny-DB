@@ -69,33 +69,29 @@ if (localUiZip.isPresent() && !localUiZip.get().isFile()) {
     throw new GradleException("Polypheny UI archive not found: ${localUiZip.get()}")
 }
 
+def publishedUiZip = layout.buildDirectory.file('downloads/polypheny-ui.zip').map { it.asFile }
+def usePublishedUi = !localUiZip.isPresent() && !project.hasProperty('withoutpullingUi')
 
-processResources {
-    setDuplicatesStrategy(DuplicatesStrategy.WARN)
-    if (localUiZip.isPresent()) {
-        from(localUiZip) {
-            rename { 'polypheny-ui.zip' }
-        }
-    } else if (!project.hasProperty('withoutpullingUi')) {
-        dependsOn(":webui:downloadUiZip")
-    }
-}
-
-
-gradle.taskGraph.whenReady { taskGraph ->
-    if (!localUiZip.isPresent() && !project.hasProperty('withoutpullingUi')
-        && !layout.buildDirectory.get().file("polypheny-ui.zip").asFile.exists()) {
-        println("Pulling UI files")
-        handleUi.dependsOn downloadUiZip
-    }
-}
-
-task downloadUiZip(type: Download) {
+def downloadUiZip = tasks.register('downloadUiZip', Download) {
     src 'https://artifacts.polypheny.com/ui/polypheny-ui.zip'
-    dest "${layout.buildDirectory.asFile.get().absolutePath}/classes/polypheny-ui.zip"
+    dest publishedUiZip.get()
     overwrite true
     onlyIfModified true
 }
+
+
+processResources {
+    setDuplicatesStrategy(DuplicatesStrategy.WARN)
+    if (usePublishedUi) {
+        dependsOn downloadUiZip
+    }
+    if (localUiZip.isPresent() || usePublishedUi) {
+        from(localUiZip.orElse(publishedUiZip)) {
+            rename { 'polypheny-ui.zip' }
+        }
+    }
+}
+
 
 private Object getPolyphenyHome() {
     def homeDir = System.getProperty('user.home');
@@ -113,15 +109,9 @@ task deleteUiOverwrite() {
 
 clean.dependsOn(deleteUiOverwrite)
 
-build.dependsOn(":webui:handleUi")
 
-
-task handleUi() {
-    // empty on purpose due to gradle weirdness
-}
-
-if (!localUiZip.isPresent() && !project.hasProperty('withoutpullingUi')) {
-    handleUi.finalizedBy downloadUiZip
+tasks.register('handleUi') {
+    dependsOn processResources
 }
 
 /**

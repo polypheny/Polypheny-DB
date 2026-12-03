@@ -27,30 +27,22 @@ ALTER TABLE orders ALTER COLUMN id RESTART WITH 1000;
 
 The restart sets the next generated value. Entity Settings shows and changes the same value. Allocated values survive transaction rollback and database restart. A primary key or unique constraint provides uniqueness according to Polypheny's constraint enforcement settings.
 
-### Build and verify changes across repositories
+### Verify identity integration
 
-The DB build and CI use Prism API 2.5 and JDBC Driver 3.3 from Maven Central. Publish the matching UI bundle before releasing the DB with the Entity Settings controls.
-
-To verify a matching UI checkout locally, build its archive and pass it to the DB build. Use an empty local Maven directory to resolve the published dependencies.
+The DB build uses Prism API 2.5 and JDBC Driver 3.3 from Maven Central and bundles the published Polypheny UI. Use an empty local Maven directory to verify against the published Java dependencies.
 
 ```sh
 verification_dir="$(mktemp -d)"
 maven_dir="$verification_dir/maven"
-ui_archive="$verification_dir/polypheny-ui.zip"
-
-# Polypheny-UI
-npm ci --legacy-peer-deps
-npm run build
-(cd dist && zip -qr "$ui_archive" .)
 
 # Polypheny-DB
-POLYPHENY_HOME="$(mktemp -d)" ./gradlew -Dmaven.repo.local="$maven_dir" -PpolyphenyUiZip="$ui_archive" \
+POLYPHENY_HOME="$(mktemp -d)" ./gradlew -Dmaven.repo.local="$maven_dir" \
   :dbms:assemble :core:test --tests '*Identity*' :dbms:test --tests '*Identity*'
-POLYPHENY_HOME="$(mktemp -d)" ./gradlew -Dmaven.repo.local="$maven_dir" -PpolyphenyUiZip="$ui_archive" \
+POLYPHENY_HOME="$(mktemp -d)" ./gradlew -Dmaven.repo.local="$maven_dir" \
   :plugins:prism-interface:test --tests '*PrismIdentityKeysTest'
 ```
 
-The Identity integration workflow runs on draft and ready pull requests. It tests the released Prism protocol and builds the pinned UI companion commit. DB integration tests use the published JDBC driver. Set `IDENTITY_PRISM_REF` and `IDENTITY_UI_REF` in the DB repository's Actions variables to select other refs for the protocol tests and UI build. Manual runs accept the same refs as workflow inputs once the workflow is available on the DB default branch. Use a DB server that advertises identity support to manage identity columns in Entity Settings.
+The Identity integration workflow exercises the published Prism and JDBC dependencies and verifies the Entity Settings controls in the packaged UI. It runs the Angular regression tests from the Polypheny UI default branch. To include a local UI build in a DB build, pass `-PpolyphenyUiZip=/absolute/path/to/polypheny-ui.zip`.
 
 ## Roadmap ##
 See the [open issues](https://github.com/polypheny/Polypheny-DB/issues) for a list of proposed features (and known issues).
