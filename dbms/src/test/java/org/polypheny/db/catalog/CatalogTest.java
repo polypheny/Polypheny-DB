@@ -38,7 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.catalog.entity.LogicalAdapter;
+import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
 import org.polypheny.db.catalog.logistic.Pattern;
+import org.polypheny.db.catalog.snapshot.Snapshot;
 
 
 @SuppressWarnings({ "SqlDialectInspection", "SqlNoDataSourceInspection" })
@@ -231,6 +233,13 @@ public class CatalogTest {
             TestHelper.checkResultSet(
                     connection.getMetaData().getExportedKeys( "APP", "schema1", "table1" ),
                     ImmutableList.of( foreignKeys ) );
+            Snapshot snapshot = Catalog.snapshot();
+            long namespace = snapshot.getNamespace( "schema1" ).orElseThrow().id;
+            long child = snapshot.rel().getTable( namespace, "table2" ).orElseThrow().id;
+            List<LogicalForeignKey> imported = snapshot.rel().getForeignKeys( child );
+            assertEquals( List.of( "fk_id" ), imported.stream().map( key -> key.name ).toList() );
+            assertThrows( UnsupportedOperationException.class, imported::clear );
+            assertEquals( List.of(), snapshot.rel().getForeignKeys( -1L ) );
         }
     }
 

@@ -336,8 +336,19 @@ public class MqlFunctions {
         if ( input instanceof PolyString string && string.value != null && string.value.startsWith( "{" ) ) {
             input = PolyDocument.fromTypedJson( input.asString().value, PolyDocument.class );
         }
+        int offset = 0;
+        while ( offset < path.size() && input instanceof PolyDocument document ) {
+            PolyString field = path.get( offset++ );
+            input = document.get( field );
+            if ( input == null && !document.containsKey( field ) ) {
+                return PolyDocument.ofUnset();
+            }
+        }
+        if ( offset == path.size() ) {
+            return input == null ? PolyNull.NULL : input;
+        }
         List<MatchPathValue> values = new ArrayList<>();
-        collectMatchPath( input, path, 0, values );
+        collectMatchPath( input, path, offset, values );
         if ( values.size() == 1 && values.get( 0 ).traverseLeafArray() ) {
             return values.get( 0 ).value();
         }
@@ -350,8 +361,9 @@ public class MqlFunctions {
             values.add( new MatchPathValue( value == null ? PolyNull.NULL : value, true ) );
         } else if ( value instanceof PolyDocument document ) {
             PolyString field = path.get( offset );
-            if ( document.containsKey( field ) ) {
-                collectMatchPath( document.get( field ), path, offset + 1, values );
+            PolyValue child = document.get( field );
+            if ( child != null || document.containsKey( field ) ) {
+                collectMatchPath( child, path, offset + 1, values );
             } else {
                 values.add( new MatchPathValue( PolyDocument.ofUnset(), true ) );
             }

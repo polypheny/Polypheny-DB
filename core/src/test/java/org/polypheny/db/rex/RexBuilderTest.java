@@ -44,13 +44,17 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.algebra.type.DocumentType;
+import org.polypheny.db.nodes.LangFunctionOperator;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFactoryImpl;
 import org.polypheny.db.type.entity.PolyBoolean;
@@ -74,6 +78,45 @@ import org.polypheny.db.util.temporal.DateTimeUtils;
  * Test for {@link RexBuilder}.
  */
 public class RexBuilderTest {
+
+    @Test
+    public void projectionNamesRespectReservedOrdinalsAndBuilderReuse() {
+        AlgDataTypeFactory types = AlgDataTypeFactory.DEFAULT;
+        AlgDataType row = types.builder().add( "n", null, PolyType.INTEGER ).build();
+        RexProgramBuilder builder = new RexProgramBuilder( row, new RexBuilder( types ) );
+        builder.addProject( 0, null );
+        builder.addProject( 0, "$2" );
+        builder.addProject( 0, null );
+        builder.addProject( 0, "$0" );
+        assertEquals( List.of( "$1", "$2", "$3", "$0" ), builder.getProgram( false ).getOutputRowType().getFieldNames() );
+        builder.addProject( 0, null );
+        assertEquals( List.of( "$1", "$2", "$3", "$0", "$4" ), builder.getProgram( false ).getOutputRowType().getFieldNames() );
+        builder.clearProjects();
+        builder.addProject( 0, null );
+        assertEquals( List.of( "$0" ), builder.getProgram( false ).getOutputRowType().getFieldNames() );
+    }
+
+
+    @Test
+    public void mqlCallHashesPreserveOperandBoundariesAndCurrentHashes() {
+        AlgDataType type = AlgDataTypeFactory.DEFAULT.createPolyType( PolyType.BOOLEAN );
+        LangFunctionOperator eq = new LangFunctionOperator( "MQL_EQUALS", Kind.EQUALS, PolyType.BOOLEAN );
+        eq.setOperatorName( OperatorName.MQL_EQUALS );
+        int[] value = { Integer.MIN_VALUE };
+        RexNode input = new RexIndexRef( 0, type ) {
+            @Override
+            public int hashCode() {
+                return value[0];
+            }
+        };
+        RexCall empty = new RexCall( type, eq );
+        assertEquals( (eq + "[]").hashCode(), empty.hashCode() );
+        RexCall call = new RexCall( type, eq, input, empty );
+        for ( int number : new int[]{ Integer.MIN_VALUE, -1, 0, Integer.MAX_VALUE } ) {
+            value[0] = number;
+            assertEquals( (eq + "[" + number + "," + empty.hashCode() + "]").hashCode(), call.hashCode() );
+        }
+    }
 
     @BeforeAll
     public static void init() {
@@ -141,8 +184,10 @@ public class RexBuilderTest {
         assertEquals( "'a''b':DOCUMENT", scalar.computeDigest( RexDigestIncludeType.OPTIONAL ) );
 
         PolyDocument document = new PolyDocument( Map.of( PolyString.of( "k" ), text ) );
+        document.put( PolyString.of( "%s" ), new PolyDocument( PolyString.of( "a,b" ), PolyString.of( "v:1" ) ) );
+        document.put( PolyString.of( "missing" ), null );
         RexLiteral literal = new RexLiteral( document, type, PolyType.DOCUMENT );
-        assertEquals( document + System.lineSeparator() + ":DOCUMENT", literal.computeDigest( RexDigestIncludeType.ALWAYS ) );
+        assertEquals( "{k:a'b,%s:{a,b:v:1},missing:null}" + System.lineSeparator() + ":DOCUMENT", literal.computeDigest( RexDigestIncludeType.ALWAYS ) );
     }
 
 

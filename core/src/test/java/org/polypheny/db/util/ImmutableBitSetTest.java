@@ -176,6 +176,30 @@ public class ImmutableBitSetTest {
     }
 
 
+    @Test
+    public void testLexicographicOrderAcrossWordBoundaries() {
+        int[] positions = { 0, 62, 63, 64, 65, 127, 128 };
+        int[][] indexes = new int[1 << positions.length][];
+        ImmutableBitSet[] sets = new ImmutableBitSet[indexes.length];
+        for ( int mask = 0; mask < sets.length; mask++ ) {
+            int[] bits = new int[Integer.bitCount( mask )];
+            int count = 0;
+            for ( int i = 0; i < positions.length; i++ ) {
+                if ( (mask & (1 << i)) != 0 ) {
+                    bits[count++] = positions[i];
+                }
+            }
+            indexes[mask] = bits;
+            sets[mask] = ImmutableBitSet.of( bits );
+        }
+        for ( int i = 0; i < sets.length; i++ ) {
+            for ( int j = 0; j < sets.length; j++ ) {
+                assertEquals( Integer.signum( Arrays.compare( indexes[i], indexes[j] ) ), sets[i].compareTo( sets[j] ) );
+            }
+        }
+    }
+
+
     private List<ImmutableBitSet> getSortedList() {
         return Arrays.asList(
                 ImmutableBitSet.of(),

@@ -203,6 +203,25 @@ class MqlWholeValueFilterTest {
     }
 
 
+    @Test
+    void nestedSelectorDistinguishesMissingAndNullAcrossDocumentAndArrayPaths() {
+        String collection = "selector_paths";
+        MqlTestTemplate.createCollection( collection, NAMESPACE );
+        execute( collection, """
+                insertMany([
+                    {"_id":"missing","data":{"customer":{}}},
+                    {"_id":"null","data":{"customer":{"name":null}}},
+                    {"_id":"value","data":{"customer":{"name":"alice"}}},
+                    {"_id":"array","data":{"customer":[{"name":"alice"},{"name":"bob"}]}},
+                    {"_id":"scalar","data":{"customer":1}}
+                ])
+                """ );
+        assertIds( collection, "{\"data.customer.name\":\"alice\"}", "array", "value" );
+        assertIds( collection, "{\"data.customer.name\":{\"$exists\":true}}", "array", "null", "value" );
+        assertIds( collection, "{\"data.customer.name\":{\"$exists\":false}}", "missing", "scalar" );
+    }
+
+
     private static void assertIds( String collection, String filter, String... expected ) {
         List<String> ids = Arrays.stream( execute( collection, "find(" + filter + ")" ).getData() )
                 .map( row -> JsonParser.parseString( row ).getAsJsonObject().get( "_id" ).getAsString() )

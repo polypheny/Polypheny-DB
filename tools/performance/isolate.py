@@ -49,6 +49,20 @@ ROUND_FOUR = {
 }
 
 
+ROUND_FIVE = {
+    'sql-interval': ('plugins/sql-language', 'sql/language/SqlIntervalQualifier'),
+    'unnamed-projects': ('core', 'rex/RexProgramBuilder'),
+    'grouping-order': ('core', 'util/ImmutableBitSet'),
+    'mql-call-hash': ('core', 'rex/RexCall'),
+    'match-fields': ('core', 'functions/MqlFunctions'),
+    'distinct-rows': ('core', 'functions/CypherFunctions'),
+    'document-text': ('core', 'type/entity/document/PolyDocument'),
+    'foreign-keys': ('core', 'catalog/snapshot/impl/LogicalRelSnapshotImpl'),
+    'route-columns': ('core', 'routing/ColumnDistribution'),
+    'monitoring-window': ('plugins/inmemory-monitoring', 'monitoring/InMemoryRepository'),
+}
+
+
 def copy_class_family(candidate, module, name, overlay):
     relative = Path('org/polypheny/db') / name
     classes = candidate / module / 'build/classes/java/main'
@@ -68,6 +82,7 @@ def main():
     rounds = parser.add_mutually_exclusive_group()
     rounds.add_argument('--round-three', dest='cases', action='store_const', const=ROUND_THREE)
     rounds.add_argument('--round-four', dest='cases', action='store_const', const=ROUND_FOUR)
+    rounds.add_argument('--round-five', dest='cases', action='store_const', const=ROUND_FIVE)
     args = parser.parse_args()
     cases = args.cases or ROUND_TWO
     baseline = args.baseline.resolve()

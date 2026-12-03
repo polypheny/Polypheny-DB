@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -92,33 +93,29 @@ public class InMemoryRepository implements PersistentMonitoringRepository {
 
     @Override
     public <T extends MonitoringDataPoint> List<T> getDataPointsBefore( @NonNull Class<T> dataPointClass, @NonNull Timestamp timestamp ) {
-        final Map<UUID, MonitoringDataPoint> table = this.data.get( dataPointClass );
-        if ( table != null ) {
-            return table.values()
-                    .stream()
-                    .map( monitoringPersistentData -> (T) monitoringPersistentData )
-                    .sorted( Comparator.comparing( MonitoringDataPoint::timestamp ).reversed() )
-                    .filter( elem -> elem.timestamp().before( timestamp ) )
-                    .toList();
-        }
-
-        return Collections.emptyList();
+        return getDataPointsInWindow( dataPointClass, time -> time.before( timestamp ) );
     }
 
 
     @Override
     public <T extends MonitoringDataPoint> List<T> getDataPointsAfter( @NonNull Class<T> dataPointClass, @NonNull Timestamp timestamp ) {
-        final Map<UUID, MonitoringDataPoint> table = this.data.get( dataPointClass );
-        if ( table != null ) {
-            return table.values()
-                    .stream()
-                    .map( monitoringPersistentData -> (T) monitoringPersistentData )
-                    .sorted( Comparator.comparing( MonitoringDataPoint::timestamp ).reversed() )
-                    .filter( elem -> elem.timestamp().after( timestamp ) )
-                    .toList();
-        }
+        return getDataPointsInWindow( dataPointClass, time -> time.after( timestamp ) );
+    }
 
-        return Collections.emptyList();
+
+    private <T extends MonitoringDataPoint> List<T> getDataPointsInWindow( Class<T> dataPointClass, Predicate<Timestamp> inWindow ) {
+        Map<UUID, MonitoringDataPoint> table = data.get( dataPointClass );
+        if ( table == null ) {
+            return Collections.emptyList();
+        }
+        List<T> selected = new ArrayList<>();
+        for ( MonitoringDataPoint point : table.values() ) {
+            if ( inWindow.test( point.timestamp() ) ) {
+                selected.add( dataPointClass.cast( point ) );
+            }
+        }
+        selected.sort( Comparator.comparing( MonitoringDataPoint::timestamp ).reversed() );
+        return Collections.unmodifiableList( selected );
     }
 
 

@@ -430,7 +430,7 @@ public class LogicalRelSnapshotImpl implements LogicalRelSnapshot {
 
     @Override
     public @NotNull List<LogicalForeignKey> getForeignKeys( long tableId ) {
-        return foreignKeys.values().stream().filter( k -> k.entityId == tableId ).toList();
+        return List.copyOf( tableForeignKeys.getOrDefault( tableId, List.of() ) );
     }
 
 

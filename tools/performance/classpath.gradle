@@ -7,6 +7,9 @@ gradle.projectsEvaluated {
     if (rootProject.hasProperty('roundFourPerformance')) {
         modules += rootProject.project(':plugins:prism-interface')
     }
+    if (rootProject.hasProperty('roundFivePerformance')) {
+        modules += rootProject.project(':plugins:inmemory-monitoring')
+    }
     def classpath = rootProject.files(modules.collect { it.sourceSets.main.runtimeClasspath })
     rootProject.tasks.register('performanceClasspath') {
         dependsOn classpath

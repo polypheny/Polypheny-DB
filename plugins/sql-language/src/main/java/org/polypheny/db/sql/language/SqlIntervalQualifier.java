@@ -96,6 +96,12 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
 
     private static final List<TimeUnit> TIME_UNITS = ImmutableList.copyOf( TimeUnit.values() );
 
+    private static final Pattern SINGLE_FIELD = Pattern.compile( "(\\d+)" );
+    private static final Pattern YEAR_MONTH = Pattern.compile( "(\\d+)-(\\d{1,2})" );
+    private static final Pattern DAY_HOUR = Pattern.compile( "(\\d+) (\\d{1,2})" );
+    private static final Pattern DAY_MINUTE = Pattern.compile( "(\\d+) (\\d{1,2}):(\\d{1,2})" );
+    private static final Pattern HOUR_MINUTE = Pattern.compile( "(\\d+):(\\d{1,2})" );
+
     private static final BigDecimal ZERO = BigDecimal.ZERO;
     private static final BigDecimal THOUSAND = BigDecimal.valueOf( 1000 );
     private static final BigDecimal INT_MAX_VALUE_PLUS_ONE =
@@ -451,6 +457,33 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
     }
 
 
+    private enum SecondsFormat {
+        DAY_SECOND( "(\\d+) (\\d{1,2}):(\\d{1,2}):(\\d{1,2})" ),
+        HOUR_SECOND( "(\\d+):(\\d{1,2}):(\\d{1,2})" ),
+        MINUTE_SECOND( "(\\d+):(\\d{1,2})" ),
+        SECOND( "(\\d+)" );
+
+        private final Pattern wholeSeconds;
+        private final Pattern[] patterns = new Pattern[PolyType.MAX_INTERVAL_FRACTIONAL_SECOND_PRECISION + 1];
+
+        SecondsFormat( String fields ) {
+            this.wholeSeconds = Pattern.compile( fields );
+            for ( int precision = 1; precision < patterns.length; precision++ ) {
+                patterns[precision] = compile( precision );
+            }
+        }
+
+        private Pattern compile( int precision ) {
+            return Pattern.compile( wholeSeconds.pattern() + "\\.(\\d{1," + precision + "})" );
+        }
+
+        Matcher matcher( String value, int precision ) {
+            Pattern fractionalSeconds = precision > 0 && precision < patterns.length ? patterns[precision] : compile( precision );
+            return (value.indexOf( '.' ) < 0 ? wholeSeconds : fractionalSeconds).matcher( value );
+        }
+    }
+
+
     private BigDecimal normalizeSecondFraction( String secondFracStr ) {
         // Decimal value can be more than 3 digits. So just get
         // the millisecond part.
@@ -506,9 +539,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal year;
 
         // validate as YEAR(startPrecision), e.g. 'YY'
-        String intervalPattern = "(\\d+)";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = SINGLE_FIELD.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -543,9 +574,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal month;
 
         // validate as YEAR(startPrecision) TO MONTH, e.g. 'YY-DD'
-        String intervalPattern = "(\\d+)-(\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = YEAR_MONTH.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -583,9 +612,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal month;
 
         // validate as MONTH(startPrecision), e.g. 'MM'
-        String intervalPattern = "(\\d+)";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = SINGLE_FIELD.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -619,9 +646,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal day;
 
         // validate as DAY(startPrecision), e.g. 'DD'
-        String intervalPattern = "(\\d+)";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = SINGLE_FIELD.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -656,9 +681,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal hour;
 
         // validate as DAY(startPrecision) TO HOUR, e.g. 'DD HH'
-        String intervalPattern = "(\\d+) (\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = DAY_HOUR.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -698,9 +721,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal minute;
 
         // validate as DAY(startPrecision) TO MINUTE, e.g. 'DD HH:MM'
-        String intervalPattern = "(\\d+) (\\d{1,2}):(\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = DAY_MINUTE.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -742,27 +763,8 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal minute;
         BigDecimal second;
         BigDecimal secondFrac;
-        boolean hasFractionalSecond;
 
-        // validate as DAY(startPrecision) TO MINUTE,
-        // e.g. 'DD HH:MM:SS' or 'DD HH:MM:SS.SSS'
-        // Note: must check two patterns, since fractional second is optional
-        final int fractionalSecondPrecision =
-                getFractionalSecondPrecision( typeSystem );
-        String intervalPatternWithFracSec =
-                "(\\d+) (\\d{1,2}):(\\d{1,2}):(\\d{1,2})\\.(\\d{1,"
-                        + fractionalSecondPrecision + "})";
-        String intervalPatternWithoutFracSec =
-                "(\\d+) (\\d{1,2}):(\\d{1,2}):(\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPatternWithFracSec ).matcher( value );
-        if ( m.matches() ) {
-            hasFractionalSecond = true;
-        } else {
-            m = Pattern.compile( intervalPatternWithoutFracSec ).matcher( value );
-            hasFractionalSecond = false;
-        }
-
+        Matcher m = SecondsFormat.DAY_SECOND.matcher( value, getFractionalSecondPrecision( typeSystem ) );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -774,11 +776,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
                 throw invalidValueException( pos, originalValue );
             }
 
-            if ( hasFractionalSecond ) {
-                secondFrac = normalizeSecondFraction( m.group( 5 ) );
-            } else {
-                secondFrac = ZERO;
-            }
+            secondFrac = m.groupCount() == 5 ? normalizeSecondFraction( m.group( 5 ) ) : ZERO;
 
             // Validate individual fields
             checkLeadFieldInRange( typeSystem, sign, day, TimeUnit.DAY, pos );
@@ -817,9 +815,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal hour;
 
         // validate as HOUR(startPrecision), e.g. 'HH'
-        String intervalPattern = "(\\d+)";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = SINGLE_FIELD.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -855,9 +851,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal minute;
 
         // validate as HOUR(startPrecision) TO MINUTE, e.g. 'HH:MM'
-        String intervalPattern = "(\\d+):(\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = HOUR_MINUTE.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -897,27 +891,8 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal minute;
         BigDecimal second;
         BigDecimal secondFrac;
-        boolean hasFractionalSecond;
 
-        // validate as HOUR(startPrecision) TO SECOND,
-        // e.g. 'HH:MM:SS' or 'HH:MM:SS.SSS'
-        // Note: must check two patterns, since fractional second is optional
-        final int fractionalSecondPrecision =
-                getFractionalSecondPrecision( typeSystem );
-        String intervalPatternWithFracSec =
-                "(\\d+):(\\d{1,2}):(\\d{1,2})\\.(\\d{1,"
-                        + fractionalSecondPrecision + "})";
-        String intervalPatternWithoutFracSec =
-                "(\\d+):(\\d{1,2}):(\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPatternWithFracSec ).matcher( value );
-        if ( m.matches() ) {
-            hasFractionalSecond = true;
-        } else {
-            m = Pattern.compile( intervalPatternWithoutFracSec ).matcher( value );
-            hasFractionalSecond = false;
-        }
-
+        Matcher m = SecondsFormat.HOUR_SECOND.matcher( value, getFractionalSecondPrecision( typeSystem ) );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -928,11 +903,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
                 throw invalidValueException( pos, originalValue );
             }
 
-            if ( hasFractionalSecond ) {
-                secondFrac = normalizeSecondFraction( m.group( 4 ) );
-            } else {
-                secondFrac = ZERO;
-            }
+            secondFrac = m.groupCount() == 4 ? normalizeSecondFraction( m.group( 4 ) ) : ZERO;
 
             // Validate individual fields
             checkLeadFieldInRange( typeSystem, sign, hour, TimeUnit.HOUR, pos );
@@ -970,9 +941,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal minute;
 
         // validate as MINUTE(startPrecision), e.g. 'MM'
-        String intervalPattern = "(\\d+)";
-
-        Matcher m = Pattern.compile( intervalPattern ).matcher( value );
+        Matcher m = SINGLE_FIELD.matcher( value );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -1007,26 +976,8 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
         BigDecimal minute;
         BigDecimal second;
         BigDecimal secondFrac;
-        boolean hasFractionalSecond;
 
-        // validate as MINUTE(startPrecision) TO SECOND,
-        // e.g. 'MM:SS' or 'MM:SS.SSS'
-        // Note: must check two patterns, since fractional second is optional
-        final int fractionalSecondPrecision =
-                getFractionalSecondPrecision( typeSystem );
-        String intervalPatternWithFracSec =
-                "(\\d+):(\\d{1,2})\\.(\\d{1," + fractionalSecondPrecision + "})";
-        String intervalPatternWithoutFracSec =
-                "(\\d+):(\\d{1,2})";
-
-        Matcher m = Pattern.compile( intervalPatternWithFracSec ).matcher( value );
-        if ( m.matches() ) {
-            hasFractionalSecond = true;
-        } else {
-            m = Pattern.compile( intervalPatternWithoutFracSec ).matcher( value );
-            hasFractionalSecond = false;
-        }
-
+        Matcher m = SecondsFormat.MINUTE_SECOND.matcher( value, getFractionalSecondPrecision( typeSystem ) );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -1036,11 +987,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
                 throw invalidValueException( pos, originalValue );
             }
 
-            if ( hasFractionalSecond ) {
-                secondFrac = normalizeSecondFraction( m.group( 3 ) );
-            } else {
-                secondFrac = ZERO;
-            }
+            secondFrac = m.groupCount() == 3 ? normalizeSecondFraction( m.group( 3 ) ) : ZERO;
 
             // Validate individual fields
             checkLeadFieldInRange( typeSystem, sign, minute, TimeUnit.MINUTE, pos );
@@ -1077,26 +1024,8 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
             ParserPos pos ) {
         BigDecimal second;
         BigDecimal secondFrac;
-        boolean hasFractionalSecond;
 
-        // validate as SECOND(startPrecision, fractionalSecondPrecision)
-        // e.g. 'SS' or 'SS.SSS'
-        // Note: must check two patterns, since fractional second is optional
-        final int fractionalSecondPrecision =
-                getFractionalSecondPrecision( typeSystem );
-        String intervalPatternWithFracSec =
-                "(\\d+)\\.(\\d{1," + fractionalSecondPrecision + "})";
-        String intervalPatternWithoutFracSec =
-                "(\\d+)";
-
-        Matcher m = Pattern.compile( intervalPatternWithFracSec ).matcher( value );
-        if ( m.matches() ) {
-            hasFractionalSecond = true;
-        } else {
-            m = Pattern.compile( intervalPatternWithoutFracSec ).matcher( value );
-            hasFractionalSecond = false;
-        }
-
+        Matcher m = SecondsFormat.SECOND.matcher( value, getFractionalSecondPrecision( typeSystem ) );
         if ( m.matches() ) {
             // Break out  field values
             try {
@@ -1105,11 +1034,7 @@ public class SqlIntervalQualifier extends SqlNode implements IntervalQualifier {
                 throw invalidValueException( pos, originalValue );
             }
 
-            if ( hasFractionalSecond ) {
-                secondFrac = normalizeSecondFraction( m.group( 2 ) );
-            } else {
-                secondFrac = ZERO;
-            }
+            secondFrac = m.groupCount() == 2 ? normalizeSecondFraction( m.group( 2 ) ) : ZERO;
 
             // Validate individual fields
             checkLeadFieldInRange( typeSystem, sign, second, TimeUnit.SECOND, pos );

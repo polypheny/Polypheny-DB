@@ -17,13 +17,13 @@
 package org.polypheny.db.routing;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import lombok.Getter;
 import org.jetbrains.annotations.NotNull;
@@ -386,17 +386,13 @@ public final class ColumnDistribution implements FieldDistribution {
 
 
         public List<AllocationColumn> getOrderedColumns() {
-            List<AllocationColumn> columns = new ArrayList<>();
+            Map<Long, AllocationColumn> columns = new TreeMap<>();
             for ( PartialPartition partial : partials ) {
                 for ( AllocationColumn column : partial.columns ) {
-                    if ( columns.stream().noneMatch( c -> c.columnId == column.columnId ) ) {
-                        columns.add( column );
-                    }
+                    columns.putIfAbsent( column.columnId, column );
                 }
-
             }
-            columns.sort( Comparator.comparingLong( a -> a.columnId ) );
-            return columns;
+            return new ArrayList<>( columns.values() );
         }
 
     }

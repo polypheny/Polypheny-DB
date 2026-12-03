@@ -276,7 +276,14 @@ public class RexCall extends RexNode {
     @Override
     public int hashCode() {
         if ( Kind.MQL_KIND.contains( op.getKind() ) || OperatorName.MQL_OPERATORS.contains( this.op.getOperatorName() ) ) {
-            return (op + "[" + operands.stream().map( rexNode -> Integer.toString( rexNode.hashCode() ) ).collect( Collectors.joining( "," ) ) + "]").hashCode();
+            StringBuilder key = new StringBuilder().append( op ).append( '[' );
+            for ( int i = 0; i < operands.size(); i++ ) {
+                if ( i > 0 ) {
+                    key.append( ',' );
+                }
+                key.append( operands.get( i ).hashCode() );
+            }
+            return key.append( ']' ).toString().hashCode();
         } else {
             return toString().hashCode();
         }

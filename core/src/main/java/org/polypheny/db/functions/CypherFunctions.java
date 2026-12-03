@@ -26,7 +26,6 @@ import java.math.BigInteger;
 import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1574,17 +1573,29 @@ public class CypherFunctions {
 
 
     public static Enumerable<PolyValue[]> distinctRows( Enumerable<PolyValue[]> rows ) {
-        EqualityComparer<Object> comparer = groupingComparer( true );
         return rows.distinct( new EqualityComparer<>() {
             @Override
             public boolean equal( PolyValue[] left, PolyValue[] right ) {
-                return comparer.equal( Arrays.asList( left ), Arrays.asList( right ) );
+                if ( left.length != right.length ) {
+                    return false;
+                }
+                for ( int i = 0; i < left.length; i++ ) {
+                    if ( !Objects.equals( aggregationKey( left[i] ), aggregationKey( right[i] ) ) ) {
+                        return false;
+                    }
+                }
+                return true;
             }
 
 
             @Override
             public int hashCode( PolyValue[] row ) {
-                return comparer.hashCode( Arrays.asList( row ) );
+                // Match the list hash of the normalized composite grouping key.
+                int hash = 1;
+                for ( PolyValue value : row ) {
+                    hash = 31 * hash + Objects.hashCode( aggregationKey( value ) );
+                }
+                return hash;
             }
         } );
     }

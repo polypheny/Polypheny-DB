@@ -21,8 +21,10 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -50,17 +52,21 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.constant.ConformanceEnum;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.Parser;
 import org.polypheny.db.languages.Parser.ParserConfig;
 import org.polypheny.db.languages.ParserFactory;
+import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.languages.sql.parser.impl.SqlParserImpl;
 import org.polypheny.db.nodes.Node;
+import org.polypheny.db.runtime.PolyphenyDbContextException;
 import org.polypheny.db.sql.DiffTestCase;
 import org.polypheny.db.sql.SqlLanguageDependent;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlInsert;
+import org.polypheny.db.sql.language.SqlIntervalQualifier;
 import org.polypheny.db.sql.language.SqlNode;
 import org.polypheny.db.sql.language.SqlSetOption;
 import org.polypheny.db.sql.language.dialect.AnsiSqlDialect;
@@ -76,6 +82,7 @@ import org.polypheny.db.util.SourceStringReader;
 import org.polypheny.db.util.Sources;
 import org.polypheny.db.util.TestUtil;
 import org.polypheny.db.util.Util;
+import org.polypheny.db.util.temporal.TimeUnit;
 
 
 /**
@@ -5949,6 +5956,26 @@ public class SqlParserTest extends SqlLanguageDependent {
         subTestIntervalMinuteFailsValidation();
         subTestIntervalMinuteToSecondFailsValidation();
         subTestIntervalSecondFailsValidation();*/ // we now fail earlier therefore we can remove this
+    }
+
+
+    @Test
+    public void testIntervalFractionBounds() {
+        TimeUnit[] leading = { TimeUnit.DAY, TimeUnit.HOUR, TimeUnit.MINUTE, TimeUnit.SECOND };
+        String[] literals = { "1 2:3:4", "2:3:4", "3:4", "4" };
+        for ( int i = 0; i < leading.length; i++ ) {
+            String literal = literals[i];
+            for ( int precision : new int[]{ 1, 3, 9, 10 } ) {
+                SqlIntervalQualifier qualifier = new SqlIntervalQualifier( leading[i], 2, TimeUnit.SECOND, precision, ParserPos.ZERO );
+                int[] fields = qualifier.evaluateIntervalLiteral( "-" + literal, ParserPos.ZERO, AlgDataTypeSystem.DEFAULT );
+                assertArrayEquals( new int[]{ -1, i == 0 ? 1 : 0, i < 2 ? 2 : 0, i < 3 ? 3 : 0, 4, 0 }, fields );
+                String fraction = "1".repeat( precision );
+                fields[5] = precision == 1 ? 100 : 111;
+                assertArrayEquals( fields, qualifier.evaluateIntervalLiteral( "-" + literal + "." + fraction, ParserPos.ZERO, AlgDataTypeSystem.DEFAULT ) );
+                assertThrows( PolyphenyDbContextException.class, () -> qualifier.evaluateIntervalLiteral( literal + "." + fraction + "1", ParserPos.ZERO, AlgDataTypeSystem.DEFAULT ) );
+                assertThrows( PolyphenyDbContextException.class, () -> qualifier.evaluateIntervalLiteral( literal + ".", ParserPos.ZERO, AlgDataTypeSystem.DEFAULT ) );
+            }
+        }
     }
 
 

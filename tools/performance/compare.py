@@ -23,12 +23,16 @@ ROUND_THREE_CONTROLS = ('small-groups', 'mql-mixed', 'small-graph')
 ROUND_FOUR = ('prism-flags', 'catalog-pattern', 'array-order', 'binary-text', 'document-fields',
               'expression-visit', 'literal-digest', 'vector-distance', 'bson-strings', 'percentile-ends')
 ROUND_FOUR_CONTROLS = ('small-catalog', 'small-rewrite', 'small-vector', 'bson-prefix', 'percentile-interior')
+ROUND_FIVE = ('sql-interval', 'unnamed-projects', 'grouping-order', 'mql-call-hash', 'match-fields',
+              'distinct-rows', 'document-text', 'foreign-keys', 'route-columns', 'monitoring-window')
+ROUND_FIVE_CONTROLS = ('small-group-order', 'array-match', 'broad-window', 'small-route')
 
 # Option name, Java main class, default workloads and optional control workloads.
 ROUNDS = [
     ('round-two', 'RoundTwo', ROUND_TWO, ROUND_TWO_CONTROLS),
     ('round-three', 'RoundThree', ROUND_THREE, ROUND_THREE_CONTROLS),
     ('round-four', 'RoundFour', ROUND_FOUR, ROUND_FOUR_CONTROLS),
+    ('round-five', 'RoundFive', ROUND_FIVE, ROUND_FIVE_CONTROLS),
 ]
 
 
@@ -61,6 +65,8 @@ def main():
             options = ['-ProundTwoPerformance'] if active_rounds else []
             if 'RoundFour' in active_rounds:
                 options.append('-ProundFourPerformance')
+            if 'RoundFive' in active_rounds:
+                options.append('-ProundFivePerformance')
             subprocess.run([root / 'gradlew', '-PwithoutpullingUi=true', *options, '-I', HERE / 'classpath.gradle', 'performanceClasspath'], cwd=root, check=True)
         classpaths[variant] = (root / 'build/performance-classpath').read_text().strip()
     checksums = {}
