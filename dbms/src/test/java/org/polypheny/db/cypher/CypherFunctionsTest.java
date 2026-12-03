@@ -346,11 +346,15 @@ class CypherFunctionsTest extends CypherTestTemplate {
         GraphResult result = execute( """
                 RETURN range(9223372036854775806, 9223372036854775807) AS nearMax,
                        range(-9223372036854775807, -9223372036854775808, -1) AS nearMin,
-                       range(9223372036854775807, -9223372036854775808, -9223372036854775808) AS wide
+                       range(9223372036854775807, -9223372036854775808, -9223372036854775808) AS wide,
+                       range(-9223372036854775808, 9223372036854775807, 9223372036854775807) AS wideAscending
                 """ );
         assertEquals( List.of( Long.MAX_VALUE - 1, Long.MAX_VALUE ), integers( result, 0 ) );
         assertEquals( List.of( Long.MIN_VALUE + 1, Long.MIN_VALUE ), integers( result, 1 ) );
         assertEquals( List.of( Long.MAX_VALUE, -1L ), integers( result, 2 ) );
+        assertEquals( List.of( Long.MIN_VALUE, -1L, Long.MAX_VALUE - 1 ), integers( result, 3 ) );
+        assertError( "RETURN range(-9223372036854775808, 9223372036854775807, 1)", "too large to represent" );
+        assertError( "RETURN range(0, 2147483639)", "too large to represent" );
         assertError( "RETURN range(3)", "requires two or three arguments" );
         assertEquals( 0, execute( "MATCH (:Missing) RETURN range(1.0, 5)" ).getData().length );
         assertError( "RETURN range(1.0, 5)", "requires integer arguments" );

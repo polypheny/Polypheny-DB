@@ -177,10 +177,9 @@ public class Condition {
             };
         }
 
-        List<PolyValue> parameterValues = values.stream().map( v -> v.getValue( columnValues, dataContext, 0 ) ).toList();
         Integer comparison = null;
-        PolyValue value = parameterValues.get( 0 );
-        if ( parameterValues.size() == 1 ) {
+        PolyValue value = values.get( 0 ).getValue( columnValues, dataContext, 0 );
+        if ( values.size() == 1 ) {
             switch ( operator ) {
                 case IS_NULL:
                     return value == null || value.isNull();
@@ -193,13 +192,17 @@ public class Condition {
                     return value.asBoolean().value;
             }
 
-            if ( values.size() == 1 && value == null || value.isNull() ) {
+            if ( value == null || value.isNull() ) {
                 //WHERE x = null is always false
                 return false;
             }
-        } else if ( parameterValues.size() == 2 ) {
-            comparison = value.compareTo( parameterValues.get( 1 ) );
+        } else if ( values.size() == 2 ) {
+            comparison = value.compareTo( values.get( 1 ).getValue( columnValues, dataContext, 0 ) );
         } else {
+            // Evaluate operands in their original order, including invalid dynamic parameters.
+            for ( int i = 1; i < values.size(); i++ ) {
+                values.get( i ).getValue( columnValues, dataContext, 0 );
+            }
             throw new GenericRuntimeException( "Unsupported number of values in condition: " + values.size() );
         }
 

@@ -759,10 +759,23 @@ public class MqlFunctions {
 
     @SuppressWarnings("unused")
     public static PolyValue projectExcludes( PolyValue input, List<List<PolyString>> paths ) {
+        PolyValue projected = input;
         for ( List<PolyString> path : paths ) {
-            input = excludeProjectionField( input, path, 0 );
+            if ( projected instanceof PolyDocument document && path.size() == 1 ) {
+                PolyString field = path.get( 0 );
+                if ( projected == input ) {
+                    if ( !document.containsKey( field ) ) {
+                        continue;
+                    }
+                    document = new PolyDocument( document );
+                    projected = document;
+                }
+                document.remove( field );
+            } else {
+                projected = excludeProjectionField( projected, path, 0 );
+            }
         }
-        return input;
+        return projected;
     }
 
 

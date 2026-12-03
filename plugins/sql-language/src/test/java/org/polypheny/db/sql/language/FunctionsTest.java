@@ -46,6 +46,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import org.apache.calcite.linq4j.Linq4j;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
@@ -81,6 +82,33 @@ public class FunctionsTest {
     @Test
     public void testCharLength() {
         assertEquals( 3, charLength( PolyString.of( "xyz" ) ).intValue() );
+    }
+
+
+    @Test
+    public void testProductRowsRemainIndependent() {
+        var emptyFields = Linq4j.enumerator( List.of( new PolyList<PolyInteger>() ) );
+        var left = Linq4j.enumerator( List.of( PolyList.of( PolyInteger.of( 10 ), (PolyInteger) null ) ) );
+        var right = Linq4j.enumerator( List.of( PolyList.of( PolyInteger.of( 20 ) ), PolyList.of( PolyInteger.of( 30 ) ) ) );
+        var result = Functions.product( List.of( emptyFields, left, right ), 4, true ).toList();
+        assertEquals( 2, result.size() );
+        assertEquals( Arrays.asList( PolyInteger.of( 10 ), null, PolyInteger.of( 20 ), PolyInteger.of( 1 ) ), result.get( 0 ).value );
+        assertEquals( Arrays.asList( PolyInteger.of( 10 ), null, PolyInteger.of( 30 ), PolyInteger.of( 2 ) ), result.get( 1 ).value );
+    }
+
+
+    @Test
+    public void testWideProductComponents() {
+        var left = PolyList.of( PolyInteger.of( 1 ), PolyInteger.of( 2 ), PolyInteger.of( 3 ), PolyInteger.of( 4 ), PolyInteger.of( 5 ) );
+        var right = PolyList.copyOf( left );
+        right.add( null );
+        var result = Functions.product( List.of( Linq4j.enumerator( List.of( left, left ) ), Linq4j.enumerator( List.of( right ) ) ), 11, false ).toList();
+        List<PolyInteger> expected = new ArrayList<>( left );
+        expected.addAll( right );
+        assertEquals( expected, result.get( 0 ).value );
+        result.get( 1 ).set( 0, null );
+        assertEquals( expected, result.get( 0 ).value );
+        assertEquals( PolyInteger.of( 1 ), left.get( 0 ) );
     }
 
 

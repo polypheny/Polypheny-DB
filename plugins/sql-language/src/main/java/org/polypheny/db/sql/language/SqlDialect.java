@@ -100,6 +100,7 @@ public class SqlDialect {
     String identifierQuoteString;
     String identifierEndQuoteString;
     String identifierEscapedQuote;
+    private final boolean literalIdentifierQuote;
     @NonNull
     AlgDataTypeSystem dataTypeSystem;
 
@@ -131,6 +132,7 @@ public class SqlDialect {
                 identifierQuoteString == null
                         ? null
                         : this.identifierEndQuoteString + this.identifierEndQuoteString;
+        this.literalIdentifierQuote = "\"".equals( identifierEndQuoteString ) || "`".equals( identifierEndQuoteString ) || "]".equals( identifierEndQuoteString );
     }
 
 
@@ -185,7 +187,7 @@ public class SqlDialect {
         if ( identifierQuoteString == null ) {
             return val; // quoting is not supported
         }
-        String val2 = val.replaceAll( identifierEndQuoteString, identifierEscapedQuote );
+        String val2 = escapeIdentifier( val );
         return identifierQuoteString + val2 + identifierEndQuoteString;
     }
 
@@ -205,11 +207,19 @@ public class SqlDialect {
             buf.append( val ); // quoting is not supported
             return buf;
         }
-        String val2 = val.replaceAll( identifierEndQuoteString, identifierEscapedQuote );
+        String val2 = escapeIdentifier( val );
         buf.append( identifierQuoteString );
         buf.append( val2 );
         buf.append( identifierEndQuoteString );
         return buf;
+    }
+
+
+    private String escapeIdentifier( String val ) {
+        // Preserve the replacement rules of custom dialects that supply regex metacharacters.
+        return literalIdentifierQuote
+                ? val.replace( identifierEndQuoteString, identifierEscapedQuote )
+                : val.replaceAll( identifierEndQuoteString, identifierEscapedQuote );
     }
 
 

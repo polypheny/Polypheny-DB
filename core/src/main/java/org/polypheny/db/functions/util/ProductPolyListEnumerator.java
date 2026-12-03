@@ -29,8 +29,8 @@ import org.polypheny.db.type.entity.numerical.PolyInteger;
  */
 public class ProductPolyListEnumerator<E extends PolyValue> extends CartesianProductEnumerator<PolyList<E>, PolyList<E>> {
 
-    final E[] flatElements;
-    final PolyList<E> list;
+    private final E[] flatElements;
+    private E[] wideFields;
     private final boolean withOrdinality;
     private int ordinality;
 
@@ -39,7 +39,6 @@ public class ProductPolyListEnumerator<E extends PolyValue> extends CartesianPro
         super( enumerators );
         this.withOrdinality = withOrdinality;
         flatElements = (E[]) new PolyValue[fieldCount];
-        list = PolyList.of( flatElements );
     }
 
 
@@ -48,9 +47,17 @@ public class ProductPolyListEnumerator<E extends PolyValue> extends CartesianPro
         int i = 0;
         for ( PolyValue element : elements ) {
             PolyList<E> list = element.asList();
-            PolyValue[] a = list.toArray( PolyValue[]::new );
-            System.arraycopy( a, 0, flatElements, i, a.length );
-            i += a.length;
+            int width = list.size();
+            if ( width <= 4 ) {
+                for ( int j = 0; j < width; j++ ) {
+                    flatElements[i++] = list.get( j );
+                }
+            } else {
+                // ArrayList can copy a wider component in bulk. Reuse its destination across product rows.
+                wideFields = list.toArray( wideFields == null ? (E[]) new PolyValue[width] : wideFields );
+                System.arraycopy( wideFields, 0, flatElements, i, width );
+                i += width;
+            }
         }
         if ( withOrdinality ) {
             flatElements[i] = (E) PolyInteger.of( ++ordinality ); // 1-based

@@ -22,7 +22,6 @@ import static org.polypheny.db.type.entity.spatial.PolyGeometry.WGS_84;
 import static org.polypheny.db.type.entity.spatial.PolyGeometry.WGS_84_3D;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.math.MathContext;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -1329,13 +1328,13 @@ public class CypherFunctions {
         if ( (step > 0 && first > last) || (step < 0 && first < last) ) {
             return values;
         }
-        // Either subtracting the endpoints or taking the absolute step may overflow a long.
-        BigInteger count = BigInteger.valueOf( last ).subtract( BigInteger.valueOf( first ) )
-                .divide( BigInteger.valueOf( step ) ).add( BigInteger.ONE );
-        if ( count.compareTo( BigInteger.valueOf( Integer.MAX_VALUE - 8L ) ) > 0 ) {
+        // The distance spans up to 2^64 - 1. Its unsigned representation also handles a Long.MIN_VALUE step.
+        long distance = step > 0 ? last - first : first - last;
+        long intervals = Long.divideUnsigned( distance, Math.abs( step ) );
+        if ( Long.compareUnsigned( intervals, Integer.MAX_VALUE - 8L ) >= 0 ) {
             throw new SqlStateException( "NumberOutOfRange: range() result is too large to represent as a list.", "22003" );
         }
-        int length = count.intValue();
+        int length = (int) intervals + 1;
         long next = first;
         for ( int i = 1; i < length; i++ ) {
             values.add( PolyLong.of( next ) );

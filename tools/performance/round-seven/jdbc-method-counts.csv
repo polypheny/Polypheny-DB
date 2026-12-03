@@ -1,0 +1,3 @@
+variant,instrumented_classes,pre_string,pre_builder,window_string,window_builder
+before,1,1718,0,2744,0
+after,1,1718,0,2744,0

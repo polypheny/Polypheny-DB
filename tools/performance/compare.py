@@ -32,6 +32,11 @@ ROUND_SIX = ('relational-frame', 'shared-expressions', 'group-nullability', 'sor
 ROUND_SIX_CONTROLS = ('wide-frame', 'single-group', 'late-binary', 'changing-regex', 'decimal-order', 'small-graph-list',
                       'short-expression', 'build-collections')
 
+ROUND_SEVEN = ('quoted-identifiers', 'values-ordering', 'values-unique', 'expression-lineage', 'product-rows',
+               'exclude-fields', 'integer-ranges', 'range-qualifiers', 'file-column-mapping', 'file-predicate')
+ROUND_SEVEN_CONTROLS = ('small-projection', 'unordered-values', 'wide-product-rows', 'nested-exclusions',
+                        'long-ranges', 'small-range', 'composite-values')
+
 # Option name, Java main class, default workloads and optional control workloads.
 ROUNDS = [
     ('round-two', 'RoundTwo', ROUND_TWO, ROUND_TWO_CONTROLS),
@@ -39,6 +44,7 @@ ROUNDS = [
     ('round-four', 'RoundFour', ROUND_FOUR, ROUND_FOUR_CONTROLS),
     ('round-five', 'RoundFive', ROUND_FIVE, ROUND_FIVE_CONTROLS),
     ('round-six', 'RoundSix', ROUND_SIX, ROUND_SIX_CONTROLS),
+    ('round-seven', 'RoundSeven', ROUND_SEVEN, ROUND_SEVEN_CONTROLS),
 ]
 
 

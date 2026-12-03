@@ -77,6 +77,20 @@ ROUND_SIX = {
 }
 
 
+ROUND_SEVEN = {
+    'quoted-identifiers': ('plugins/sql-language', 'sql/language/SqlDialect'),
+    'values-ordering': ('core', 'algebra/metadata/AlgMdCollation'),
+    'values-unique': ('core', 'algebra/metadata/AlgMdColumnUniqueness'),
+    'expression-lineage': ('core', 'algebra/metadata/AlgMdExpressionLineage'),
+    'product-rows': ('core', 'functions/util/ProductPolyListEnumerator'),
+    'exclude-fields': ('core', 'functions/MqlFunctions'),
+    'integer-ranges': ('core', 'functions/CypherFunctions'),
+    'range-qualifiers': ('dbms', 'partition/RangePartitionManager'),
+    'file-column-mapping': ('plugins/file-adapter', 'adapter/file/FileAlg'),
+    'file-predicate': ('plugins/file-adapter', 'adapter/file/Condition'),
+}
+
+
 def copy_class_family(candidate, module, name, overlay):
     relative = Path('org/polypheny/db') / name
     classes = candidate / module / 'build/classes/java/main'
@@ -98,6 +112,7 @@ def main():
     rounds.add_argument('--round-four', dest='cases', action='store_const', const=ROUND_FOUR)
     rounds.add_argument('--round-five', dest='cases', action='store_const', const=ROUND_FIVE)
     rounds.add_argument('--round-six', dest='cases', action='store_const', const=ROUND_SIX)
+    rounds.add_argument('--round-seven', dest='cases', action='store_const', const=ROUND_SEVEN)
     args = parser.parse_args()
     cases = args.cases or ROUND_TWO
     baseline = args.baseline.resolve()
