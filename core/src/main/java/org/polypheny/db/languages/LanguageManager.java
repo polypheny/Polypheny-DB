@@ -107,13 +107,13 @@ public class LanguageManager {
      */
     public List<ImplementationContext> anyPrepareQuery( QueryContext context, Statement statement, @Nullable List<ParsedQueryContext> preParsedQueries ) {
         List<ImplementationContext> prepared = new ArrayList<>();
-        visitPreparedQueries( context, statement, preParsedQueries, prepared::add );
+        visitPreparedQueries( context, statement, preParsedQueries, false, prepared::add );
         return prepared;
     }
 
 
-    private void visitPreparedQueries( QueryContext context, Statement statement, @Nullable List<ParsedQueryContext> preParsedQueries,
-            Predicate<ImplementationContext> visit ) {
+    private boolean visitPreparedQueries( QueryContext context, Statement statement, @Nullable List<ParsedQueryContext> preParsedQueries,
+            boolean commitBeforeDdl, Predicate<ImplementationContext> visit ) {
         Transaction transaction = statement.getTransaction();
         if ( transaction.isAnalyze() ) {
             transaction.getQueryAnalyzer().visitInformationTarget( context.getInformationTarget() );
@@ -143,8 +143,7 @@ public class LanguageManager {
                 }
                 cancelTransaction( transaction, String.format( "Error on preparing query: %s", e.getMessage() ) );
                 context.removeTransaction( transaction );
-                visit.test( ImplementationContext.ofError( e, ParsedQueryContext.fromQuery( context.getQuery(), null, context ), statement ) );
-                return;
+                return visit.test( ImplementationContext.ofError( e, ParsedQueryContext.fromQuery( context.getQuery(), null, context ), statement ) );
             }
 
             if ( transaction.isAnalyze() ) {
@@ -156,10 +155,10 @@ public class LanguageManager {
         if ( context instanceof TranslatedQueryContext ) {
             for ( ImplementationContext implementation : implementTranslatedQuery( statement, transaction, (TranslatedQueryContext) context ) ) {
                 if ( !visit.test( implementation ) ) {
-                    break;
+                    return false;
                 }
             }
-            return;
+            return true;
         }
 
         Processor processor = context.getLanguage().processorSupplier().get();
@@ -170,8 +169,7 @@ public class LanguageManager {
             if ( i != 0 ) {
                 // as long as we directly commit the transaction, we cannot reuse the same transaction
                 if ( previousDdl && !transaction.isActive() ) {
-                    // Use the query analyzer of the old transaction
-                    transaction = parsed.getTransactionManager().startTransaction( transaction.getUser().id, transaction.getDefaultNamespace().id, transaction.getQueryAnalyzer(), transaction.getOrigin() );
+                    transaction = startNextTransaction( parsed, transaction );
                     parsed.addTransaction( transaction );
                 }
                 statement = transaction.createStatement();
@@ -185,8 +183,7 @@ public class LanguageManager {
                 // test if parsing was successful
                 if ( parsed.getQueryNode().isEmpty() ) {
                     Exception e = new GenericRuntimeException( "Error during parsing of query \"%s\"".formatted( context.getQuery() ) );
-                    visit.test( handleParseException( statement, parsed, transaction, e ) );
-                    return;
+                    return visit.test( handleParseException( statement, parsed, transaction, e ) );
                 }
 
                 PolyImplementation implementation;
@@ -194,14 +191,19 @@ public class LanguageManager {
                 if ( parsed.getQueryNode().get().isDdl() ) {
                     // check if statement is executable
                     if ( !(parsed.getQueryNode().get() instanceof ExecutableStatement) ) {
-                        visit.test( handleParseException(
+                        return visit.test( handleParseException(
                                 statement,
                                 parsed,
                                 transaction,
                                 new GenericRuntimeException( "DDL statement is not executable" ) ) );
-                        return;
                     }
 
+                    if ( commitBeforeDdl && i == 0 ) {
+                        transaction.commit();
+                        transaction = startNextTransaction( parsed, transaction );
+                        parsed.addTransaction( transaction );
+                        statement = transaction.createStatement();
+                    }
                     implementation = processor.prepareDdl( statement, (ExecutableStatement) parsed.getQueryNode().get(), parsed );
                     previousDdl = true;
                 } else {
@@ -257,14 +259,14 @@ public class LanguageManager {
                 } else {
                     cancelTransaction( transaction, e.getMessage() );
                 }
-                visit.test( ImplementationContext.ofError( e, parsed, statement ) );
-                return;
+                return visit.test( ImplementationContext.ofError( e, parsed, statement ) );
             }
             if ( !visit.test( implementationContext ) ) {
-                return;
+                return false;
             }
             i++;
         }
+        return true;
     }
 
 
@@ -285,25 +287,47 @@ public class LanguageManager {
 
 
     public List<ExecutedContext> anyQuery( QueryContext context ) {
-        return anyQuery( context, result -> true );
+        return executePreparedQueries( context, result -> true );
     }
 
 
     /** Consumes each result before preparing the next statement. The consumer returns false to stop the script. */
     public List<ExecutedContext> anyQuery( QueryContext context, Predicate<ExecutedContext> consumeResult ) {
+        if ( !(context instanceof ParsedQueryContext) ) {
+            Processor processor = context.getLanguage().processorSupplier().get();
+            if ( processor.requiresOrderedStatementExecution() ) {
+                List<String> queries = processor.splitStatements( context.getQuery() );
+                if ( queries.size() > 1 ) {
+                    return executeStatementsInOrder( context, queries, consumeResult );
+                }
+            }
+        }
+        return executePreparedQueries( context, consumeResult );
+    }
+
+
+    private List<ExecutedContext> executePreparedQueries( QueryContext context, Predicate<ExecutedContext> consumeResult ) {
+        List<ExecutedContext> executedContexts = new ArrayList<>();
+        visitExecutedQueries( context, false, executed -> {
+            executedContexts.add( executed );
+            return consumeResult.test( executed );
+        } );
+        return executedContexts;
+    }
+
+
+    private boolean visitExecutedQueries( QueryContext context, boolean commitBeforeDdl, Predicate<ExecutedContext> consumeResult ) {
         Statement statement = context.getStatement();
         if ( statement == null ) {
             List<Transaction> transactions = context.getTransactions();
             statement = transactions.get( transactions.size() - 1 ).createStatement();
         }
 
-        List<ExecutedContext> executedContexts = new ArrayList<>();
-        visitPreparedQueries( context, statement, null, implementation -> {
+        return visitPreparedQueries( context, statement, null, commitBeforeDdl, implementation -> {
             Statement queryStatement = implementation.getStatement();
             ExecutedContext executed = implementation.getException().isPresent()
                     ? ExecutedContext.ofError( implementation.getException().get(), implementation, null )
                     : implementation.execute( queryStatement );
-            executedContexts.add( executed );
             executed.getException().ifPresent( error -> {
                 Transaction transaction = queryStatement.getTransaction();
                 if ( transaction.isAnalyze() && implementation.getException().isEmpty() ) {
@@ -313,7 +337,52 @@ public class LanguageManager {
             } );
             return consumeResult.test( executed ) && executed.getException().isEmpty();
         } );
+    }
+
+
+    private List<ExecutedContext> executeStatementsInOrder( QueryContext context, List<String> queries, Predicate<ExecutedContext> consumeResult ) {
+        List<ExecutedContext> executedContexts = new ArrayList<>();
+        Transaction transaction = context.getTransactions().get( context.getTransactions().size() - 1 );
+        long namespace = context.getNamespaceId();
+        Statement statement = context.getStatement();
+        for ( String query : queries ) {
+            boolean commitBeforeDdl = !executedContexts.isEmpty() && transaction.isActive();
+            if ( !transaction.isActive() ) {
+                transaction = startNextTransaction( context, transaction );
+            }
+            QueryContext single = context.toBuilder()
+                    .query( query )
+                    .namespaceId( namespace )
+                    .transactions( new ArrayList<>( List.of( transaction ) ) )
+                    .statement( statement )
+                    .build();
+            statement = null;
+            int firstResult = executedContexts.size();
+            boolean continueScript = visitExecutedQueries( single, commitBeforeDdl, executed -> {
+                executedContexts.add( executed );
+                return consumeResult.test( executed ) && !executed.getStatement().getTransaction().isRolledBack();
+            } );
+            if ( !continueScript ) {
+                return executedContexts;
+            }
+            for ( ExecutedContext executed : executedContexts.subList( firstResult, executedContexts.size() ) ) {
+                transaction = executed.getStatement().getTransaction();
+                namespace = executed.getQuery().getQueryNode()
+                        .flatMap( Node::switchesNamespace )
+                        .flatMap( Catalog.snapshot()::getNamespace )
+                        .map( target -> target.id )
+                        .orElse( namespace );
+            }
+        }
         return executedContexts;
+    }
+
+
+    private static Transaction startNextTransaction( QueryContext context, Transaction previous ) {
+        Transaction transaction = context.getTransactionManager()
+                .startTransaction( previous.getUser().id, previous.getDefaultNamespace().id, previous.getQueryAnalyzer(), previous.getOrigin() );
+        transaction.setUseCache( context.isUsesCache() );
+        return transaction;
     }
 
 

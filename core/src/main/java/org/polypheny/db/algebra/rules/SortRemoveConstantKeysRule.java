@@ -43,6 +43,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.core.Sort;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
+import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgOptPredicateList;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
@@ -70,6 +71,9 @@ public class SortRemoveConstantKeysRule extends AlgOptRule {
     @Override
     public void onMatch( AlgOptRuleCall call ) {
         final Sort sort = call.alg( 0 );
+        if ( sort.getModel() == DataModel.DOCUMENT ) {
+            return;
+        }
         final AlgMetadataQuery mq = call.getMetadataQuery();
         final AlgNode input = sort.getInput();
         final AlgOptPredicateList predicates = mq.getPulledUpPredicates( input );

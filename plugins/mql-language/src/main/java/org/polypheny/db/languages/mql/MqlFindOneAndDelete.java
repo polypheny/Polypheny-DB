@@ -18,6 +18,7 @@ package org.polypheny.db.languages.mql;
 
 import lombok.Getter;
 import org.bson.BsonDocument;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.languages.mql.Mql.Type;
 
@@ -31,8 +32,19 @@ public class MqlFindOneAndDelete extends MqlDelete implements MqlQueryStatement 
 
     public MqlFindOneAndDelete( ParserPos pos, String collection, String namespace, BsonDocument query, BsonDocument options ) {
         super( pos, collection, namespace, query, options, true );
-        this.sort = getDocumentOrNull( options, "sort" );
-        this.collation = getDocumentOrNull( options, "collation" );
+        this.sort = documentOption( options, "sort" );
+        this.collation = documentOption( options, "collation" );
+    }
+
+
+    private static BsonDocument documentOption( BsonDocument options, String name ) {
+        if ( options == null || !options.containsKey( name ) ) {
+            return null;
+        }
+        if ( !options.isDocument( name ) ) {
+            throw new GenericRuntimeException( "findOneAndDelete " + name + " must be a document." );
+        }
+        return options.getDocument( name );
     }
 
 

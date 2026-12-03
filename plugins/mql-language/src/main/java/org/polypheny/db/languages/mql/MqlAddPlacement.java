@@ -25,7 +25,6 @@ import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataStore;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
-import org.polypheny.db.catalog.logistic.Pattern;
 import org.polypheny.db.ddl.DdlManager;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.languages.mql.Mql.Type;
@@ -51,18 +50,15 @@ public class MqlAddPlacement extends MqlCollectionStatement implements Executabl
 
         long namespaceId = parsedQueryContext.getNamespaceId();
 
-        List<LogicalCollection> collections = context.getSnapshot().doc().getCollections( namespaceId, new Pattern( getCollection() ) );
-
-        if ( collections.size() != 1 ) {
-            throw new GenericRuntimeException( "Error while adding new collection placement, collection not found." );
-        }
+        LogicalCollection collection = context.getSnapshot().doc().getCollection( namespaceId, getCollection() )
+                .orElseThrow( () -> new GenericRuntimeException( "Error while adding new collection placement, collection not found." ) );
 
         List<DataStore<?>> dataStores = stores
                 .stream()
                 .map( store -> adapterManager.getStore( store ).orElseThrow() )
                 .collect( Collectors.toList() );
 
-        if ( statement.getTransaction().getSnapshot().alloc().getFromLogical( collections.get( 0 ).id ).stream().anyMatch( p -> dataStores.stream().map( Adapter::getAdapterId ).toList().contains( p ) ) ) {
+        if ( statement.getTransaction().getSnapshot().alloc().getFromLogical( collection.id ).stream().anyMatch( p -> dataStores.stream().map( Adapter::getAdapterId ).toList().contains( p ) ) ) {
             throw new GenericRuntimeException( "Error while adding a new collection placement, placement already present." );
         }
 

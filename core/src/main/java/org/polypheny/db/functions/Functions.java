@@ -98,6 +98,7 @@ import org.polypheny.db.algebra.json.JsonValueEmptyOrErrorBehavior;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
+import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.functions.util.ProductPolyListEnumerator;
 import org.polypheny.db.interpreter.Row;
@@ -499,6 +500,38 @@ public class Functions {
     }
 
 
+    @SuppressWarnings({ "unused", "unchecked" })
+    public static <T> Enumerable<T> streamDocumentRows( DataContext context, Enumerable<T> provider, Function0<Enumerable<PolyValue[]>> collector, boolean replace ) {
+        List<T> rows = new ArrayList<>();
+        try ( Enumerator<T> input = provider.enumerator() ) {
+            while ( input.moveNext() ) {
+                T row = input.current();
+                rows.add( row instanceof PolyValue[] fields ? (T) fields.clone() : row );
+            }
+        }
+
+        List<Map<Long, PolyValue>> values = context.getParameterValues();
+        Map<Long, AlgDataType> types = context.getParameterTypes();
+        try {
+            for ( T row : rows ) {
+                PolyDocument selected = (row instanceof PolyValue[] fields ? fields[0] : (PolyValue) row).asDocument();
+                PolyValue id = selected.get( PolyString.of( DocumentType.DOCUMENT_ID ) );
+                context.resetParameterValues();
+                context.addParameterValues( 0, DocumentType.ofDoc(), Collections.singletonList( id ) );
+                if ( replace ) {
+                    context.addParameterValues( 1, DocumentType.ofDoc(), List.of( selected ) );
+                }
+                drainGraphWrites( collector );
+            }
+        } finally {
+            context.resetParameterValues();
+            context.setParameterTypes( types );
+            context.setParameterValues( values );
+        }
+        return replace ? (Enumerable<T>) Linq4j.singletonEnumerable( new PolyValue[]{ PolyLong.of( rows.size() ) } ) : Linq4j.asEnumerable( rows );
+    }
+
+
     private static PolyValue deletedGraphValue( PolyValue value, GraphDeleteTargets deleted ) {
         if ( value instanceof PolyNode node && deleted.nodes().contains( node.id ) ) {
             return node.copyAsDeleted();
@@ -552,7 +585,7 @@ public class Functions {
 
 
     @SuppressWarnings("unused")
-    public static <T> Enumerable<T> skipAndTakeGraphRows( Enumerable<T> source, long skip, long limit ) {
+    public static <T> Enumerable<T> skipAndTakeRows( Enumerable<T> source, long skip, long limit ) {
         return new AbstractEnumerable<>() {
             @Override
             public Enumerator<T> enumerator() {
@@ -1561,6 +1594,11 @@ public class Functions {
      */
     public static PolyNumber power( PolyNumber base, PolyNumber exp ) {
         return PolyDouble.of( Math.pow( base.doubleValue(), exp.doubleValue() ) );
+    }
+
+
+    public static PolyNumber power( PolyValue base, PolyValue exponent ) {
+        return power( base.asNumber(), exponent.asNumber() );
     }
 
     // POWER

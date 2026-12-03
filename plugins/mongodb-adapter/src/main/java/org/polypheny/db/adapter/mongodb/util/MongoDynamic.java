@@ -271,11 +271,12 @@ public class MongoDynamic {
 
                     Function<PolyValue, PolyValue> wrapper = functionName != null ? PolyValueFunctions.pickWrapper( functionName ) : e -> e;
 
-                    if ( this.isProject ) {
-                        task = el -> el.insert( new BsonDocument( "$literal", transformer.apply( wrapper.apply( entry.getValue() ) ) ) );
-                    } else {
-                        task = el -> el.insert( transformer.apply( wrapper.apply( entry.getValue() ) ) );
-                    }
+                    task = el -> {
+                        // Projection expressions can already mark their parameter as literal.
+                        BsonValue value = transformer.apply( wrapper.apply( entry.getValue() ) );
+                        boolean alreadyLiteral = el instanceof DocWrapper doc && "$literal".equals( doc.key );
+                        el.insert( this.isProject && !alreadyLiteral ? new BsonDocument( "$literal", value ) : value );
+                    };
                     arrayHandles.get( entry.getKey() ).forEach( task );
                     docHandles.get( entry.getKey() ).forEach( task );
                     keyHandles.get( entry.getKey() ).forEach( task );

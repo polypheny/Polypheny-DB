@@ -49,7 +49,6 @@ import org.polypheny.db.algebra.metadata.AlgMdDistribution;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.algebra.polyalg.arguments.RexArg;
-import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.functions.Functions;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
@@ -125,10 +124,10 @@ public class EnumerableLimit extends SingleAlg implements EnumerableAlg {
         final PhysType physType = PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), result.format() );
 
         Expression v = builder.append( "child", result.block() );
-        if ( getModel() == DataModel.GRAPH && (isWideBound( offset ) || isWideBound( fetch )) ) {
+        if ( isWideBound( offset ) || isWideBound( fetch ) ) {
             long skip = offset == null ? 0L : RexLiteral.longValue( offset );
             long limit = fetch == null ? -1L : RexLiteral.longValue( fetch );
-            Expression window = Expressions.call( Functions.class, "skipAndTakeGraphRows", v, Expressions.constant( skip ), Expressions.constant( limit ) );
+            Expression window = Expressions.call( Functions.class, "skipAndTakeRows", v, Expressions.constant( skip ), Expressions.constant( limit ) );
             builder.add( Expressions.return_( null, window ) );
             return implementor.result( physType, builder.toBlock() );
         }

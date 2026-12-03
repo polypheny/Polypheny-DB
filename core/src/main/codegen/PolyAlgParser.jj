@@ -13,6 +13,7 @@ import java.io.StringReader;
 import java.io.Reader;
 import java.util.HashMap;
 import java.util.Map;
+import org.bson.BsonArray;
 import org.polypheny.db.languages.ParserFactory;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.algebra.polyalg.parser.nodes.PolyAlgLiteral;
@@ -656,7 +657,7 @@ String AliasName() :
     (
         name = OpName()
         |
-        t = <QUOTED> {name = t.image.substring(1, t.image.length()-1);}
+        t = <QUOTED> {name = BsonArray.parse("[" + t.image + "]").get(0).asString().getValue();}
     )
     {return name;}
 }

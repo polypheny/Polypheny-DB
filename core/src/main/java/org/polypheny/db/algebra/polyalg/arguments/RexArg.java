@@ -22,18 +22,22 @@ import java.util.List;
 import lombok.Getter;
 import lombok.NonNull;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.core.document.DocumentProject;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
+import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 
 public class RexArg implements PolyAlgArg {
 
     public static final RexArg NULL = new RexArg( null );
+    public static final String FIELD_PATH = "FIELD_PATH";
 
     @Getter
     private final RexNode node;
     @Getter
     private final String alias;
+    private final boolean documentSortTarget;
     private List<String> inputFieldNames = null;
 
 
@@ -46,13 +50,24 @@ public class RexArg implements PolyAlgArg {
      * @param alias the alias name of this argument or {@code null} if no alias should be used.
      */
     public RexArg( RexNode node, String alias ) {
+        this( node, alias, false );
+    }
+
+
+    private RexArg( RexNode node, String alias, boolean documentSortTarget ) {
         this.node = node;
         this.alias = alias;
+        this.documentSortTarget = documentSortTarget;
     }
 
 
     public RexArg( RexNode node ) {
         this( node, (String) null );
+    }
+
+
+    public static RexArg documentSortTarget( RexNode node ) {
+        return new RexArg( node, null, true );
     }
 
 
@@ -77,23 +92,28 @@ public class RexArg implements PolyAlgArg {
 
     @Override
     public String toPolyAlg( AlgNode context, @NonNull List<String> inputFieldNames ) {
-        return PolyAlgUtils.appendAlias( rexAsString( inputFieldNames ), alias );
+        return PolyAlgUtils.appendAlias( rexAsString( context, inputFieldNames ), alias );
     }
 
 
-    private String rexAsString( @NonNull List<String> inputFieldNames ) {
-        String str = node == null ? "" : node.toString();
+    private String rexAsString( AlgNode context, @NonNull List<String> inputFieldNames ) {
         if ( node == null ) {
-            return str;
+            return "";
         }
-        return PolyAlgUtils.digestWithNames( node, this.inputFieldNames == null ? inputFieldNames : this.inputFieldNames );
+        if ( documentSortTarget && node instanceof RexNameRef ref && !ref.isScoped() ) {
+            return PolyAlgUtils.documentFieldPath( ref );
+        }
+        List<String> names = this.inputFieldNames == null ? inputFieldNames : this.inputFieldNames;
+        return context instanceof DocumentProject
+                ? PolyAlgUtils.digestWithDocumentFieldPaths( node, names )
+                : PolyAlgUtils.digestWithNames( node, names );
     }
 
 
     @Override
     public ObjectNode serialize( AlgNode context, @NonNull List<String> inputFieldNames, ObjectMapper mapper ) {
         ObjectNode node = mapper.createObjectNode();
-        node.put( "rex", rexAsString( inputFieldNames ) );
+        node.put( "rex", rexAsString( context, inputFieldNames ) );
         if ( alias != null ) {
             node.put( "alias", alias );
         }

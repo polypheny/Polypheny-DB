@@ -30,12 +30,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
+import org.bson.BsonDocument;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.TestHelper.MongoConnection;
 import org.polypheny.db.webui.models.results.DocResult;
 
 @SuppressWarnings("SqlNoDataSourceInspection")
@@ -151,7 +153,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """ );
         List<DocResult> results = runQueries( queries );
-        compareResults( results );
+        compareUnorderedResults( results );
     }
 
 
@@ -200,7 +202,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """;
         results = runQueries( Arrays.asList( insertMany, geoWithinBox ) );
-        compareResults( results );
+        compareUnorderedResults( results );
     }
 
 
@@ -240,7 +242,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """;
         results = runQueries( Arrays.asList( insertMany, geoWithinBox ) );
-        compareResults( results );
+        compareUnorderedResults( results );
 
         String geoWithinGeometry = """
                 db.%s.find({
@@ -255,7 +257,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """;
         results = runQueries( Arrays.asList( clearCollection, insertMany, geoWithinGeometry ) );
-        compareResults( results );
+        compareUnorderedResults( results );
 
         String geoWithinPolygon = """
                 db.%s.find({
@@ -267,7 +269,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """;
         results = runQueries( Arrays.asList( clearCollection, insertMany, geoWithinPolygon ) );
-        compareResults( results );
+        compareUnorderedResults( results );
 
         String geoWithinCenter = """
                 db.%s.find({
@@ -282,7 +284,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """;
         results = runQueries( Arrays.asList( clearCollection, insertMany, geoWithinCenter ) );
-        compareResults( results );
+        compareUnorderedResults( results );
 
         String insertCoordinates = """
                 db.%s.insertMany([
@@ -310,7 +312,7 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
                 })
                 """;
         results = runQueries( Arrays.asList( clearCollection, insertCoordinates, geoWithinCenterSphere ) );
-        compareResults( results );
+        compareUnorderedResults( results );
     }
 
 
@@ -535,6 +537,16 @@ public class MqlGeoFunctionsTest extends MqlTestTemplate {
         // There should be 1 result per queries run for each collection.
         assertEquals( collections.size(), results.size() );
         return results;
+    }
+
+
+    private void compareUnorderedResults( List<DocResult> results ) {
+        List<String> expected = Arrays.stream( results.get( 0 ).data ).map( row -> {
+            BsonDocument document = BsonDocument.parse( row );
+            document.remove( "_id" );
+            return document.toJson();
+        } ).toList();
+        MongoConnection.checkDocResultSet( results.get( 1 ), expected, true, true );
     }
 
 

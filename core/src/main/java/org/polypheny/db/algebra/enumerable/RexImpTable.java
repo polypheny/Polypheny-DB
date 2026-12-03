@@ -101,6 +101,7 @@ import org.polypheny.db.nodes.JsonAgg;
 import org.polypheny.db.nodes.Operator;
 import org.polypheny.db.nodes.TimeUnitRange;
 import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexElementRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
@@ -1096,7 +1097,7 @@ public class RexImpTable {
 
     private void defineMongoMethods() {
         QueryLanguage mongo = QueryLanguage.from( "mongo" );
-        defineBinary( OperatorRegistry.get( mongo, OperatorName.MQL_ITEM ), ExpressionType.Parameter, NullPolicy.STRICT, "docItem" );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_ITEM ), BuiltInMethod.MQL_ITEM.method, NullPolicy.NONE );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EQ.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_NOT_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_NE.method ), false );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_QUERY_VALUE ), BuiltInMethod.MQL_EXPR_QUERY_VALUE.method, NullPolicy.NONE );
@@ -1105,6 +1106,9 @@ public class RexImpTable {
                         operands.get( 0 ), Expressions.newArrayInit( PolyValue.class, operands.subList( 1, operands.size() ) ) ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_ARRAY ), NullPolicy.NONE,
                 ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_EXPR_ARRAY.method, Expressions.newArrayInit( PolyValue.class, operands ) ), false );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_SUM ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_EXPR_SUM.method,
+                        operands.get( 0 ), operands.size() == 1 ? FALSE_EXPR : operands.get( 1 ) ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EXPR_EQ.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_NOT_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EXPR_NE.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EXPR_LT ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EXPR_LT.method ), false );
@@ -1119,28 +1123,45 @@ public class RexImpTable {
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_REGEX_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_REGEX_MATCH.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_JSON_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_JSON_MATCH.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_TYPE_MATCH ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_TYPE_MATCH.method ), false );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SLICE ), BuiltInMethod.MQL_SLICE.method, NullPolicy.STRICT );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_SLICE ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_SLICE.method, Expressions.newArrayInit( PolyValue.class, operands ) ), false );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_SLICES ), BuiltInMethod.MQL_PROJECT_SLICES.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_QUERY_VALUE ), BuiltInMethod.MQL_QUERY_VALUE.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MATCH_QUERY_VALUE ), BuiltInMethod.MQL_MATCH_QUERY_VALUE.method, NullPolicy.NONE );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_ADD ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_ADD.method, Expressions.newArrayInit( PolyValue.class, operands ) ), false );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_DIVIDE ), BuiltInMethod.MQL_DIVIDE.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MOD ), BuiltInMethod.MQL_MOD.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_POWER ), BuiltInMethod.MQL_POWER.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_AGG_NUMERIC ), BuiltInMethod.MQL_AGG_NUMERIC.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_SORT_QUERY_VALUE ), BuiltInMethod.MQL_SORT_QUERY_VALUE.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_COMPOUND_SORT_KEY ), BuiltInMethod.MQL_COMPOUND_SORT_KEY.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_ADD_FIELDS ), BuiltInMethod.MQL_ADD_FIELDS.method, NullPolicy.STRICT );
 
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MIN ), BuiltInMethod.MQL_UPDATE_MIN.method, NullPolicy.STRICT );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MAX ), BuiltInMethod.MQL_UPDATE_MAX.method, NullPolicy.STRICT );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_ADD_TO_SET ), BuiltInMethod.MQL_UPDATE_ADD_TO_SET.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MIN ), BuiltInMethod.MQL_UPDATE_MIN.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MAX ), BuiltInMethod.MQL_UPDATE_MAX.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_INC ), BuiltInMethod.MQL_UPDATE_INC.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_MUL ), BuiltInMethod.MQL_UPDATE_MUL.method, NullPolicy.NONE );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_ADD_TO_SET ), BuiltInMethod.MQL_UPDATE_ADD_TO_SET.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_RENAME ), BuiltInMethod.MQL_UPDATE_RENAME.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_UPDATE_REPLACE ), BuiltInMethod.MQL_UPDATE_REPLACE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_REMOVE ), BuiltInMethod.MQL_REMOVE.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_EXISTS ), BuiltInMethod.MQL_EXISTS.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE ), BuiltInMethod.MQL_MERGE.method, NullPolicy.STRICT );
-        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE_ADD ), BuiltInMethod.MQL_MERGE_ADD.method, NullPolicy.STRICT );
+        defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_MERGE_ADD ), NullPolicy.NONE,
+                ( translator, call, operands ) -> Expressions.call( BuiltInMethod.MQL_MERGE_ADD.method,
+                        operands.get( 0 ), operands.get( 1 ), Expressions.newArrayInit( PolyValue.class, operands.subList( 2, operands.size() ) ) ), false );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_INCLUDES ), BuiltInMethod.MQL_PROJECT_INCLUDES.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_EXCLUDES ), BuiltInMethod.MQL_PROJECT_EXCLUDES.method, NullPolicy.STRICT );
+        defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_PROJECT_FIELDS ), BuiltInMethod.MQL_PROJECT_FIELDS.method, NullPolicy.NONE );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_REPLACE_ROOT ), BuiltInMethod.MQL_REPLACE_ROOT.method, NullPolicy.STRICT );
         defineMethod( OperatorRegistry.get( mongo, OperatorName.MQL_NOT_UNSET ), BuiltInMethod.MQL_NOT_UNSET.method, NullPolicy.STRICT );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_INTERSECTS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_INTERSECTS.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_WITHIN ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_WITHIN.method ), false );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_GEO_DISTANCE ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_GEO_DISTANCE.method ), false );
-        defineMqlMethod( OperatorName.PLUS, "plus", NullPolicy.STRICT );
-        defineMqlMethod( OperatorName.MINUS, "minus", NullPolicy.STRICT );
-        defineMqlMethod( OperatorName.MULTIPLY, "multiply", NullPolicy.STRICT );
+        defineMqlMethod( OperatorName.PLUS, "plus", NullPolicy.NONE );
+        defineMqlMethod( OperatorName.MINUS, "minus", NullPolicy.NONE );
+        defineMqlMethod( OperatorName.MULTIPLY, "multiply", NullPolicy.NONE );
         defineMqlMethod( OperatorName.DIVIDE, "divide", NullPolicy.STRICT );
 
         map.put( OperatorRegistry.get( mongo, OperatorName.MQL_ELEM_MATCH ), new ElemMatchImplementor() );
@@ -2767,53 +2788,42 @@ public class RexImpTable {
 
         @Override
         public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
-            BlockBuilder builder = new BlockBuilder();
+            RexNode condition = call.operands.get( 1 );
+            RexElementRef reference = findElement( translator, condition );
+            ParameterExpression element = reference == null
+                    ? Expressions.parameter( PolyValue.class, translator.getList().newName( "elem" ) )
+                    : (ParameterExpression) reference.getExpression();
+            BlockBuilder predicate = new BlockBuilder( true, translator.getList() );
+            Expression matches = translator.setBlock( predicate ).translateWithoutAttach( condition, NullAs.NOT_POSSIBLE, null );
+            if ( matches.getType() != boolean.class ) {
+                matches = Expressions.field( Expressions.call( BuiltInMethod.IS_TRUE.method, matches ), "value" );
+            }
+            predicate.add( Expressions.return_( null, Expressions.convert_( matches, Boolean.class ) ) );
 
-            final ParameterExpression i_ = Expressions.parameter( int.class, "i" );
-            final ParameterExpression predicate = Expressions.parameter( boolean.class, "predicate" );
-            final ParameterExpression _list = Expressions.parameter( Types.of( List.class, PolyValue.class ), "_list" );
-            final ParameterExpression par = Expressions.parameter( PolyValue.class, "_arr" );
-            final ParameterExpression get_ = Expressions.parameter( PolyValue.class, "_elem$" );
-            final ParameterExpression cond_ = Expressions.parameter( boolean.class, "_cond" );
-            builder.add( Expressions.declare( 0, par, translator.translate( call.getOperands().get( 0 ), NullAs.NOT_POSSIBLE, null ) ) );
-            builder.add(
-                    Expressions.declare( 0, predicate, Expressions.constant( false ) ) );
-            builder.add(
-                    Expressions.declare( 0, _list, Expressions.call( BuiltInMethod.MQL_GET_ARRAY.method, Expressions.convert_( par, PolyValue.class ) ) )
-            );
-            BlockStatement _do = Expressions.block(
-                    Expressions.declare( 0, get_, Expressions.convert_( Expressions.call( _list, "get", i_ ), PolyValue.class ) ),
-                    Expressions.declare( 0, cond_, Expressions.field( translator.translateWithoutAttach( call.getOperands().get( 1 ), NullAs.NOT_POSSIBLE, null ), "value" ) ),
-                    EnumUtils.ifThen(
-                            cond_,
-                            Expressions.block( Expressions.return_( null, Expressions.constant( true ) ) ) )
-            );
-
-            builder.add( EnumUtils.for_( i_, _list, _do ) );
-
-            builder.add( Expressions.return_( null, predicate ) );
-            translator.getList().append( "forLoop", builder.toBlock() );
-            return predicate;
+            boolean objectForm = call.operands.size() > 2 && MqlFunctions.isObjectElemMatch(
+                    translator.deref( call.operands.get( 2 ) ).unwrapOrThrow( RexLiteral.class ).value.asString().value );
+            Expression array = translator.translate( call.operands.get( 0 ), NullAs.NOT_POSSIBLE, null );
+            return nullAs.handle( Expressions.call( BuiltInMethod.MQL_ELEM_MATCH.method, array,
+                    Expressions.lambda( Function1.class, predicate.toBlock(), element ), Expressions.constant( objectForm ) ) );
         }
 
 
-        private RexNode substitute( RexToLixTranslator translator, RexNode node, int pos ) {
-            RexNode transformed = node;
-            if ( node.isA( Kind.LOCAL_REF ) ) {
-                transformed = translator.deref( node );
+        private RexElementRef findElement( RexToLixTranslator translator, RexNode node ) {
+            RexNode expression = translator.deref( node );
+            if ( expression instanceof RexElementRef element ) {
+                return element;
             }
-            if ( transformed instanceof RexCall ) {
-                int i = 0;
-
-                for ( RexNode operand : ((RexCall) transformed).getOperands() ) {
-                    RexNode n = substitute( translator, operand, i );
-                    if ( n != null ) {
-                        return n;
+            if ( expression instanceof RexCall call ) {
+                // The array of a nested $elemMatch is in the outer scope, but its predicate binds its own element.
+                List<RexNode> operands = call.op.getOperatorName() == OperatorName.MQL_ELEM_MATCH
+                        ? List.of( call.operands.get( 0 ) )
+                        : call.operands;
+                for ( RexNode operand : operands ) {
+                    RexElementRef reference = findElement( translator, operand );
+                    if ( reference != null ) {
+                        return reference;
                     }
-                    i++;
                 }
-            } else if ( pos == 0 ) {
-                return node;
             }
             return null;
         }

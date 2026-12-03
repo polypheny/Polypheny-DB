@@ -1610,6 +1610,7 @@ public enum OperatorName {
     MQL_EXPR_DOCUMENT( LangFunctionOperator.class ),
 
     MQL_EXPR_ARRAY( LangFunctionOperator.class ),
+    MQL_EXPR_SUM( LangFunctionOperator.class ),
 
     MQL_EXPR_EQUALS( LangFunctionOperator.class ),
 
@@ -1632,14 +1633,31 @@ public enum OperatorName {
     MQL_TYPE_MATCH( LangFunctionOperator.class ),
 
     MQL_QUERY_VALUE( LangFunctionOperator.class ),
+    MQL_SORT_QUERY_VALUE( LangFunctionOperator.class ),
+    MQL_COMPOUND_SORT_KEY( LangFunctionOperator.class ),
+
+    MQL_MATCH_QUERY_VALUE( LangFunctionOperator.class ),
+
+    MQL_ADD( LangFunctionOperator.class ),
+    MQL_DIVIDE( LangFunctionOperator.class ),
+    MQL_MOD( LangFunctionOperator.class ),
+    MQL_POWER( LangFunctionOperator.class ),
+
+    MQL_AGG_NUMERIC( LangFunctionOperator.class ),
 
     MQL_SLICE( LangFunctionOperator.class ),
+
+    MQL_PROJECT_SLICES( LangFunctionOperator.class ),
 
     MQL_ITEM( LangFunctionOperator.class ),
 
     MQL_ADD_FIELDS( LangFunctionOperator.class ),
 
     MQL_UPDATE_MIN( LangFunctionOperator.class ),
+
+    MQL_UPDATE_INC( LangFunctionOperator.class ),
+
+    MQL_UPDATE_MUL( LangFunctionOperator.class ),
 
     MQL_UPDATE_MAX( LangFunctionOperator.class ),
 
@@ -1672,6 +1690,8 @@ public enum OperatorName {
     MQL_MERGE_ADD( LangFunctionOperator.class ),
 
     MQL_PROJECT_INCLUDES( LangFunctionOperator.class ),
+    MQL_PROJECT_EXCLUDES( LangFunctionOperator.class ),
+    MQL_PROJECT_FIELDS( LangFunctionOperator.class ),
 
     MQL_REPLACE_ROOT( LangFunctionOperator.class ),
 

@@ -73,7 +73,7 @@ public abstract class DocumentValues extends AbstractAlgNode implements Document
             if ( !doc.containsKey( id ) ) {
                 doc.put( id, PolyString.of( ObjectId.get().toString() ) );
             } else {
-                if ( doc.get( id ).isString() && doc.get( id ).asString().value.length() > 24 ) {
+                if ( !doc.get( id ).isNull() && doc.get( id ).isString() && doc.get( id ).asString().value.length() > 24 ) {
                     throw new GenericRuntimeException( "ObjectId was malformed." );
                 }
             }

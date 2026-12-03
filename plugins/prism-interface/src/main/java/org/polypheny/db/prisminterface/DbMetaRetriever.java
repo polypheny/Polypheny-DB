@@ -286,9 +286,9 @@ class DbMetaRetriever {
 
     static synchronized TypesResponse getTypes() {
         TypesResponse.Builder responseBuilder = TypesResponse.newBuilder();
-        // Cypher temporal results use the existing VARCHAR wire type.
+        // Cypher and BSON temporal values use the existing VARCHAR wire type.
         Arrays.stream( PolyType.values() )
-                .filter( polyType -> polyType != PolyType.CYPHER_TEMPORAL )
+                .filter( polyType -> polyType != PolyType.CYPHER_TEMPORAL && polyType != PolyType.BSON_TEMPORAL )
                 .forEach( polyType -> responseBuilder.addTypes( getTypeMeta( polyType ) ) );
         return responseBuilder.build();
     }

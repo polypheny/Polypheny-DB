@@ -38,6 +38,7 @@ import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgOptCost;
 import org.polypheny.db.plan.AlgPlanner;
 import org.polypheny.db.plan.AlgTraitSet;
+import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.util.BuiltInMethod;
 
 
@@ -83,9 +84,10 @@ public class EnumerableStreamer extends Streamer implements EnumerableAlg {
         final Result prepared = implementor.visitChild( this, 1, (EnumerableAlg) getRight(), pref );
 
         boolean returning = getReturningParameters() > 0;
+        boolean document = returning && getLeft().getTraitSet().contains( ModelTrait.DOCUMENT );
         ParameterExpression exp = Expressions.parameter( Types.of( Function0.class, Enumerable.class ), builder.newName( "executor" + System.nanoTime() ) );
 
-        // Each returning graph row binds its write parameters before evaluating the collector.
+        // Bind each selected row's write parameters before evaluating the collector.
         FunctionExpression<Function<?>> expCall;
         if ( returning ) {
             expCall = Expressions.lambda( prepared.block() );
@@ -95,22 +97,27 @@ public class EnumerableStreamer extends Streamer implements EnumerableAlg {
         }
         builder.add( Expressions.declare( Modifier.FINAL, exp, expCall ) );
 
-        int parameterCount = returning ? getReturningParameters() : getLeft().getTupleType().getFieldCount();
         List<Expression> arguments = new ArrayList<>( List.of(
                 Expressions.constant( DataContext.ROOT ),
                 builder.append( builder.newName( "query" + System.nanoTime() ), query.block() ),
-                exp,
-                Expressions.constant( getLeft().getTupleType().getFields().stream().limit( parameterCount ).map( f -> f.getType().getPolyType() ).toList() ) ) );
-        if ( returning ) {
+                exp ) );
+        if ( !document ) {
+            int parameterCount = returning ? getReturningParameters() : getLeft().getTupleType().getFieldCount();
+            arguments.add( Expressions.constant( getLeft().getTupleType().getFields().stream().limit( parameterCount ).map( f -> f.getType().getPolyType() ).toList() ) );
+        }
+        if ( document ) {
+            arguments.add( Expressions.constant( countsDocumentWrites() ) );
+        } else if ( returning ) {
             arguments.add( Expressions.constant( isBatchGraphWrites() ) );
         }
+        BuiltInMethod method = document ? BuiltInMethod.STREAM_DOCUMENT_ROWS : returning ? BuiltInMethod.STREAM_GRAPH_ROWS : BuiltInMethod.STREAM_RIGHT;
         MethodCallExpression transformContext = Expressions.call(
-                (returning ? BuiltInMethod.STREAM_GRAPH_ROWS : BuiltInMethod.STREAM_RIGHT).method, arguments );
+                method.method, arguments );
 
-        // Keep returning graph writes in their own statement so a following MATCH cannot start its scan first.
+        // Materialize returning writes before a later read can start its scan.
         builder.add( Expressions.return_( null, builder.append( "rows", transformContext, !returning ) ) );
 
-        return implementor.result( returning ? query.physType() : prepared.physType(), builder.toBlock() );
+        return implementor.result( returning && !countsDocumentWrites() ? query.physType() : prepared.physType(), builder.toBlock() );
     }
 
 

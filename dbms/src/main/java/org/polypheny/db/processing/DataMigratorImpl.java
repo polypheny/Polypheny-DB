@@ -174,7 +174,7 @@ public class DataMigratorImpl implements DataMigrator {
 
         LogicalDocumentScan scan = (LogicalDocumentScan) builder.documentScan( from ).build();
 
-        AlgNode routed = RoutingManager.getInstance().getFallbackRouter().handleDocScan( scan, statement, List.of( to.id ) );
+        AlgNode routed = RoutingManager.getInstance().getFallbackRouter().handleDocScan( scan, statement, List.of( to.placementId ) );
 
         AlgRoot algRoot = AlgRoot.of( routed, Kind.SELECT );
 
@@ -193,45 +193,34 @@ public class DataMigratorImpl implements DataMigrator {
                 false );
 
         int batchSize = RuntimeConfig.DATA_MIGRATOR_BATCH_SIZE.getInteger();
+        if ( batchSize == 0 ) {
+            throw new GenericRuntimeException( "Cannot copy documents with a migration batch size of zero." );
+        }
 
-        final ResultIterator sourceIterator = implementation.execute( statement, batchSize );
+        try ( ResultIterator source = implementation.execute( statement, batchSize ) ) {
+            while ( source.hasMoreRows() ) {
+                List<PolyDocument> documents = source.getNextBatch().stream().map( row -> row.get( 0 ).asDocument() ).toList();
+                Statement targetStatement = transaction.createStatement();
+                AlgCluster targetCluster = AlgCluster.createDocument(
+                        targetStatement.getQueryProcessor().getPlanner(),
+                        new RexBuilder( transaction.getTypeFactory() ),
+                        transaction.getSnapshot() );
+                AlgNode values = LogicalDocumentValues.create( targetCluster, documents );
+                LogicalDocumentModify insert = LogicalDocumentModify.create( to, values, Operation.INSERT, null, null, null );
 
-        do {
-            // we have a new statement
-            statement = transaction.createStatement();
-            builder = AlgBuilder.create( statement );
-
-            LogicalDocumentValues values = getLogicalDocValues( builder, sourceIterator.getNextBatch() );
-
-            if ( values.dynamicDocuments.isEmpty() && values.documents.isEmpty() ) {
-                // no values retrieved
-                return;
+                PolyImplementation target = targetStatement.getQueryProcessor().prepareQuery(
+                        AlgRoot.of( insert, Kind.INSERT ),
+                        targetCluster.getTypeFactory().builder().build(),
+                        true,
+                        false,
+                        false );
+                try ( ResultIterator result = target.execute( targetStatement, batchSize ) ) {
+                    while ( result.hasMoreRows() ) {
+                        result.getNextBatch();
+                    }
+                }
             }
-
-            LogicalDocumentModify modify = new LogicalDocumentModify( builder.getCluster().traitSetOf( ModelTrait.DOCUMENT ), to, values, Modify.Operation.INSERT, null, null, null );
-
-            // AlgNode routedModify = RoutingManager.getInstance().getDmlRouter().routeDocumentDml( modify, statement, to, List.of( to.placementId ) );
-
-            PolyImplementation modifyImpl = statement.getQueryProcessor().prepareQuery(
-                    AlgRoot.of( modify, Kind.SELECT ),
-                    modify.getCluster().getTypeFactory().builder().build(),
-                    true,
-                    false,
-                    false );
-
-            final ResultIterator modifyIterator = modifyImpl.execute( statement, batchSize );
-
-            while ( modifyIterator.hasMoreRows() ) {
-                modifyIterator.getNextBatch();
-            }
-        } while ( implementation.hasMoreRows() );
-    }
-
-
-    private LogicalDocumentValues getLogicalDocValues( AlgBuilder builder, List<List<PolyValue>> tuples ) {
-        List<PolyDocument> documents = tuples.stream().map( l -> l.get( 0 ) ).map( PolyValue::asDocument ).toList();
-
-        return new LogicalDocumentValues( builder.getCluster(), builder.getCluster().traitSet(), documents );
+        }
     }
 
 

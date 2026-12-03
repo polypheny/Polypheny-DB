@@ -24,6 +24,7 @@ import lombok.NonNull;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
+import org.polypheny.db.type.entity.PolyString;
 
 @Getter
 public class StringArg implements PolyAlgArg {
@@ -32,6 +33,7 @@ public class StringArg implements PolyAlgArg {
 
     private final String arg;
     private final String alias;
+    private final boolean quoted;
 
 
     public StringArg( String arg ) {
@@ -40,8 +42,19 @@ public class StringArg implements PolyAlgArg {
 
 
     public StringArg( String arg, String alias ) {
+        this( arg, alias, false );
+    }
+
+
+    private StringArg( String arg, String alias, boolean quoted ) {
         this.arg = arg;
         this.alias = alias;
+        this.quoted = quoted;
+    }
+
+
+    public static StringArg quoted( String arg ) {
+        return new StringArg( arg, null, true );
     }
 
 
@@ -56,7 +69,7 @@ public class StringArg implements PolyAlgArg {
         if ( arg == null ) {
             return "";
         }
-        return PolyAlgUtils.appendAlias( arg, alias );
+        return PolyAlgUtils.appendAlias( quoted ? PolyString.of( arg ).toQuotedJson() : arg, alias );
     }
 
 

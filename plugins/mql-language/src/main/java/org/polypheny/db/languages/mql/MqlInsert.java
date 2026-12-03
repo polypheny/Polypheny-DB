@@ -43,7 +43,10 @@ public class MqlInsert extends MqlCollectionStatement {
         } else {
             throw new GenericRuntimeException( "Insert requires either a single document or multiple documents in an array." );
         }
-        this.ordered = getBoolean( options, "ordered" );
+        if ( options != null && options.containsKey( "ordered" ) && !options.isBoolean( "ordered" ) ) {
+            throw new GenericRuntimeException( "The ordered insert option must be a boolean." );
+        }
+        this.ordered = options == null || !options.containsKey( "ordered" ) || options.getBoolean( "ordered" ).getValue();
     }
 
 

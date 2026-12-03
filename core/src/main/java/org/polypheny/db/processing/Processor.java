@@ -105,6 +105,12 @@ public abstract class Processor {
     public abstract List<String> splitStatements( String statements );
 
 
+    /** Whether each statement and its result must finish before the next statement is prepared. */
+    public boolean requiresOrderedStatementExecution() {
+        return false;
+    }
+
+
     /** Whether a parsed statement is a mutation or DDL that returns no result rows. */
     public boolean isUpdateOnly( Node statement ) {
         return statement.isDdl() || Kind.DML.contains( statement.getKind() );

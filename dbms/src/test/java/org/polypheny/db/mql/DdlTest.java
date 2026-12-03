@@ -21,17 +21,20 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.collect.ImmutableList;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.TestHelper.MongoConnection;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.logistic.Pattern;
+import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.webui.models.results.DocResult;
 
 @SuppressWarnings("SqlNoDataSourceInspection")
@@ -182,6 +185,50 @@ public class DdlTest extends MqlTestTemplate {
             execute( String.format( "db.%s.drop()", collectionName ) );
 
             removeStore( placement );
+        }
+    }
+
+
+    @Test
+    public void migratePopulatedCollectionFromHsqldb() throws SQLException {
+        String source = "product_source";
+        // The adapter matrix deploys its selected store under the name "hsqldb".
+        String target = "hsqldb";
+        List<String> products = List.of(
+                "{\"_id\":\"000000000000000000000001\",\"name\":\"Product 1\",\"price\":19.99}",
+                "{\"_id\":\"000000000000000000000002\",\"name\":\"Product 2\",\"price\":22.5}" );
+
+        try ( JdbcConnection connection = new JdbcConnection( true ); Statement statement = connection.getConnection().createStatement() ) {
+            TestHelper.addHsqldb( source, statement );
+            int originalBatchSize = RuntimeConfig.DATA_MIGRATOR_BATCH_SIZE.getInteger();
+            try {
+                execute( "db.createCollection(\"products\").store(\"" + source + "\")" );
+                try {
+                    long namespaceId = Catalog.snapshot().getNamespace( namespace ).orElseThrow().id;
+                    long collectionId = Catalog.snapshot().doc().getCollection( namespaceId, "products" ).orElseThrow().id;
+                    execute( "db.products.insertMany([" + String.join( ",", products ) + "])" );
+
+                    RuntimeConfig.DATA_MIGRATOR_BATCH_SIZE.setInteger( 1 );
+                    execute( "db.products.addPlacement(\"" + target + "\")" );
+                    assertEquals( 2, Catalog.snapshot().alloc().getPlacementsFromLogical( collectionId ).size() );
+                    execute( "db.products.deletePlacement(\"" + source + "\")" );
+                    long targetId = Catalog.snapshot().getAdapter( target ).orElseThrow().id;
+                    assertEquals( List.of( targetId ), Catalog.snapshot().alloc().getPlacementsFromLogical( collectionId ).stream()
+                            .map( placement -> placement.adapterId ).toList() );
+
+                    assertTrue( MongoConnection.checkDocResultSet( execute( "db.products.find({})" ), products, false, true ) );
+                    try ( ResultSet prices = statement.executeQuery( """
+                            SELECT JSON_VALUE(d, 'lax $.name') AS product_name, JSON_VALUE(d, 'lax $.price') AS price
+                            FROM test.products ORDER BY product_name""" ) ) {
+                        TestHelper.checkResultSet( prices, List.of( new Object[]{ "Product 1", "19.99" }, new Object[]{ "Product 2", "22.5" } ) );
+                    }
+                } finally {
+                    execute( "db.products.drop()" );
+                }
+            } finally {
+                RuntimeConfig.DATA_MIGRATOR_BATCH_SIZE.setInteger( originalBatchSize );
+                TestHelper.dropAdapter( source, statement );
+            }
         }
     }
 

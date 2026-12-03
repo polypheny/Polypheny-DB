@@ -27,6 +27,7 @@ import org.polypheny.db.algebra.BiAlg;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
+import org.polypheny.db.schema.trait.ModelTrait;
 
 @EqualsAndHashCode(callSuper = true)
 @Value
@@ -80,9 +81,13 @@ public abstract class Streamer extends BiAlg {
 
     @Override
     protected AlgDataType deriveRowType() {
-        return returningParameters == 0 ? right.getTupleType() : left.getTupleType();
+        return returningParameters == 0 || countsDocumentWrites() ? right.getTupleType() : left.getTupleType();
     }
 
+
+    public boolean countsDocumentWrites() {
+        return returningParameters == 2 && left.getTraitSet().contains( ModelTrait.DOCUMENT );
+    }
 
     public AlgNode getProvider() {
         return left;

@@ -47,6 +47,7 @@ import org.polypheny.db.languages.ParserFactory;
 import org.bson.BsonDocument;
 import org.bson.BsonValue;
 import org.bson.BsonArray;
+import org.bson.BsonBoolean;
 
 import java.io.Reader;
 import java.util.Arrays;
@@ -609,10 +610,12 @@ MqlNode Update_Statement(String collection, String namespace):
 {
     List<BsonValue> docs;
     boolean onlyOne = false;
+    boolean legacyUpdate = false;
 }
 {
     (
         <UPDATE>
+        {legacyUpdate = true;}
         |
         <UPDATE_MANY>
         |
@@ -630,9 +633,11 @@ MqlNode Update_Statement(String collection, String namespace):
                 throw new RuntimeException( "Options for update need to be a document." );
             }
 
-            return new MqlUpdate(getPos(), collection, namespace, docs.get(0).asDocument(), docs.get(1), docs.get(2).asDocument(), onlyOne );
+            BsonDocument options = docs.get(2).asDocument();
+            boolean single = legacyUpdate ? !options.getBoolean("multi", BsonBoolean.FALSE).getValue() : onlyOne;
+            return new MqlUpdate(getPos(), collection, namespace, docs.get(0).asDocument(), docs.get(1), options, single );
         }else if ( docs.size() == 2 ) {
-            return new MqlUpdate(getPos(), collection, namespace, docs.get(0).asDocument(), docs.get(1), null, onlyOne );
+            return new MqlUpdate(getPos(), collection, namespace, docs.get(0).asDocument(), docs.get(1), null, legacyUpdate || onlyOne );
         }else {
             throw new RuntimeException( "An update needs at least a filter and a update document." );
         }
@@ -714,8 +719,10 @@ MqlNode Find_Statement(String collection, String namespace):
             return new MqlFind( getPos(), collection, namespace, docs.get(0), docs.get(1), onlyOne );
         }else if ( docs.size() == 1 ){
             return new MqlFind( getPos(), collection, namespace, docs.get(0), null, onlyOne );
-        }else {
+        }else if ( docs.isEmpty() ){
             return new MqlFind( getPos(), collection, namespace, null, null, onlyOne );
+        }else {
+            throw new RuntimeException("find and findOne accept only a filter and a projection");
         }
 
     }
@@ -756,11 +763,11 @@ MqlNode Find_And_Statement(String collection, String namespace):
     <FIND_ONE_AND_UPDATE> mixed=Bson_Splits()
     {
         if ( mixed.size() == 3 ) {
-            return new MqlFindOneAndUpdate( getPos(), collection, namespace, docs.get(0).asDocument(), docs.get(1), docs.get(2).asDocument());
-        } else if( docs.size() == 2 ){
-            return new MqlFindOneAndUpdate( getPos(), collection, namespace, docs.get(0).asDocument(), docs.get(1), null);
+            return new MqlFindOneAndUpdate( getPos(), collection, namespace, mixed.get(0).asDocument(), mixed.get(1), mixed.get(2).asDocument());
+        } else if( mixed.size() == 2 ){
+            return new MqlFindOneAndUpdate( getPos(), collection, namespace, mixed.get(0).asDocument(), mixed.get(1), null);
         } else {
-            throw new RuntimeException("findOneAndDelete requires a filter document, and an update document");
+            throw new RuntimeException("findOneAndUpdate requires a filter document and an update document");
         }
     }
 }
@@ -780,7 +787,7 @@ MqlNode Insert_Statement( String collection, String namespace ):
     docs=Bson_Splits()
     {
         if ( docs.size() == 2 ){
-            if ( docs.get(1).isDocument() ) {
+            if ( !docs.get(1).isDocument() ) {
                 throw new RuntimeException( "Options need to be a document" );
             }
             return new MqlInsert( getPos(), collection, namespace, docs.get(0), docs.get(1).asDocument() );
@@ -877,6 +884,8 @@ String Literal():
 {
     (
     "\"" t=<IDENTIFIER> "\""
+    |
+    "'" t=<IDENTIFIER> "'"
     |
     t=<IDENTIFIER>
     )

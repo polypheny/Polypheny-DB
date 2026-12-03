@@ -185,7 +185,8 @@ public class QueryParameterizer extends AlgShuttleImpl implements RexVisitor<Rex
                 project.getInput(),
                 Pair.zip( new ArrayList<>( oProject.includes.keySet() ), newProjects ).stream().collect( Collectors.toMap( e -> e.left, e -> e.right ) ),
                 project.excludes,
-                project.adds
+                project.adds,
+                project.findSlices
         );
     }
 
@@ -472,8 +473,9 @@ public class QueryParameterizer extends AlgShuttleImpl implements RexVisitor<Rex
             for ( int i = 0; i < call.operands.size(); i++ ) {
                 RexNode operand = call.operands.get( i );
                 if ( (i == 0 && call.op.getOperatorName() == OperatorName.MQL_EXPR_DOCUMENT)
+                        || (i == 2 && call.op.getOperatorName() == OperatorName.MQL_ELEM_MATCH)
                         || (operand instanceof RexLiteral literal && literal.getPolyType() == PolyType.SYMBOL) ) {
-                    // Keep document field names and symbols as metadata.
+                    // Keep document field names, native element selectors, and symbols as metadata.
                     newOperands.add( operand );
                 } else {
                     newOperands.add( operand.accept( this ) );

@@ -118,12 +118,12 @@ public final class PlanKeys {
 
             attributes( LogicalDocumentScan.class, node -> List.of( entity( node.entity ) ) ),
             attributes( LogicalDocumentFilter.class, node -> List.of( node.condition ) ),
-            attributes( LogicalDocumentProject.class, node -> List.of( node.includes, node.excludes, node.adds ) ),
+            attributes( LogicalDocumentProject.class, node -> Arrays.asList( node.includes, node.excludes, node.adds, node.findSlices ) ),
             attributes( LogicalDocumentSort.class, node -> Arrays.asList( node.collation, node.fieldExps, node.offset, node.fetch ) ),
-            attributes( LogicalDocumentAggregate.class, node -> Arrays.asList( node.getGroup().orElse( null ), laxAggregates( node.aggCalls ) ) ),
+            attributes( LogicalDocumentAggregate.class, node -> Arrays.asList( node.getGroup().orElse( null ), laxAggregates( node.aggCalls ), node.getOutputMode() ) ),
             attributes( LogicalDocumentModify.class, node -> List.of( entity( node.entity ), node.operation, node.updates, node.removes, node.renames, node.streamed ) ),
             attributes( LogicalDocumentValues.class, node -> List.of( node.documents, node.dynamicDocuments ) ),
-            attributes( LogicalDocumentUnwind.class, node -> Collections.singletonList( node.path ) ),
+            attributes( LogicalDocumentUnwind.class, node -> Arrays.asList( node.path, node.preserveNullAndEmptyArrays, node.includeArrayIndex ) ),
             attributes( LogicalDocumentTransformer.class, PlanKeys::transform ),
 
             attributes( LogicalLpgScan.class, node -> List.of( entity( node.entity ) ) ),

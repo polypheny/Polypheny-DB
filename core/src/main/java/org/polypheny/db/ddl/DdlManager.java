@@ -527,7 +527,12 @@ public abstract class DdlManager {
     public abstract void renameTable( LogicalTable table, String newTableName, Statement statement );
 
 
-    public abstract void renameCollection( LogicalCollection collection, String newName, Statement statement );
+    public void renameCollection( LogicalCollection collection, String newName, Statement statement ) {
+        renameCollection( collection, newName, false, statement );
+    }
+
+
+    public abstract void renameCollection( LogicalCollection collection, String newName, boolean dropTarget, Statement statement );
 
 
     /**

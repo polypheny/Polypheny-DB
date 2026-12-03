@@ -26,6 +26,7 @@ import org.polypheny.db.algebra.polyalg.arguments.LaxAggArg;
 import org.polypheny.db.algebra.polyalg.arguments.ListArg;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.algebra.polyalg.arguments.RexArg;
+import org.polypheny.db.algebra.polyalg.arguments.StringArg;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
@@ -38,8 +39,8 @@ public class LogicalDocumentAggregate extends DocumentAggregate {
     /**
      * Subclass of {@link DocumentAggregate} not targeted at any particular engine or calling convention.
      */
-    protected LogicalDocumentAggregate( AlgCluster cluster, AlgTraitSet traits, AlgNode child, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls ) {
-        super( cluster, traits, child, group, aggCalls );
+    protected LogicalDocumentAggregate( AlgCluster cluster, AlgTraitSet traits, AlgNode child, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls, OutputMode outputMode ) {
+        super( cluster, traits, child, group, aggCalls, outputMode );
     }
 
 
@@ -47,7 +48,7 @@ public class LogicalDocumentAggregate extends DocumentAggregate {
      * Creates a LogicalAggregate.
      */
     public static LogicalDocumentAggregate create( final AlgNode input, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls ) {
-        return create_( input, group, aggCalls );
+        return create( input, group, aggCalls, group == null ? OutputMode.GLOBAL : OutputMode.GROUP );
     }
 
 
@@ -55,20 +56,26 @@ public class LogicalDocumentAggregate extends DocumentAggregate {
         RexArg group = args.getArg( "group", RexArg.class );
         ListArg<LaxAggArg> aggs = args.getListArg( "aggs", LaxAggArg.class );
 
-        return create( children.get( 0 ), (RexNameRef) group.getNode(), aggs.map( LaxAggArg::getAgg ) );
+        StringArg outputMode = args.getArg( "outputMode", StringArg.class );
+        AlgNode child = children.get( 0 );
+        RexNameRef groupKey = (RexNameRef) group.getNode();
+        List<LaxAggregateCall> aggCalls = aggs.map( LaxAggArg::getAgg );
+        return outputMode.getArg() == null
+                ? create( child, groupKey, aggCalls )
+                : create( child, groupKey, aggCalls, OutputMode.valueOf( outputMode.getArg() ) );
     }
 
 
-    private static LogicalDocumentAggregate create_( final AlgNode input, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls ) {
+    public static LogicalDocumentAggregate create( final AlgNode input, @Nullable RexNameRef group, List<LaxAggregateCall> aggCalls, OutputMode outputMode ) {
         final AlgCluster cluster = input.getCluster();
         final AlgTraitSet traitSet = cluster.traitSetOf( Convention.NONE ).replace( ModelTrait.DOCUMENT );
-        return new LogicalDocumentAggregate( cluster, traitSet, input, group, aggCalls );
+        return new LogicalDocumentAggregate( cluster, traitSet, input, group, aggCalls, outputMode );
     }
 
 
     @Override
     public AlgNode copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new LogicalDocumentAggregate( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), getGroup().orElse( null ), aggCalls );
+        return new LogicalDocumentAggregate( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), getGroup().orElse( null ), aggCalls, getOutputMode() );
     }
 
 
@@ -86,6 +93,7 @@ public class LogicalDocumentAggregate extends DocumentAggregate {
             args.put( "group", new RexArg( getGroup().get() ) );
         }
         args.put( "aggs", new ListArg<>( aggCalls, LaxAggArg::new ) );
+        args.put( "outputMode", new StringArg( getOutputMode().name() ) );
         return args;
     }
 

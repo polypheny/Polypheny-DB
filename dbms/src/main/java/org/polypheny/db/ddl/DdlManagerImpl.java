@@ -3913,18 +3913,25 @@ public class DdlManagerImpl extends DdlManager {
 
 
     @Override
-    public void renameCollection( LogicalCollection collection, String newName, Statement statement ) {
-        if ( catalog.getSnapshot().rel().getTable( collection.namespaceId, newName ).isPresent() ) {
-            throw new GenericRuntimeException( "An entity with name %s already exists", newName );
-        }
-        // Check if views are dependent from this view
-        //checkViewDependencies( collection );
+    public void renameCollection( LogicalCollection collection, String newName, boolean dropTarget, Statement statement ) {
+        statement.getTransaction().acquireCatalogWriteLock();
+        Snapshot snapshot = catalog.getSnapshot();
+        LogicalCollection source = snapshot.doc().getCollection( collection.namespaceId, collection.name )
+                .filter( current -> current.id == collection.id )
+                .orElseThrow( () -> new GenericRuntimeException( "The collection '%s' does not exist.", collection.name ) );
+        String targetName = adjustNameIfNeeded( newName, source.namespaceId );
+        snapshot.getLogicalEntity( source.namespaceId, targetName ).ifPresent( target -> {
+            if ( target.id == source.id ) {
+                throw new GenericRuntimeException( "Cannot rename a collection to itself." );
+            }
+            if ( !dropTarget || !(target instanceof LogicalCollection targetCollection) || targetCollection.entityType != EntityType.ENTITY ) {
+                throw new GenericRuntimeException( "An entity with name %s already exists.", newName );
+            }
+            dropCollection( targetCollection, statement );
+        } );
 
-        if ( !catalog.getSnapshot().getNamespace( collection.namespaceId ).orElseThrow().caseSensitive ) {
-            newName = newName.toLowerCase();
-        }
-
-        catalog.getLogicalDoc( collection.namespaceId ).renameCollection( collection, newName );
+        catalog.getLogicalDoc( source.namespaceId ).renameCollection( source, targetName );
+        catalog.updateSnapshot();
 
         // Reset plan cache implementation cache & routing cache
         statement.getQueryProcessor().resetCaches();
