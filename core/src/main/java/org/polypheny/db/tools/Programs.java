@@ -92,12 +92,16 @@ import org.polypheny.db.plan.hep.HepMatchOrder;
 import org.polypheny.db.plan.hep.HepPlanner;
 import org.polypheny.db.plan.hep.HepProgram;
 import org.polypheny.db.plan.hep.HepProgramBuilder;
+import org.polypheny.db.plan.volcano.VolcanoPlanner;
 
 
 /**
  * Utilities for creating {@link Program}s.
  */
 public class Programs {
+
+    private static final List<AlgOptRule> JOIN_REORDER_RULES = ImmutableList.of(
+            JoinCommuteRule.INSTANCE, JoinAssociateRule.INSTANCE, JoinPushThroughJoinRule.LEFT, JoinPushThroughJoinRule.RIGHT );
 
     public static final ImmutableList<AlgOptRule> CALC_RULES =
             ImmutableList.of(
@@ -286,7 +290,7 @@ public class Programs {
 
     /**
      * Creates a program that invokes heuristic join-order optimization (via {@link JoinToMultiJoinRule}, {@link MultiJoin} and
-     * {@link LoptOptimizeJoinRule}) if there are 6 or more joins (7 or more relations).
+     * {@link LoptOptimizeJoinRule}) once the given join count is reached.
      */
     public static Program heuristicJoinOrder( final Iterable<? extends AlgOptRule> rules, final boolean bushy, final int minJoinCount ) {
         return ( planner, alg, requiredOutputTraits ) -> {
@@ -295,32 +299,29 @@ public class Programs {
             if ( joinCount < minJoinCount ) {
                 program = ofRules( rules );
             } else {
-                // Create a program that gathers together joins as a MultiJoin.
-                final HepProgram hep = new HepProgramBuilder()
-                        .addRuleInstance( FilterJoinRule.FILTER_ON_JOIN )
-                        .addMatchOrder( HepMatchOrder.BOTTOM_UP )
-                        .addRuleInstance( JoinToMultiJoinRule.INSTANCE )
-                        .build();
-                final Program program1 = of( hep, false, DefaultAlgMetadataProvider.INSTANCE );
-
                 // Create a program that contains a rule to expand a MultiJoin into heuristically ordered joins.
                 // We use the rule set passed in, but remove JoinCommuteRule and JoinPushThroughJoinRule, because they cause exhaustive search.
                 final List<AlgOptRule> list = Lists.newArrayList( rules );
-                list.removeAll(
-                        ImmutableList.of(
-                                JoinCommuteRule.INSTANCE,
-                                JoinAssociateRule.INSTANCE,
-                                JoinPushThroughJoinRule.LEFT,
-                                JoinPushThroughJoinRule.RIGHT ) );
+                list.removeAll( JOIN_REORDER_RULES );
                 list.add( bushy
                         ? MultiJoinOptimizeBushyRule.INSTANCE
                         : LoptOptimizeJoinRule.INSTANCE );
                 final Program program2 = ofRules( list );
 
-                program = sequence( program1, program2 );
+                program = sequence( gatherJoins( DefaultAlgMetadataProvider.INSTANCE ), program2 );
             }
             return program.run( planner, alg, requiredOutputTraits );
         };
+    }
+
+
+    private static Program gatherJoins( AlgMetadataProvider metadataProvider ) {
+        HepProgram hep = new HepProgramBuilder()
+                .addRuleInstance( FilterJoinRule.FILTER_ON_JOIN )
+                .addMatchOrder( HepMatchOrder.BOTTOM_UP )
+                .addRuleInstance( JoinToMultiJoinRule.INSTANCE )
+                .build();
+        return of( hep, false, metadataProvider );
     }
 
 
@@ -357,7 +358,7 @@ public class Programs {
      * Returns the standard program with user metadata provider.
      */
     public static Program standard( AlgMetadataProvider metadataProvider ) {
-        final Program program1 =
+        final Program physical =
                 ( planner, alg, requiredOutputTraits ) -> {
                     planner.setRoot( alg );
 
@@ -374,11 +375,43 @@ public class Programs {
                     return rootAlg3;
                 };
 
+        Program chooseJoinOrder = ( planner, alg, traits ) -> {
+            // Six relations already generate thousands of equivalent join orders.
+            if ( !(planner instanceof VolcanoPlanner volcano) || volcano.isLocked() || AlgOptUtil.countJoins( alg ) < 5 ) {
+                return physical.run( planner, alg, traits );
+            }
+            AlgOptRule lopt = LoptOptimizeJoinRule.INSTANCE;
+            if ( !volcano.isRuleNameAvailable( lopt ) ) {
+                return physical.run( planner, alg, traits );
+            }
+            List<AlgOptRule> previous = planner.getRules();
+            boolean added = planner.addRule( lopt );
+            if ( !added && !previous.contains( lopt ) ) {
+                return physical.run( planner, alg, traits );
+            }
+            List<AlgOptRule> removed = new ArrayList<>();
+            try {
+                AlgNode joined = gatherJoins( metadataProvider ).run( planner, alg, traits );
+                for ( AlgOptRule rule : previous ) {
+                    if ( JOIN_REORDER_RULES.contains( rule ) && planner.removeRule( rule ) ) {
+                        removed.add( rule );
+                    }
+                }
+                return physical.run( planner, joined, traits );
+            } finally {
+                // A statement can optimize multiple routing alternatives with the same planner.
+                if ( added ) {
+                    planner.removeRule( lopt );
+                }
+                removed.forEach( planner::addRule );
+            }
+        };
+
         return sequence(
                 subQuery( metadataProvider ),
                 new DecorrelateProgram(),
                 new TrimFieldsProgram(),
-                program1,
+                chooseJoinOrder,
 
                 // Second planner pass to do physical "tweaks". This the first time that EnumerableCalcRel is introduced.
                 calc( metadataProvider ) );

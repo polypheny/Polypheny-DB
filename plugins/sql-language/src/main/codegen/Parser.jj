@@ -3274,6 +3274,9 @@ List<SqlNode> SelectList() :
         list.add(item);
     }
     (
+        // A column name is a common start of the next item. Keep the full expression
+        // lookahead for other tokens, including JavaCC's expected-token diagnostics.
+        LOOKAHEAD(2, <COMMA> ( <IDENTIFIER> | SelectItem() ))
         <COMMA> item = SelectItem() {
             list.add(item);
         }
@@ -3911,6 +3914,7 @@ SqlNode WhereOpt() :
     SqlNode condition;
 }
 {
+    LOOKAHEAD(2, <WHERE> ( <IDENTIFIER> | Expression(ExprContext.ACCEPT_SUB_QUERY) ))
     <WHERE> condition = Expression(ExprContext.ACCEPT_SUB_QUERY)
     {
         return condition;

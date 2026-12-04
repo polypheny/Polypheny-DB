@@ -1,0 +1,58 @@
+TPC-H Q5, SF1, separate diagnostic run
+Server SHA-256 f76371333b97a6d31a2b689afa076382c5116c7b2f66f842e452f754d86f1801
+Load verified 2026-12-03T12:14:05Z
+Cold execution 3549.587960 ms; 5 reference rows, valid=true
+Statement text and plan match the SF0.01 after variant from tpch-plan-controls.csv.
+
+table,verified_table_count,statistics_at_store_sql_generation
+customer,150000,150000
+lineitem,6001215,5337919
+orders,1500000,279648
+supplier,10000,10000
+nation,25,25
+region,5,5
+
+Plan SHA-256 6d9365072c27462aef9e28fedf677595b1590c9b0c254d74e5a1a0231b6114de
+SQL SHA-256 513fc440eac43a217ff03ea827431103f7061e7989fa0952e7e57e971641ac25
+
+JdbcToEnumerableConverter(model=[RELATIONAL])
+  JdbcSort(model=[RELATIONAL], sort0=[$1], dir0=[DESC])
+    JdbcAggregate(model=[RELATIONAL], group=[{0}], revenue=[$SUM0($1)])
+      JdbcProject(model=[RELATIONAL], n_name=[$7], $f1=[*($2, -(?3:INTEGER, $3))])
+        JdbcJoin(model=[RELATIONAL], condition=[AND(=($15, $5), =($14, $12))], joinType=[inner])
+          JdbcJoin(model=[RELATIONAL], condition=[=($0, $11)], joinType=[inner])
+            JdbcJoin(model=[RELATIONAL], condition=[=($1, $4)], joinType=[inner])
+              JdbcProject(model=[RELATIONAL], l_orderkey=[$0], l_suppkey=[$2], l_extendedprice=[$5], l_discount=[$6])
+                JdbcScan(model=[RELATIONAL], table=[7], layer=[PHYSICAL])
+              JdbcJoin(model=[RELATIONAL], condition=[=($1, $2)], joinType=[inner])
+                JdbcProject(model=[RELATIONAL], s_suppkey=[$0], s_nationkey=[$3])
+                  JdbcScan(model=[RELATIONAL], table=[3], layer=[PHYSICAL])
+                JdbcJoin(model=[RELATIONAL], condition=[=($2, $3)], joinType=[inner])
+                  JdbcProject(model=[RELATIONAL], n_nationkey=[$0], n_name=[$1], n_regionkey=[$2])
+                    JdbcScan(model=[RELATIONAL], table=[0], layer=[PHYSICAL])
+                  JdbcProject(model=[RELATIONAL], r_regionkey=[$0], r_name=[$1])
+                    JdbcFilter(model=[RELATIONAL], condition=[=($1, ?0:VARCHAR)])
+                      JdbcScan(model=[RELATIONAL], table=[1], layer=[PHYSICAL])
+            JdbcProject(model=[RELATIONAL], o_orderkey=[$0], o_custkey=[$1], o_orderdate=[$4])
+              JdbcFilter(model=[RELATIONAL], condition=[AND(>=($4, ?1:DATE), <($4, +(?2:DATE, 12-0:INTERVAL YEAR)))])
+                JdbcScan(model=[RELATIONAL], table=[6], layer=[PHYSICAL])
+          JdbcProject(model=[RELATIONAL], c_custkey=[$0], c_nationkey=[$3])
+            JdbcScan(model=[RELATIONAL], table=[5], layer=[PHYSICAL])
+
+SELECT "t1"."n_name", COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) AS "revenue"
+FROM (SELECT "col45" AS "l_orderkey", "col47" AS "l_suppkey", "col50" AS "l_extendedprice", "col51" AS "l_discount"
+FROM "PUBLIC"."tab7") AS "t"
+INNER JOIN ((SELECT "col16" AS "s_suppkey", "col19" AS "s_nationkey"
+FROM "PUBLIC"."tab3") AS "t0"
+INNER JOIN ((SELECT "col0" AS "n_nationkey", "col1" AS "n_name", "col2" AS "n_regionkey"
+FROM "PUBLIC"."tab0") AS "t1"
+INNER JOIN (SELECT "col4" AS "r_regionkey", "col5" AS "r_name"
+FROM "PUBLIC"."tab1"
+WHERE "col5" = CAST(? AS VARCHAR(25))) AS "t3" ON "t1"."n_regionkey" = "t3"."r_regionkey") ON "t0"."s_nationkey" = "t1"."n_nationkey") ON "t"."l_suppkey" = "t0"."s_suppkey"
+INNER JOIN (SELECT "col36" AS "o_orderkey", "col37" AS "o_custkey", "col40" AS "o_orderdate"
+FROM "PUBLIC"."tab6"
+WHERE "col40" >= CAST(? AS DATE) AND "col40" < (CAST(? AS DATE) + INTERVAL '1' YEAR)) AS "t5" ON "t"."l_orderkey" = "t5"."o_orderkey"
+INNER JOIN (SELECT "col28" AS "c_custkey", "col31" AS "c_nationkey"
+FROM "PUBLIC"."tab5") AS "t6" ON "t0"."s_nationkey" = "t6"."c_nationkey" AND "t5"."o_custkey" = "t6"."c_custkey"
+GROUP BY "t1"."n_name"
+ORDER BY COALESCE(SUM("t"."l_extendedprice" * (CAST(? AS INTEGER) - "t"."l_discount")), 0) DESC

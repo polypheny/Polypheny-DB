@@ -37,8 +37,8 @@ package org.polypheny.db.algebra.metadata;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.LinkedListMultimap;
 import com.google.common.collect.Multimap;
-import com.google.common.collect.Ordering;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -83,7 +83,6 @@ import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexProgram;
 import org.polypheny.db.util.BuiltInMethod;
-import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Util;
 
 
@@ -328,58 +327,45 @@ public class AlgMdCollation implements MetadataHandler<BuiltInMetadata.Collation
         Util.discard( mq ); // for future use
         final List<AlgCollation> list = new ArrayList<>();
         final int n = rowType.getFieldCount();
-        final List<Pair<AlgFieldCollation, Ordering<List<RexLiteral>>>> pairs = new ArrayList<>();
-        outer:
+        BitSet ties = new BitSet();
+        BitSet nextTies = new BitSet();
         for ( int i = 0; i < n; i++ ) {
-            pairs.clear();
+            final List<AlgFieldCollation> keys = new ArrayList<>();
             for ( int j = i; j < n; j++ ) {
-                final AlgFieldCollation fieldCollation = new AlgFieldCollation( j );
-                Ordering<List<RexLiteral>> comparator = comparator( fieldCollation );
-                Ordering<List<RexLiteral>> ordering;
-                if ( pairs.isEmpty() ) {
-                    ordering = comparator;
-                } else {
-                    ordering = Util.last( pairs ).right.compound( comparator );
-                }
-                pairs.add( Pair.of( fieldCollation, ordering ) );
-                if ( !ordering.isOrdered( tuples ) ) {
+                // A new key only needs to order neighbors tied on the accepted prefix.
+                nextTies.clear();
+                if ( !orderedWithinTies( tuples, j, j == i ? null : ties, nextTies ) ) {
                     if ( j == i ) {
-                        continue outer;
+                        break;
                     }
-                    pairs.remove( pairs.size() - 1 );
+                    continue;
                 }
+                keys.add( new AlgFieldCollation( j ) );
+                BitSet previous = ties;
+                ties = nextTies;
+                nextTies = previous;
             }
-            if ( !pairs.isEmpty() ) {
-                list.add( AlgCollations.of( Pair.left( pairs ) ) );
+            if ( !keys.isEmpty() ) {
+                list.add( AlgCollations.of( keys ) );
             }
         }
         return list;
     }
 
 
-    private static Ordering<List<RexLiteral>> comparator( AlgFieldCollation fieldCollation ) {
-        final int nullComparison = fieldCollation.nullDirection.nullComparison;
-        final int x = fieldCollation.getFieldIndex();
-        switch ( fieldCollation.direction ) {
-            case ASCENDING:
-                return new Ordering<>() {
-                    @Override
-                    public int compare( List<RexLiteral> o1, List<RexLiteral> o2 ) {
-                        final Comparable<?> c1 = o1.get( x ).getValue();
-                        final Comparable<?> c2 = o2.get( x ).getValue();
-                        return AlgFieldCollation.compare( c1, c2, nullComparison );
-                    }
-                };
-            default:
-                return new Ordering<>() {
-                    @Override
-                    public int compare( List<RexLiteral> o1, List<RexLiteral> o2 ) {
-                        final Comparable<?> c1 = o1.get( x ).getValue();
-                        final Comparable<?> c2 = o2.get( x ).getValue();
-                        return AlgFieldCollation.compare( c2, c1, -nullComparison );
-                    }
-                };
+    private static boolean orderedWithinTies( List<? extends List<RexLiteral>> tuples, int field, BitSet ties, BitSet nextTies ) {
+        for ( int row = ties == null ? 1 : ties.nextSetBit( 1 ); row >= 0 && row < tuples.size();
+                row = ties == null ? row + 1 : ties.nextSetBit( row + 1 ) ) {
+            int order = AlgFieldCollation.compare( tuples.get( row - 1 ).get( field ).getValue(), tuples.get( row ).get( field ).getValue(),
+                    AlgFieldCollation.Direction.ASCENDING.defaultNullDirection().nullComparison );
+            if ( order > 0 ) {
+                return false;
+            }
+            if ( order == 0 ) {
+                nextTies.set( row );
+            }
         }
+        return true;
     }
 
 

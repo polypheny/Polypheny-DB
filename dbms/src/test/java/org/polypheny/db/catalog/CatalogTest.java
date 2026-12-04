@@ -18,6 +18,7 @@ package org.polypheny.db.catalog;
 
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.collect.ImmutableList;
@@ -26,8 +27,10 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.PatternSyntaxException;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,6 +38,9 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.catalog.entity.LogicalAdapter;
+import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
+import org.polypheny.db.catalog.logistic.Pattern;
+import org.polypheny.db.catalog.snapshot.Snapshot;
 
 
 @SuppressWarnings({ "SqlDialectInspection", "SqlNoDataSourceInspection" })
@@ -166,6 +172,12 @@ public class CatalogTest {
             TestHelper.checkResultSet(
                     connection.getMetaData().getTables( "APP", "schema1", null, null ),
                     ImmutableList.of( table1, table2 ) );
+            TestHelper.checkResultSet(
+                    connection.getMetaData().getTables( "APP", "schema1", "tabl_1", null ),
+                    ImmutableList.of( table1 ) );
+            long namespace = Catalog.snapshot().getNamespace( "schema1" ).orElseThrow().id;
+            assertThrows( PatternSyntaxException.class, () -> Catalog.snapshot().rel().getTables( namespace, Pattern.of( "[" ) ) );
+            assertEquals( List.of(), Catalog.snapshot().rel().getTables( -1L, Pattern.of( "[" ) ) );
         }
     }
 
@@ -221,6 +233,13 @@ public class CatalogTest {
             TestHelper.checkResultSet(
                     connection.getMetaData().getExportedKeys( "APP", "schema1", "table1" ),
                     ImmutableList.of( foreignKeys ) );
+            Snapshot snapshot = Catalog.snapshot();
+            long namespace = snapshot.getNamespace( "schema1" ).orElseThrow().id;
+            long child = snapshot.rel().getTable( namespace, "table2" ).orElseThrow().id;
+            List<LogicalForeignKey> imported = snapshot.rel().getForeignKeys( child );
+            assertEquals( List.of( "fk_id" ), imported.stream().map( key -> key.name ).toList() );
+            assertThrows( UnsupportedOperationException.class, imported::clear );
+            assertEquals( List.of(), snapshot.rel().getForeignKeys( -1L ) );
         }
     }
 

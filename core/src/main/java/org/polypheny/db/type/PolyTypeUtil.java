@@ -355,8 +355,7 @@ public abstract class PolyTypeUtil {
      * @return true if type is a LOB of some kind
      */
     public static boolean isLob( AlgDataType type ) {
-        // TODO jvs 9-Dec-2004:  once we support LOB types
-        return false;
+        return type.getPolyType() == PolyType.TEXT;
     }
 
 
@@ -416,6 +415,20 @@ public abstract class PolyTypeUtil {
             case TINYINT, SMALLINT, INTEGER, BIGINT, DECIMAL -> true;
             default -> false;
         };
+    }
+
+
+    /**
+     * Whether converting between two exact numeric types can round or overflow.
+     */
+    public static boolean losesExactNumericPrecision( AlgDataType source, AlgDataType target ) {
+        if ( !isExactNumeric( source ) || !isExactNumeric( target ) ) {
+            return false;
+        }
+        int sourceDigits = source.getPrecision() - source.getScale();
+        int targetDigits = target.getPrecision() - target.getScale();
+        return source.getScale() > target.getScale() || sourceDigits > targetDigits
+                || (sourceDigits == targetDigits && isDecimal( source ) && !isDecimal( target ));
     }
 
 
@@ -1062,6 +1075,44 @@ public abstract class PolyTypeUtil {
             return false;
         }
         return charset.name().startsWith( "UTF" );
+    }
+
+
+    /** Maximum length after a full Unicode case mapping, in code points. */
+    public static int caseMappingPrecision( int precision ) {
+        return precision < 0 || precision > Integer.MAX_VALUE / 3 ? AlgDataType.PRECISION_NOT_SPECIFIED : 3 * precision;
+    }
+
+
+    /** Maximum value length, including possible expansion of a case-mapped CHAR. */
+    public static int maxStringPrecision( AlgDataType type ) {
+        int precision = type.getPrecision();
+        return type instanceof BasicPolyType basic && basic.isCaseMappedChar() ? caseMappingPrecision( precision ) : precision;
+    }
+
+
+    /** Comparison width for a case mapping whose result exceeds the maximum declarable CHAR width. */
+    public static AlgDataType wideCaseComparisonType( AlgDataTypeFactory factory, List<AlgDataType> operands ) {
+        int max = factory.getTypeSystem().getMaxPrecision( PolyType.CHAR );
+        int width = 0;
+        for ( AlgDataType operand : operands ) {
+            if ( operand.getPolyType() != PolyType.CHAR && operand.getPolyType() != PolyType.VARCHAR ) {
+                return null;
+            }
+            if ( operand instanceof BasicPolyType basic && basic.isCaseMappedChar() ) {
+                width = Math.max( width, maxStringPrecision( operand ) );
+            }
+        }
+        if ( max < 0 || width <= max ) {
+            return null;
+        }
+        AlgDataType common = factory.leastRestrictive( operands );
+        // Only the intermediate comparison pads to this width. Declared column and explicit cast limits still apply.
+        AlgDataType result = common.getPolyType() == PolyType.CHAR
+                ? new BasicPolyType( factory.getTypeSystem(), PolyType.CHAR, width )
+                : factory.createPolyType( PolyType.VARCHAR, AlgDataType.PRECISION_NOT_SPECIFIED );
+        result = factory.createTypeWithCharsetAndCollation( result, common.getCharset(), common.getCollation() );
+        return factory.createTypeWithNullability( result, common.isNullable() );
     }
 
 

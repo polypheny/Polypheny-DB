@@ -82,11 +82,6 @@ public class RelAdapterCatalog extends AdapterCatalog {
     }
 
 
-    public void addColumn( PhysicalColumn column ) {
-        fields.put( Pair.of( column.allocId, column.id ), column );
-    }
-
-
     public PhysicalTable getTable( long id ) {
         return getPhysical( id ).unwrapOrThrow( PhysicalTable.class );
     }

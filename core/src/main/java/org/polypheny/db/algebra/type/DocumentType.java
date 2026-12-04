@@ -21,6 +21,7 @@ import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import lombok.Data;
@@ -172,9 +173,10 @@ public class DocumentType implements AlgDataType, AlgDataTypeFamily {
     @Override
     public AlgDataTypeField getField( String fieldName, boolean caseSensitive, boolean elideRecord ) {
         // everything we ask a document for is there
-        int index = getFieldNames().indexOf( fieldName );
-        if ( index >= 0 ) {
-            return getFields().get( index );
+        for ( AlgDataTypeField field : getFields() ) {
+            if ( Objects.equals( fieldName, field.getName() ) ) {
+                return field;
+            }
         }
         AlgDataTypeFieldImpl added = new AlgDataTypeFieldImpl( -1L, fieldName, getFieldCount(), new DocumentType() );
         fixed.add( added );

@@ -197,7 +197,11 @@ public class StatementProcessor {
         String query = piStatement.getQuery();
 
         Processor queryProcessor = transaction.getProcessor( queryLanguage );
-        Node parsed = queryProcessor.parse( query ).get( 0 );
+        List<? extends Node> nodes = queryProcessor.parse( query );
+        Node parsed = nodes.get( 0 );
+        if ( piStatement instanceof PIPreparedIndexedStatement indexed && nodes.size() == 1 ) {
+            indexed.setSyntaxFactory( queryProcessor.prepareIndexedSyntax( query, parsed ) );
+        }
         // It is important not to add default values for missing fields in insert statements. If we did this, the
         // JDBC driver would expect more parameter fields than there actually are in the query.
         Pair<Node, AlgDataType> validated = queryProcessor.validate( transaction, parsed, false );

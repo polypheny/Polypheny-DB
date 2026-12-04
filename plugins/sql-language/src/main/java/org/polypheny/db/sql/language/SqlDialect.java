@@ -100,6 +100,7 @@ public class SqlDialect {
     String identifierQuoteString;
     String identifierEndQuoteString;
     String identifierEscapedQuote;
+    private final boolean literalIdentifierQuote;
     @NonNull
     AlgDataTypeSystem dataTypeSystem;
 
@@ -131,6 +132,7 @@ public class SqlDialect {
                 identifierQuoteString == null
                         ? null
                         : this.identifierEndQuoteString + this.identifierEndQuoteString;
+        this.literalIdentifierQuote = "\"".equals( identifierEndQuoteString ) || "`".equals( identifierEndQuoteString ) || "]".equals( identifierEndQuoteString );
     }
 
 
@@ -185,7 +187,7 @@ public class SqlDialect {
         if ( identifierQuoteString == null ) {
             return val; // quoting is not supported
         }
-        String val2 = val.replaceAll( identifierEndQuoteString, identifierEscapedQuote );
+        String val2 = escapeIdentifier( val );
         return identifierQuoteString + val2 + identifierEndQuoteString;
     }
 
@@ -205,11 +207,19 @@ public class SqlDialect {
             buf.append( val ); // quoting is not supported
             return buf;
         }
-        String val2 = val.replaceAll( identifierEndQuoteString, identifierEscapedQuote );
+        String val2 = escapeIdentifier( val );
         buf.append( identifierQuoteString );
         buf.append( val2 );
         buf.append( identifierEndQuoteString );
         return buf;
+    }
+
+
+    private String escapeIdentifier( String val ) {
+        // Preserve the replacement rules of custom dialects that supply regex metacharacters.
+        return literalIdentifierQuote
+                ? val.replace( identifierEndQuoteString, identifierEscapedQuote )
+                : val.replaceAll( identifierEndQuoteString, identifierEscapedQuote );
     }
 
 
@@ -555,6 +565,11 @@ public class SqlDialect {
     }
 
 
+    public boolean prefersPrimaryKeyLookupJoin() {
+        return false;
+    }
+
+
     /**
      * Rewrite SINGLE_VALUE into expression based on database variants
      * E.g. HSQLDB, MYSQL, ORACLE, etc
@@ -816,6 +831,12 @@ public class SqlDialect {
      * Some databases handle UTC time incorrectly and shift the time by the timezone offset.
      */
     public boolean handlesUtcIncorrectly() {
+        return false;
+    }
+
+
+    /** Whether TIME values must cross the JDBC boundary as text to preserve fractional seconds. */
+    public boolean useTextForTime() {
         return false;
     }
 

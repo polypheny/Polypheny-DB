@@ -19,8 +19,8 @@ package org.polypheny.db.partition;
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationPartition;
@@ -108,52 +108,61 @@ public class RangePartitionManager extends AbstractPartitionManager {
             throw new GenericRuntimeException( "Partition Qualifiers are empty '" + partitionGroupQualifiers + "'" );
         }
 
-        // Check if range is overlapping
-        for ( int i = 0; i < partitionGroupQualifiers.size(); i++ ) {
-
-            int lowerBound = Integer.parseInt( partitionGroupQualifiers.get( i ).get( 0 ) );
-            int upperBound = Integer.parseInt( partitionGroupQualifiers.get( i ).get( 1 ) );
-
-            // Check
-            if ( upperBound < lowerBound ) {
-                int temp = upperBound;
-                upperBound = lowerBound;
-                lowerBound = temp;
-
-                // Rearrange List values lower < upper
-                partitionGroupQualifiers.set( i, Stream.of( partitionGroupQualifiers.get( i ).get( 1 ), partitionGroupQualifiers.get( i ).get( 0 ) ).toList() );
-
-            } else if ( upperBound == lowerBound ) {
-                throw new GenericRuntimeException( "No Range specified. Lower and upper bound are equal:" + lowerBound + " = " + upperBound );
+        Range[] ranges = new Range[partitionGroupQualifiers.size()];
+        for ( int i = 0; i < ranges.length; i++ ) {
+            List<String> qualifiers = partitionGroupQualifiers.get( i );
+            int first = Integer.parseInt( qualifiers.get( 0 ) );
+            int second = Integer.parseInt( qualifiers.get( 1 ) );
+            if ( first == second ) {
+                throw new GenericRuntimeException( "No Range specified. Lower and upper bound are equal:" + first + " = " + second );
             }
-
-            for ( int k = i; k < partitionGroupQualifiers.size() - 1; k++ ) {
-                int contestingLowerBound = Integer.parseInt( partitionGroupQualifiers.get( k + 1 ).get( 0 ) );
-                int contestingUpperBound = Integer.parseInt( partitionGroupQualifiers.get( k + 1 ).get( 1 ) );
-
-                if ( contestingUpperBound < contestingLowerBound ) {
-                    int temp = contestingUpperBound;
-                    contestingUpperBound = contestingLowerBound;
-                    contestingLowerBound = temp;
-
-                    List<String> list = Stream.of( partitionGroupQualifiers.get( k + 1 ).get( 1 ), partitionGroupQualifiers.get( k + 1 ).get( 0 ) )
-                            .toList();
-                    partitionGroupQualifiers.set( k + 1, list );
-
-                } else if ( contestingUpperBound == contestingLowerBound ) {
-                    throw new GenericRuntimeException( "No Range specified. Lower and upper bound are equal:" + contestingLowerBound + " = " + contestingUpperBound );
-                }
-
-                // Check if they are overlapping
-                if ( lowerBound <= contestingUpperBound && upperBound >= contestingLowerBound ) {
-                    throw new GenericRuntimeException( "Several ranges are overlapping: [" + lowerBound + " - " + upperBound + "] and [" + contestingLowerBound + " - " + contestingUpperBound + "] You need to specify distinct ranges." );
-                }
-
+            if ( first > second ) {
+                partitionGroupQualifiers.set( i, List.of( qualifiers.get( 1 ), qualifiers.get( 0 ) ) );
             }
+            ranges[i] = new Range( Math.min( first, second ), Math.max( first, second ), i );
+            // Preserve the first range's diagnostics before attempting to parse later qualifiers.
+            if ( i > 0 && ranges[0].overlaps( ranges[i] ) ) {
+                throw ranges[0].overlapError( ranges[i] );
+            }
+        }
 
+        Range[] ordered = ranges.clone();
+        Arrays.sort( ordered, Comparator.comparingInt( Range::lower ) );
+        int firstConflict = ranges.length;
+        int maxUpper = Integer.MIN_VALUE;
+        for ( int i = 0; i < ordered.length; i++ ) {
+            Range current = ordered[i];
+            // A prior interval reaches this start, or the next interval starts before this end.
+            if ( maxUpper >= current.lower || (i + 1 < ordered.length && ordered[i + 1].lower <= current.upper) ) {
+                firstConflict = Math.min( firstConflict, current.ordinal );
+            }
+            maxUpper = Math.max( maxUpper, current.upper );
+        }
+        // Report the same first conflicting pair as a scan in definition order.
+        if ( firstConflict < ranges.length ) {
+            Range first = ranges[firstConflict];
+            for ( int i = firstConflict + 1; i < ranges.length; i++ ) {
+                if ( first.overlaps( ranges[i] ) ) {
+                    throw first.overlapError( ranges[i] );
+                }
+            }
         }
 
         return partitionGroupQualifiers;
+    }
+
+
+    private record Range( int lower, int upper, int ordinal ) {
+
+        boolean overlaps( Range other ) {
+            return lower <= other.upper && other.lower <= upper;
+        }
+
+
+        GenericRuntimeException overlapError( Range other ) {
+            return new GenericRuntimeException( "Several ranges are overlapping: [" + lower + " - " + upper + "] and [" + other.lower + " - " + other.upper + "] You need to specify distinct ranges." );
+        }
+
     }
 
 

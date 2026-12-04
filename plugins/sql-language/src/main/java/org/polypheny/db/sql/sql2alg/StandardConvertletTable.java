@@ -424,13 +424,20 @@ public class StandardConvertletTable extends ReflectiveConvertletTable {
 
 
     private static List<RexNode> convertExpressionList( SqlRexContext cx, List<SqlNode> nodes, PolyOperandTypeChecker.Consistency consistency ) {
+        return convertExpressionList( cx, nodes, consistency, false );
+    }
+
+
+    private static List<RexNode> convertExpressionList( SqlRexContext cx, List<SqlNode> nodes, PolyOperandTypeChecker.Consistency consistency, boolean comparison ) {
         final List<RexNode> exprs = new ArrayList<>();
         for ( SqlNode node : nodes ) {
             exprs.add( cx.convertExpression( node ) );
         }
         if ( exprs.size() > 1 ) {
-            final AlgDataType type = consistentType( cx, consistency, RexUtil.types( exprs ) );
-            if ( type != null ) {
+            final List<AlgDataType> operandTypes = RexUtil.types( exprs );
+            final AlgDataType wideComparison = comparison ? PolyTypeUtil.wideCaseComparisonType( cx.getTypeFactory(), operandTypes ) : null;
+            final AlgDataType type = wideComparison != null ? wideComparison : consistentType( cx, consistency, operandTypes );
+            if ( type != null && !(comparison && operandTypes.stream().anyMatch( source -> PolyTypeUtil.losesExactNumericPrecision( source, type ) )) ) {
                 final List<RexNode> oldExprs = Lists.newArrayList( exprs );
                 exprs.clear();
                 for ( RexNode expr : oldExprs ) {
@@ -825,7 +832,7 @@ public class StandardConvertletTable extends ReflectiveConvertletTable {
                     List.of( target, rexBuilder.makeLiteral( ((SqlIdentifier) call.operand( 1 )).names.get( 0 ) ) ) );
         }
 
-        final List<RexNode> exprs = convertExpressionList( cx, operands, consistency );
+        final List<RexNode> exprs = convertExpressionList( cx, operands, consistency, Kind.COMPARISON.contains( op.getKind() ) );
         AlgDataType type;
         if ( call.getOperator() instanceof SqlItemOperator ) {
             //taking the type from the sql validation instead. This one will be correct, because it looks at chained itemOperators as well. E.g. a[1][1:1][1] should return the array type

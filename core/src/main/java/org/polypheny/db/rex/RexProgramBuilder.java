@@ -36,9 +36,11 @@ package org.polypheny.db.rex;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import lombok.Getter;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -418,18 +420,19 @@ public class RexProgramBuilder {
 
 
     private void generateMissingNames() {
-        int i = -1;
-        int j = 0;
-        for ( String projectName : projectNameList ) {
-            ++i;
-            if ( projectName == null ) {
-                while ( true ) {
-                    final String candidateName = "$" + j++;
-                    if ( !projectNameList.contains( candidateName ) ) {
-                        projectNameList.set( i, candidateName );
-                        break;
-                    }
-                }
+        int firstMissing = projectNameList.indexOf( null );
+        if ( firstMissing < 0 ) {
+            return;
+        }
+        Set<String> explicitNames = new HashSet<>( projectNameList );
+        int ordinal = 0;
+        for ( int i = firstMissing; i < projectNameList.size(); i++ ) {
+            if ( projectNameList.get( i ) == null ) {
+                String candidate;
+                do {
+                    candidate = "$" + ordinal++;
+                } while ( explicitNames.contains( candidate ) );
+                projectNameList.set( i, candidate );
             }
         }
     }

@@ -17,9 +17,13 @@
 package org.polypheny.db.adapter.file;
 
 
+import com.google.common.collect.Iterables;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.Getter;
 import lombok.Setter;
 import org.apache.calcite.linq4j.tree.Expression;
@@ -144,12 +148,18 @@ public interface FileAlg extends AlgNode {
                 return null;
             } else {
                 Value[] projectionMapping = new Value[project.size()];
+                Collection<String> columns = fileTable.getColumnIdNames().values();
+                Map<String, Integer> positions = new HashMap<>();
+                if ( project.size() > 1 ) {
+                    int index = 0;
+                    for ( String name : columns ) {
+                        positions.putIfAbsent( name, index++ );
+                    }
+                }
                 for ( int i = 0; i < project.size(); i++ ) {
                     String ithProject = project.get( i );
-                    if ( ithProject.contains( "." ) ) {
-                        ithProject = ithProject.substring( ithProject.lastIndexOf( "." ) + 1 );
-                    }
-                    int indexOf = new ArrayList<>( fileTable.getColumnIdNames().values() ).indexOf( ithProject );
+                    String name = ithProject.substring( ithProject.lastIndexOf( '.' ) + 1 );
+                    int indexOf = project.size() == 1 ? Iterables.indexOf( columns, name::equals ) : positions.getOrDefault( name, -1 );
                     if ( indexOf == -1 ) {
                         throw new GenericRuntimeException( "Could not perform the projection." );
                     }
@@ -161,7 +171,8 @@ public interface FileAlg extends AlgNode {
 
 
         public Expression getProjectExpressions() {
-            return getProjectionMapping() == null ? Expressions.constant( null ) : EnumUtils.constantArrayList( Arrays.stream( getProjectionMapping() ).map( Expressible::asExpression ).toList(), Value.class );
+            Value[] mapping = getProjectionMapping();
+            return mapping == null ? Expressions.constant( null ) : EnumUtils.constantArrayList( Arrays.stream( mapping ).map( Expressible::asExpression ).toList(), Value.class );
         }
 
 

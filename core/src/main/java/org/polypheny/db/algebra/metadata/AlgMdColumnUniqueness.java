@@ -290,6 +290,20 @@ public class AlgMdColumnUniqueness implements MetadataHandler<BuiltInMetadata.Co
         if ( alg.tuples.size() < 2 ) {
             return true;
         }
+        if ( columns.isEmpty() ) {
+            return false;
+        }
+        if ( columns.cardinality() == 1 ) {
+            final int column = columns.nextSetBit( 0 );
+            final Set<Comparable> seen = new HashSet<>();
+            for ( ImmutableList<RexLiteral> tuple : alg.tuples ) {
+                final RexLiteral literal = tuple.get( column );
+                if ( !seen.add( literal.isNull() ? NullSentinel.INSTANCE : literal.getValue() ) ) {
+                    return false;
+                }
+            }
+            return true;
+        }
         final Set<List<Comparable>> set = new HashSet<>();
         final List<Comparable> values = new ArrayList<>();
         for ( ImmutableList<RexLiteral> tuple : alg.tuples ) {

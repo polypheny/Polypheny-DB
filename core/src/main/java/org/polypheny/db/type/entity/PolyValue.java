@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
@@ -186,9 +187,8 @@ public abstract class PolyValue implements Expressible, Comparable<PolyValue>, P
                     .addDeserializer( PolyGeometry.class, new PolyGeometryDeserializer() )
             )
             .build();
-    @JsonIgnore
     // used internally to serialize into binary format
-    public static BinarySerializer<PolyValue> serializer = SerializerFactory.builder()
+    private static final BinarySerializer<PolyValue> DEFAULT_SERIALIZER = SerializerFactory.builder()
             .with( PolyInteger.class, ctx -> new PolyIntegerSerializerDef() )
             .with( PolyValue.class, ctx -> new PolyValueSerializerDef() )
             .with( PolyString.class, ctx -> new PolyStringSerializerDef() )
@@ -207,6 +207,9 @@ public abstract class PolyValue implements Expressible, Comparable<PolyValue>, P
             .with( PolyLong.class, ctx -> new PolyLongSerializerDef() )
             .with( PolyGeometry.class, ctx -> new PolyGeometrySerializerDef() )
             .build().create( CLASS_LOADER, PolyValue.class );
+
+    @JsonIgnore
+    public static BinarySerializer<PolyValue> serializer = DEFAULT_SERIALIZER;
 
 
     static {
@@ -339,6 +342,14 @@ public abstract class PolyValue implements Expressible, Comparable<PolyValue>, P
         }
 
         return typeFactory.createPolyType( type );
+    }
+
+
+    /** Reader for typed JSON written by a store, where a string can be as long as a stored value. */
+    public static ObjectReader storedValueReader( Class<? extends PolyValue> valueClass ) {
+        var factory = JSON_WRAPPER.getFactory().copy();
+        factory.setStreamReadConstraints( factory.streamReadConstraints().rebuild().maxStringLength( Integer.MAX_VALUE ).build() );
+        return JSON_WRAPPER.readerFor( valueClass ).with( factory );
     }
 
 
@@ -593,6 +604,24 @@ public abstract class PolyValue implements Expressible, Comparable<PolyValue>, P
     @Override
     public String serialize() {
         return PolySerializable.serialize( serializer, this );
+    }
+
+
+    public int serializationBufferSize( BinarySerializer<?> encoder ) {
+        if ( encoder != DEFAULT_SERIALIZER ) {
+            return BUFFER_SIZE;
+        }
+        if ( this instanceof PolyString text ) {
+            // Subclass tag, nullable length prefix, and at most three UTF-8 bytes per UTF-16 code unit.
+            int length = text.value == null ? 0 : text.value.length();
+            return (int) Math.min( BUFFER_SIZE, 8L + 3L * length );
+        }
+        // Includes tag, null marker, and the decimal text used by the floating-point serializers.
+        if ( this instanceof PolyBoolean || this instanceof PolyInteger || this instanceof PolyLong
+                || this instanceof PolyFloat || this instanceof PolyDouble || this instanceof PolyNull ) {
+            return Math.min( BUFFER_SIZE, 64 );
+        }
+        return BUFFER_SIZE;
     }
 
 

@@ -20,7 +20,9 @@ package org.polypheny.db.processing;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.PolyImplementation;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.constant.Kind;
@@ -45,6 +47,12 @@ import org.polypheny.db.util.Pair;
 public abstract class Processor {
 
     public abstract List<? extends Node> parse( String query );
+
+
+    /** Optionally retain syntax for an indexed prepared statement. Each call must return a fresh, unvalidated tree. */
+    public @Nullable Supplier<Node> prepareIndexedSyntax( String query, Node parsed ) {
+        return null;
+    }
 
 
     public PreparedNamedQuery prepareNamedQuery( String query ) {

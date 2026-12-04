@@ -41,13 +41,15 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.function.Function;
 import lombok.Getter;
 import org.apache.calcite.linq4j.tree.Expressions;
+import org.polypheny.db.adapter.jdbc.JdbcScan;
 import org.polypheny.db.adapter.jdbc.JdbcTable;
 import org.polypheny.db.adapter.jdbc.rel2sql.SqlImplementor.Result;
 import org.polypheny.db.algebra.AlgFieldCollation;
@@ -55,6 +57,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgProducingVisitor;
 import org.polypheny.db.algebra.constant.JoinConditionType;
 import org.polypheny.db.algebra.constant.JoinType;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.Aggregate;
 import org.polypheny.db.algebra.core.AggregateCall;
 import org.polypheny.db.algebra.core.Calc;
@@ -63,6 +66,7 @@ import org.polypheny.db.algebra.core.Filter;
 import org.polypheny.db.algebra.core.Intersect;
 import org.polypheny.db.algebra.core.Join;
 import org.polypheny.db.algebra.core.JoinAlgType;
+import org.polypheny.db.algebra.core.JoinInfo;
 import org.polypheny.db.algebra.core.Match;
 import org.polypheny.db.algebra.core.Minus;
 import org.polypheny.db.algebra.core.Project;
@@ -75,10 +79,14 @@ import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
+import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.nodes.Node;
+import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexDynamicParam;
+import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexLocalRef;
 import org.polypheny.db.rex.RexNode;
@@ -166,6 +174,12 @@ public abstract class AlgToSqlConverter extends SqlImplementor implements AlgPro
 
 
     public Result visit( Join e ) {
+        if ( dialect.prefersPrimaryKeyLookupJoin() && e.getJoinType() == JoinAlgType.INNER && e.getVariablesSet().isEmpty() ) {
+            Result indexed = primaryKeyLookupJoin( e );
+            if ( indexed != null ) {
+                return indexed;
+            }
+        }
         final Result leftResult = visitChild( 0, e.getLeft() ).resetAlias();
         final Result rightResult = visitChild( 1, e.getRight() ).resetAlias();
         final Context leftContext = leftResult.qualifiedContext();
@@ -193,6 +207,121 @@ public abstract class AlgToSqlConverter extends SqlImplementor implements AlgPro
                         condType,
                         sqlCondition );
         return result( join, leftResult, rightResult );
+    }
+
+
+    private Result primaryKeyLookupJoin( Join join ) {
+        JoinScan left = JoinScan.of( join.getLeft() );
+        JoinScan right = JoinScan.of( join.getRight() );
+        if ( left == null || right == null || !join.getCluster().getMapCorrelToAlg().isEmpty() ) {
+            return null;
+        }
+        JoinInfo info = join.analyzeCondition();
+        if ( !info.isEqui() || info.leftKeys.isEmpty() || AlgOptUtil.conjunctions( join.getCondition() ).stream().anyMatch( e -> !e.isA( Kind.EQUALS ) ) ) {
+            return null;
+        }
+        boolean lookupLeft = left.hasLookupKey( info.leftKeys );
+        if ( lookupLeft == right.hasLookupKey( info.rightKeys ) ) {
+            return null;
+        }
+
+        Result lhs = visitChild( 0, left.scan ).resetAlias();
+        Result rhs = visitChild( 1, right.scan ).resetAlias();
+        Context leftBase = lhs.qualifiedContext();
+        Context rightBase = rhs.qualifiedContext();
+        Context leftColumns = left.projectedContext( leftBase );
+        Context rightColumns = right.projectedContext( rightBase );
+        SqlNode on = convertConditionToSqlNode( join.getCondition(), leftColumns, rightColumns, leftColumns.fieldCount );
+        SqlJoin from = new SqlJoin( POS, lookupLeft ? rhs.asFrom() : lhs.asFrom(), SqlLiteral.createBoolean( false, POS ),
+                SqlLiteral.createSymbol( JoinType.INNER, POS ), lookupLeft ? lhs.asFrom() : rhs.asFrom(),
+                SqlLiteral.createSymbol( JoinConditionType.ON, POS ), on );
+        // Output ordinals belong to the algebra. Only the FROM order changes.
+        Context originalOrder = joinContext( leftColumns, rightColumns );
+        List<SqlNode> output = new ArrayList<>();
+        for ( int i = 0; i < originalOrder.fieldCount; i++ ) {
+            addSelect( output, originalOrder.field( i ), join.getTupleType() );
+        }
+        SqlSelect select = wrapSelect( from, new SqlNodeList( output, POS ) );
+        select.setWhere( (SqlNode) OperatorRegistry.get( OperatorName.AND ).createCall( POS,
+                leftBase.toSql( null, left.filter.getCondition() ), rightBase.toSql( null, right.filter.getCondition() ) ) );
+        return result( select, List.of( Clause.FROM, Clause.WHERE ), join, null );
+    }
+
+
+    private record JoinScan( Project project, Filter filter, JdbcScan scan ) {
+
+        private static JoinScan of( AlgNode input ) {
+            Project project = input instanceof Project p ? p : null;
+            if ( project != null && (!project.getVariablesSet().isEmpty() || !project.getProjects().stream().allMatch( RexIndexRef.class::isInstance )) ) {
+                return null;
+            }
+            AlgNode source = project == null ? input : project.getInput();
+            if ( source instanceof Filter filter && filter.getInput() instanceof JdbcScan scan
+                    && filter.getVariablesSet().isEmpty() && isSimplePredicate( filter.getCondition() ) ) {
+                return new JoinScan( project, filter, scan );
+            }
+            return null;
+        }
+
+
+        private static boolean isSimplePredicate( RexNode expression ) {
+            if ( expression instanceof RexCall call ) {
+                return switch ( call.getKind() ) {
+                    case AND, OR, NOT, EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_OR_EQUAL, GREATER_THAN, GREATER_THAN_OR_EQUAL, IS_NULL, IS_NOT_NULL ->
+                            call.operands.stream().allMatch( JoinScan::isSimplePredicate );
+                    default -> false;
+                };
+            }
+            return expression instanceof RexIndexRef || expression instanceof RexLiteral || expression instanceof RexDynamicParam;
+        }
+
+
+        private int sourceOrdinal( int ordinal ) {
+            return project == null ? ordinal : ((RexIndexRef) project.getProjects().get( ordinal )).getIndex();
+        }
+
+
+        private boolean hasLookupKey( List<Integer> joinKeys ) {
+            Set<Long> remaining = new HashSet<>( scan.getEntity().uniqueFieldIds );
+            for ( RexNode term : AlgOptUtil.conjunctions( filter.getCondition() ) ) {
+                if ( term instanceof RexCall call && call.isA( Kind.EQUALS ) ) {
+                    for ( int i = 0; i < 2; i++ ) {
+                        RexNode bound = call.operands.get( 1 - i );
+                        if ( call.operands.get( i ) instanceof RexIndexRef ref && (bound instanceof RexDynamicParam || bound instanceof RexLiteral) ) {
+                            remaining.remove( scan.getEntity().columns.get( ref.getIndex() ).id );
+                        }
+                    }
+                }
+            }
+            if ( remaining.isEmpty() ) {
+                return false;
+            }
+            for ( int key : joinKeys ) {
+                remaining.remove( scan.getEntity().columns.get( sourceOrdinal( key ) ).id );
+            }
+            if ( !remaining.isEmpty() ) {
+                return false;
+            }
+            // A logical primary key need not be backed by an index on this store.
+            JdbcTable table = scan.getEntity();
+            Snapshot snapshot = scan.getCluster().getSnapshot();
+            return snapshot != null && snapshot.alloc().getPartitionsFromLogical( table.logicalId ).size() == 1
+                    && snapshot.rel().getIndexes( table.logicalId, false ).stream().anyMatch( index ->
+                    index.location == table.adapterId && index.physicalName != null && index.key.fieldIds.equals( table.uniqueFieldIds ) );
+        }
+
+
+        private Context projectedContext( Context base ) {
+            if ( project == null ) {
+                return base;
+            }
+            return base.implementor().new BaseContext( base.dialect, project.getProjects().size() ) {
+                @Override
+                public SqlNode field( int ordinal ) {
+                    return base.field( sourceOrdinal( ordinal ) );
+                }
+            };
+        }
     }
 
 
@@ -619,17 +748,11 @@ public abstract class AlgToSqlConverter extends SqlImplementor implements AlgPro
 
     @Override
     public void addSelect( List<SqlNode> selectList, SqlNode node, AlgDataType rowType ) {
-        //String name = rowType.getFieldNames().get( selectList.size() );
-        String name = rowType.getFields().get( selectList.size() ).getPhysicalName();
-        if ( name == null ) {
-            name = rowType.getFields().get( selectList.size() ).getName();
-        }
+        AlgDataTypeField field = rowType.getFields().get( selectList.size() );
+        String name = field.getPhysicalName() == null ? field.getName() : field.getPhysicalName();
         String alias = SqlValidatorUtil.getAlias( node, -1 );
-        final String lowerName = name.toLowerCase( Locale.ROOT );
-        if ( lowerName.startsWith( "expr$" ) ) {
-            // Put it in ordinalMap
-            ordinalMap.put( lowerName, node );
-        } else if ( alias == null || !alias.equals( name ) ) {
+        // Outer query blocks must reference the projected column, including generated EXPR$ names.
+        if ( !name.equals( alias ) ) {
             node = as( node, name );
         }
         selectList.add( node );

@@ -21,8 +21,11 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.not;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -50,19 +53,29 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.constant.ConformanceEnum;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.Parser;
 import org.polypheny.db.languages.Parser.ParserConfig;
 import org.polypheny.db.languages.ParserFactory;
+import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.languages.sql.parser.impl.SqlParserImpl;
 import org.polypheny.db.nodes.Node;
+import org.polypheny.db.runtime.PolyphenyDbContextException;
 import org.polypheny.db.sql.DiffTestCase;
 import org.polypheny.db.sql.SqlLanguageDependent;
+import org.polypheny.db.sql.SqlProcessor;
+import org.polypheny.db.sql.language.SqlBasicCall;
+import org.polypheny.db.sql.language.SqlDelete;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlInsert;
+import org.polypheny.db.sql.language.SqlIntervalQualifier;
+import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
+import org.polypheny.db.sql.language.SqlSelect;
 import org.polypheny.db.sql.language.SqlSetOption;
+import org.polypheny.db.sql.language.SqlUpdate;
 import org.polypheny.db.sql.language.dialect.AnsiSqlDialect;
 import org.polypheny.db.sql.language.dialect.PolyphenyDbSqlDialect;
 import org.polypheny.db.sql.language.parser.SqlAbstractParserImpl.Metadata;
@@ -76,6 +89,7 @@ import org.polypheny.db.util.SourceStringReader;
 import org.polypheny.db.util.Sources;
 import org.polypheny.db.util.TestUtil;
 import org.polypheny.db.util.Util;
+import org.polypheny.db.util.temporal.TimeUnit;
 
 
 /**
@@ -84,6 +98,65 @@ import org.polypheny.db.util.Util;
  * To reuse this test for an extension parser, implement the {@link #parserImplFactory()} method to return the extension parser implementation.
  */
 public class SqlParserTest extends SqlLanguageDependent {
+
+    @Test
+    public void preparedSelectRetainsPrivateSyntax() {
+        SqlProcessor processor = new SqlProcessor();
+        String sql = "SELECT amount FROM lineitem WHERE id = ? AND amount > ?";
+        SqlSelect original = (SqlSelect) processor.parseSingle( sql );
+        String expected = original.toString();
+        var factory = processor.prepareIndexedSyntax( sql, original );
+        assertNotNull( factory );
+        ((SqlIdentifier) original.getSqlSelectList().get( 0 )).setNames( List.of( "expanded" ), null );
+        SqlSelect first = (SqlSelect) factory.get();
+        assertEquals( expected, first.toString() );
+        first.setWhere( null );
+        ((SqlIdentifier) first.getSqlSelectList().get( 0 )).setNames( List.of( "other" ), null );
+        assertEquals( expected, factory.get().toString() );
+
+        assertNull( processor.prepareIndexedSyntax( sql + "; SELECT 1", original ) );
+        String aggregate = "SELECT SUM(amount) FROM lineitem";
+        assertNull( processor.prepareIndexedSyntax( aggregate, processor.parseSingle( aggregate ) ) );
+    }
+
+
+    @Test
+    public void preparedUpdateAndDeleteRetainOnlyUnvalidatedSyntax() {
+        SqlProcessor processor = new SqlProcessor();
+        SqlSelect validatedSource = (SqlSelect) processor.parseSingle( "SELECT id FROM entries" );
+        String sql = "UPDATE entries AS e SET amount = amount + ?, visits = visits + 1 WHERE e.id = ? ";
+        SqlUpdate original = (SqlUpdate) processor.parseSingle( sql );
+        String expected = original.toString();
+        var updates = processor.prepareIndexedSyntax( sql, original );
+        assertNotNull( updates );
+        original.setSourceSelect( validatedSource );
+        original.getAlias().setNames( List.of( "expanded" ), null );
+        assertNull( processor.prepareIndexedSyntax( sql, original ) );
+        SqlUpdate firstUpdate = (SqlUpdate) updates.get();
+        assertEquals( expected, firstUpdate.toString() );
+        assertNull( firstUpdate.getSourceSelect() );
+        firstUpdate.setSourceSelect( validatedSource );
+        ((SqlIdentifier) firstUpdate.getTargetColumnList().get( 0 )).setNames( List.of( "changed" ), null );
+        SqlBasicCall increment = (SqlBasicCall) firstUpdate.getSourceExpressionList().get( 1 );
+        increment.setOperand( 1, SqlLiteral.createExactNumeric( "10", increment.getPos() ) );
+        assertEquals( expected, updates.get().toString() );
+
+        sql = "DELETE FROM entries AS e WHERE e.id = ?";
+        SqlDelete originalDelete = (SqlDelete) processor.parseSingle( sql );
+        String expectedDelete = originalDelete.toString();
+        var deletes = processor.prepareIndexedSyntax( sql, originalDelete );
+        assertNotNull( deletes );
+        originalDelete.setSourceSelect( validatedSource );
+        assertNull( processor.prepareIndexedSyntax( sql, originalDelete ) );
+        SqlDelete firstDelete = (SqlDelete) deletes.get();
+        assertNull( firstDelete.getSourceSelect() );
+        ((SqlIdentifier) firstDelete.getTargetTable()).setNames( List.of( "changed" ), null );
+        assertEquals( expectedDelete, deletes.get().toString() );
+        String withFunction = "UPDATE entries SET amount = ABS(?) WHERE id = ?";
+        assertNull( processor.prepareIndexedSyntax( withFunction, processor.parseSingle( withFunction ) ) );
+        assertNull( processor.prepareIndexedSyntax( sql + "; DELETE FROM entries", firstDelete ) );
+    }
+
 
     /**
      * List of reserved keywords.
@@ -4161,6 +4234,7 @@ public class SqlParserTest extends SqlLanguageDependent {
 
         // Check the inital zeroes don't get trimmed somehow
         checkExp( "x'001'=X'000102'", "(X'001' = X'000102')" );
+        checkExp( "x'+A'=X'００ａ'", "(X'0A' = X'00A')" );
     }
 
 
@@ -5948,6 +6022,26 @@ public class SqlParserTest extends SqlLanguageDependent {
         subTestIntervalMinuteFailsValidation();
         subTestIntervalMinuteToSecondFailsValidation();
         subTestIntervalSecondFailsValidation();*/ // we now fail earlier therefore we can remove this
+    }
+
+
+    @Test
+    public void testIntervalFractionBounds() {
+        TimeUnit[] leading = { TimeUnit.DAY, TimeUnit.HOUR, TimeUnit.MINUTE, TimeUnit.SECOND };
+        String[] literals = { "1 2:3:4", "2:3:4", "3:4", "4" };
+        for ( int i = 0; i < leading.length; i++ ) {
+            String literal = literals[i];
+            for ( int precision : new int[]{ 1, 3, 9, 10 } ) {
+                SqlIntervalQualifier qualifier = new SqlIntervalQualifier( leading[i], 2, TimeUnit.SECOND, precision, ParserPos.ZERO );
+                int[] fields = qualifier.evaluateIntervalLiteral( "-" + literal, ParserPos.ZERO, AlgDataTypeSystem.DEFAULT );
+                assertArrayEquals( new int[]{ -1, i == 0 ? 1 : 0, i < 2 ? 2 : 0, i < 3 ? 3 : 0, 4, 0 }, fields );
+                String fraction = "1".repeat( precision );
+                fields[5] = precision == 1 ? 100 : 111;
+                assertArrayEquals( fields, qualifier.evaluateIntervalLiteral( "-" + literal + "." + fraction, ParserPos.ZERO, AlgDataTypeSystem.DEFAULT ) );
+                assertThrows( PolyphenyDbContextException.class, () -> qualifier.evaluateIntervalLiteral( literal + "." + fraction + "1", ParserPos.ZERO, AlgDataTypeSystem.DEFAULT ) );
+                assertThrows( PolyphenyDbContextException.class, () -> qualifier.evaluateIntervalLiteral( literal + ".", ParserPos.ZERO, AlgDataTypeSystem.DEFAULT ) );
+            }
+        }
     }
 
 

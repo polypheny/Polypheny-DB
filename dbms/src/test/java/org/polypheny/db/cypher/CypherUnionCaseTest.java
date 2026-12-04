@@ -47,6 +47,19 @@ class CypherUnionCaseTest extends CypherTestTemplate {
 
 
     @Test
+    void unionSeparatesCollidingKeysAndComparesEveryColumn() {
+        GraphResult result = execute( """
+                RETURN 'Aa' AS k, 1 AS n
+                UNION RETURN 'BB' AS k, 1 AS n
+                UNION RETURN 'Aa' AS k, 2 AS n
+                UNION RETURN 'Aa' AS k, 2.0 AS n
+                """ );
+        assertEquals( List.of( "Aa1", "Aa2", "BB1" ), Arrays.stream( result.getData() )
+                .map( row -> value( row[0] ).asString().value + value( row[1] ).asNumber().intValue() ).sorted().toList() );
+    }
+
+
+    @Test
     void unionHonorsOrderingAndPaginationWithinEachBranch() {
         GraphResult result = execute( """
                 UNWIND [2, 1, 3] AS value RETURN value ORDER BY value SKIP 1 LIMIT 1

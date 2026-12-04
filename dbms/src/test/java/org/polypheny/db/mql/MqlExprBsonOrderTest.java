@@ -19,6 +19,7 @@ package org.polypheny.db.mql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.google.gson.JsonParser;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.AfterAll;
@@ -27,6 +28,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.functions.MqlFunctions;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.webui.models.results.DocResult;
 
 @Tag("adapter")
@@ -46,6 +49,19 @@ class MqlExprBsonOrderTest {
     @AfterAll
     static void dropNamespace() {
         MqlTestTemplate.dropDatabase( NAMESPACE );
+    }
+
+
+    @Test
+    void comparesUtf8TextIncludingMalformedSurrogates() {
+        List<String> values = List.of( "", "a", "ab", "abc", "ä", "äa", "äz", "?", "?x", "\uE000",
+                "\uD800\uDC00", "\uD800\uDC01", "\uD800", "\uD800x", "\uD800y", "\uDC00" );
+        for ( String left : values ) {
+            for ( String right : values ) {
+                int expected = Arrays.compareUnsigned( left.getBytes( StandardCharsets.UTF_8 ), right.getBytes( StandardCharsets.UTF_8 ) );
+                assertEquals( expected, MqlFunctions.compareBsonValues( PolyString.of( left ), PolyString.of( right ) ) );
+            }
+        }
     }
 
 

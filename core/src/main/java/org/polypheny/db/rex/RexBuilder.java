@@ -555,7 +555,7 @@ public class RexBuilder {
             return false;
         }
         if ( value.isString() ) {
-            final int length = value.asString().getValue().length();
+            final int length = value.asString().characterLength();
             return switch ( toType.getPolyType() ) {
                 case CHAR -> PolyTypeUtil.comparePrecision( toType.getPrecision(), length ) == 0;
                 case JSON, VARCHAR, TEXT -> PolyTypeUtil.comparePrecision( toType.getPrecision(), length ) >= 0;
@@ -1417,7 +1417,7 @@ public class RexBuilder {
             return typeFactory.createPolyType( PolyType.BOOLEAN );
         }
         if ( value instanceof String string ) {
-            return typeFactory.createPolyType( PolyType.CHAR, string.length() );
+            return typeFactory.createPolyType( PolyType.CHAR, string.codePointCount( 0, string.length() ) );
         }
         if ( value instanceof ByteString string ) {
             return typeFactory.createPolyType( PolyType.BINARY, string.length() );

@@ -36,6 +36,7 @@ package org.polypheny.db.plan;
 
 import com.google.common.collect.ImmutableList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +44,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.metadata.AlgMetadataProvider;
@@ -412,7 +414,15 @@ public abstract class AbstractAlgPlanner implements AlgPlanner {
      * Returns sub-classes of algebra expression.
      */
     public Iterable<Class<? extends AlgNode>> subClasses( final Class<? extends AlgNode> clazz ) {
-        return Util.filter( classes, clazz::isAssignableFrom );
+        Predicate<Class<? extends AlgNode>> matches = clazz::isAssignableFrom;
+        return () -> {
+            // Before the first concrete node, only AlgNode and AlgSubset are registered.
+            // Any operand accepting AlgNode also accepts AlgSubset.
+            if ( classes.size() == 2 && !matches.test( AlgSubset.class ) ) {
+                return Collections.emptyIterator();
+            }
+            return Util.filter( classes.iterator(), matches );
+        };
     }
 
 }

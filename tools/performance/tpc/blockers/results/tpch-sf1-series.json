@@ -1,0 +1,233 @@
+{
+  "scale": 1,
+  "max_heap_gib": 24,
+  "query_budget_seconds": 90,
+  "reference": "DuckDB 1.3.2",
+  "input_rows": {
+    "nation": 25,
+    "region": 5,
+    "part": 200000,
+    "supplier": 10000,
+    "partsupp": 800000,
+    "customer": 150000,
+    "orders": 1500000,
+    "lineitem": 6001215
+  },
+  "fixture_sha256": "01af430713bb58e68d422367c896a74fb3a94093f9de2ac3da4e3444ff3f7943",
+  "docker": {
+    "name": "polypheny-db604-gradle:arm64-jdk17",
+    "id": "sha256:ed0987d2e2824e19bd216624a17eeedd4eee45bee5d9ca762e0d3264c98598f4",
+    "os": "linux",
+    "arch": "arm64",
+    "java": "Temurin 17.0.21+9",
+    "docker_vm_cpus": 16,
+    "docker_vm_bytes": 33597603840
+  },
+  "jdbc_sha256": "c95f3dcac7e2a22c48d5ff4ab2d8fc5401e18f983df96a182f751302cc791bec",
+  "client_class_sha256": {
+    "TpchJdbc.class": "c840024d40e6bcade36445c48530b17e0550c878ea8868f8a4ae5a9d66409980",
+    "TpchJdbc$1.class": "780a84bdad7543d3b5a61406d86a6923dd288694d8b798f12dcb09dbe824699d"
+  },
+  "builds": {
+    "before": "f76371333b97a6d31a2b689afa076382c5116c7b2f66f842e452f754d86f1801",
+    "keys": "a386eea0543c4062be62bd7ce6bba13467c7c8ad838afb2ce6b7126e7544f776",
+    "after": "a7c929cd3e5163abc3c4ba7a94647f6a94debb9b0b3d83e2feeda3be0c38eb38",
+    "release": "acae9c4a4b7437486230beb8a1aa246922489f666159ddc5f81a66ab26b3d1d3"
+  },
+  "commits": {
+    "before": "6f2851973a6b228f9628aac51f999ab21dcb7acf",
+    "after": "54b886b5bd1ffe57c3b86f1e7a316c84c913f679",
+    "release": "60f8b5e47716a0a2e5dab9fe606e5eff3d18a304"
+  },
+  "servers": {
+    "keys-pilot": {
+      "series": "pilot",
+      "variant": "keys",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:36:12Z",
+      "load_verified_utc": "2026-12-03T11:37:06Z",
+      "started_queries": [
+        5,
+        5
+      ]
+    },
+    "sf1-pair1-before": {
+      "series": "pair1",
+      "variant": "before",
+      "exit": 124,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:37:53Z",
+      "load_verified_utc": "2026-12-03T11:38:47Z",
+      "started_queries": [
+        5
+      ]
+    },
+    "sf1-pair1-after": {
+      "series": "pair1",
+      "variant": "after",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:45:21Z",
+      "load_verified_utc": "2026-12-03T11:46:13Z",
+      "started_queries": [
+        5,
+        5,
+        5
+      ]
+    },
+    "sf1-pair2-after": {
+      "series": "pair2",
+      "variant": "after",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:46:26Z",
+      "load_verified_utc": "2026-12-03T11:47:20Z",
+      "started_queries": [
+        5,
+        5,
+        5
+      ]
+    },
+    "sf1-pair2-before": {
+      "series": "pair2",
+      "variant": "before",
+      "exit": 124,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:47:34Z",
+      "load_verified_utc": "2026-12-03T11:48:28Z",
+      "started_queries": [
+        5
+      ]
+    },
+    "controls-before": {
+      "series": "control",
+      "variant": "before",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:43:04Z",
+      "load_verified_utc": "2026-12-03T11:43:55Z",
+      "started_queries": [
+        7,
+        8,
+        9
+      ]
+    },
+    "controls-after": {
+      "series": "control",
+      "variant": "after",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T11:50:02Z",
+      "load_verified_utc": "2026-12-03T11:50:54Z",
+      "started_queries": [
+        7,
+        8,
+        9
+      ]
+    },
+    "controls2-after": {
+      "series": "control2",
+      "variant": "after",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:04:40Z",
+      "load_verified_utc": "2026-12-03T12:05:34Z",
+      "started_queries": [
+        7,
+        8,
+        9
+      ]
+    },
+    "controls2-before": {
+      "series": "control2",
+      "variant": "before",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:05:59Z",
+      "load_verified_utc": "2026-12-03T12:06:59Z",
+      "started_queries": [
+        7,
+        8,
+        9
+      ]
+    },
+    "confirm1-before": {
+      "series": "confirm1",
+      "variant": "before",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:09:02Z",
+      "load_verified_utc": "2026-12-03T12:10:05Z",
+      "started_queries": [
+        5,
+        5,
+        5
+      ]
+    },
+    "confirm1-after": {
+      "series": "confirm1",
+      "variant": "release",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:26:46Z",
+      "load_verified_utc": "2026-12-03T12:27:38Z",
+      "started_queries": [
+        5,
+        5,
+        5
+      ]
+    },
+    "confirm2-after": {
+      "series": "confirm2",
+      "variant": "release",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:27:51Z",
+      "load_verified_utc": "2026-12-03T12:28:42Z",
+      "started_queries": [
+        5,
+        5,
+        5
+      ]
+    },
+    "confirm2-before": {
+      "series": "confirm2",
+      "variant": "before",
+      "exit": 124,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:28:56Z",
+      "load_verified_utc": "2026-12-03T12:29:47Z",
+      "started_queries": [
+        5
+      ]
+    },
+    "final-controls-before": {
+      "series": "final-control",
+      "variant": "before",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:41:52Z",
+      "load_verified_utc": "2026-12-03T12:42:44Z",
+      "started_queries": [
+        7,
+        8,
+        9
+      ]
+    },
+    "final-controls-after": {
+      "series": "final-control",
+      "variant": "release",
+      "exit": 0,
+      "verified_table_rows": 8661245,
+      "load_started_utc": "2026-12-03T12:43:31Z",
+      "load_verified_utc": "2026-12-03T12:44:22Z",
+      "started_queries": [
+        7,
+        8,
+        9
+      ]
+    }
+  },
+  "samples_sha256": "a023d4ceaf110ff81322b1caacdb25e369c56697d040c8704434041eeb47feb0"
+}

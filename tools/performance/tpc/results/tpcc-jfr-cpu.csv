@@ -1,0 +1,69 @@
+group,stack_or_thread,samples
+ExecutionSample leaf,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.jj_3_883,101
+ExecutionSample leaf,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.jj_scan_token,69
+ExecutionSample leaf,org.hsqldb.ExpressionColumn.getValue,47
+ExecutionSample leaf,org.hsqldb.types.NumberType.compare,32
+ExecutionSample leaf,org.hsqldb.index.IndexAVLMemory.next,27
+ExecutionSample leaf,java.util.concurrent.CopyOnWriteArrayList.addIfAbsent,26
+ExecutionSample leaf,org.hsqldb.RowAction.canRead,18
+ExecutionSample leaf,java.lang.CharacterDataLatin1.toLowerCase,17
+ExecutionSample leaf,java.util.Arrays.copyOf,15
+ExecutionSample leaf,java.nio.charset.Charset.equals,15
+ExecutionSample leaf,org.hsqldb.QuerySpecification.buildResult,14
+ExecutionSample leaf,com.google.common.cache.LocalCache$Segment.getEntry,14
+ExecutionSample leaf,java.util.HashMap$HashIterator.nextNode,14
+ExecutionSample leaf,Baz.bind,10
+ExecutionSample leaf,java.lang.StringLatin1.hashCode,10
+ExecutionSample leaf,java.util.HashMap.resize,10
+ExecutionSample leaf,org.hsqldb.RowAVL.getNode,10
+ExecutionSample leaf,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.jj_3_320,10
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.adapter.jdbc.ResultSetEnumerable.enumeratorBasedOnPreparedStatement,136
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.jj_3_883,101
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.jj_scan_token,69
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.adapter.jdbc.ResultSetEnumerable.enumeratorBasedOnStatement,67
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.adapter.jdbc.connection.ConnectionHandler.prepareStatement,38
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.algebra.type.AlgDataTypeFactoryImpl.canonize,32
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.algebra.metadata.JaninoRelMetadataProvider.revise,26
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.type.BasicPolyType.generateTypeString,24
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.plan.volcano.VolcanoPlanner.addRule,22
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.sql.sql2alg.SqlToAlgConverter$Blackboard.lookupExp,21
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.algebra.type.AlgDataTypeImpl.computeDigest,16
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.util.Util.matches,14
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.PolyImplementation.enumerable,12
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.algebra.type.AlgDataTypeFactory$Builder.add,10
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.jj_3_320,10
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.languages.sql.parser.impl.SqlParserImpl.<init>,9
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.algebra.type.AlgDataTypeFactoryImpl$Key.equals,8
+ExecutionSample org.polypheny.db. nearest,org.polypheny.db.algebra.type.AlgDataTypeFactoryImpl$Key.hashCode,8
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.prepareQuery,100
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.prepareQueries,97
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.route,76
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.routeCached,55
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.VolcanoQueryProcessor.<init>,41
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.analyzeQueryAndPrepareMonitoring,8
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.flattenPlans,7
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.shuttles.LogicalQueryInformationImpl.<init>,5
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.monitorResult,3
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.LogicalAlgAnalyzeShuttle.getUsedColumns,2
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.shuttles.LogicalQueryInformationImpl.buildAllEntities,2
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.shuttles.LogicalQueryInformationImpl$$Lambda$1511+0x000000e801760ff0.579646858.accept,2
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.shuttles.LogicalQueryInformationImpl.buildAllScannedEntities,1
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor.acquireLocks,1
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.LogicalAlgAnalyzeShuttle.getAvailableColumns,1
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.AbstractQueryProcessor$1.visit,1
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.LogicalAlgAnalyzeShuttle.visit,1
+ExecutionSample org.polypheny.db.processing. inclusive,org.polypheny.db.processing.caching.ImplementationCache.getIfPresent,1
+ExecutionSample subsystem,org.polypheny.db.,909
+ExecutionSample subsystem,org.polypheny.db.prisminterface.,897
+ExecutionSample subsystem,org.polypheny.db.adapter.jdbc.,249
+ExecutionSample subsystem,org.apache.calcite.linq4j.,246
+ExecutionSample subsystem,org.hsqldb.,246
+ExecutionSample subsystem,org.polypheny.db.processing.,141
+ExecutionSample subsystem,org.polypheny.db.catalog.,133
+ExecutionSample subsystem,org.polypheny.db.transaction.,51
+ExecutionSample total,all,915
+jdk.ExecutionSample threads,PrismInterfacePlainClientConnection0,898
+jdk.ExecutionSample threads,pool-6-thread-2,8
+jdk.ExecutionSample threads,pool-6-thread-1,6
+jdk.ExecutionSample threads,Timer-0,2
+jdk.ExecutionSample threads,Attach Listener,1

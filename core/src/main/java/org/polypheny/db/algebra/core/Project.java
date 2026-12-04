@@ -35,10 +35,8 @@ package org.polypheny.db.algebra.core;
 
 
 import com.google.common.collect.ImmutableList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.apache.calcite.linq4j.Ord;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgWriter;
@@ -285,12 +283,15 @@ public abstract class Project extends SingleAlg {
             return null;
         }
         final Permutation permutation = new Permutation( fieldCount );
-        final Set<Integer> alreadyProjected = new HashSet<>( fieldCount );
         for ( int i = 0; i < fieldCount; ++i ) {
             final RexNode exp = projects.get( i );
             if ( exp instanceof RexIndexRef ) {
                 final int index = ((RexIndexRef) exp).getIndex();
-                if ( !alreadyProjected.add( index ) ) {
+                if ( index < 0 || index >= fieldCount ) {
+                    throw new ArrayIndexOutOfBoundsException( index );
+                }
+                // Earlier output positions are fixed, so their targets have already been projected.
+                if ( permutation.getSource( index ) < i ) {
                     return null;
                 }
                 permutation.set( i, index );

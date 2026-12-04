@@ -324,6 +324,10 @@ public class PolyGraph extends GraphObject {
         if ( template.getMinLength() == 0 ) {
             return first;
         }
+        if ( template.direction == EdgeDirection.LEFT_TO_RIGHT || template.direction == EdgeDirection.RIGHT_TO_LEFT ) {
+            // A directed search can only return to the start via a different edge or a self-loop.
+            return search( first, template, max, incident, first.node().id, null ).get( first.node().id );
+        }
         SearchStep best = null;
         for ( PolyEdge edge : incident.getOrDefault( first.node().id, List.of() ) ) {
             PolyString to = targetOf( first.node().id, edge, template.direction );
@@ -351,7 +355,10 @@ public class PolyGraph extends GraphObject {
             @Nullable PolyString target, @Nullable PolyString excludedEdge ) {
         Map<PolyString, SearchStep> visited = new HashMap<>();
         Deque<SearchStep> queue = new ArrayDeque<>();
-        visited.put( first.node().id, first );
+        // For a nonempty cycle, discover the start when a closing edge reaches it.
+        if ( !first.node().id.equals( target ) ) {
+            visited.put( first.node().id, first );
+        }
         queue.add( first );
         while ( !queue.isEmpty() ) {
             SearchStep current = queue.removeFirst();

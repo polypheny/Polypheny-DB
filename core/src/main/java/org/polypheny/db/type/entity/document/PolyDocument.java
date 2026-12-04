@@ -40,10 +40,10 @@ import io.activej.serializer.annotations.Deserialize;
 import io.activej.serializer.def.SimpleSerializerDef;
 import java.io.IOException;
 import java.util.Collections;
+import java.util.Formattable;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expression;
@@ -182,7 +182,19 @@ public class PolyDocument extends PolyMap<PolyString, PolyValue> {
 
     @Override
     public String toString() {
-        return "{" + map.entrySet().stream().map( e -> String.format( "%s:%s", e.getKey(), e.getValue() ) ).collect( Collectors.joining( "," ) ) + "}";
+        StringBuilder text = new StringBuilder( "{" );
+        for ( Map.Entry<PolyString, PolyValue> field : map.entrySet() ) {
+            if ( text.length() > 1 ) {
+                text.append( ',' );
+            }
+            PolyValue value = field.getValue();
+            if ( value instanceof Formattable ) {
+                text.append( String.format( "%s:%s", field.getKey(), value ) );
+            } else {
+                text.append( field.getKey() ).append( ':' ).append( value );
+            }
+        }
+        return text.append( '}' ).toString();
     }
 
 

@@ -38,6 +38,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
+import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.entity.physical.PhysicalField;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -116,6 +117,11 @@ public abstract class AdapterCatalog {
 
     public AllocationEntity getAlloc( long id ) {
         return allocations.get( id );
+    }
+
+
+    public void addColumn( PhysicalColumn column ) {
+        fields.put( Pair.of( column.allocId, column.id ), column );
     }
 
 

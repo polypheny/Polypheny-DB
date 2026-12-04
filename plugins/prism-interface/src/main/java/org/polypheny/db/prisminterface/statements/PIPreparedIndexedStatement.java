@@ -17,6 +17,7 @@
 package org.polypheny.db.prisminterface.statements;
 
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import lombok.Getter;
 import lombok.Setter;
@@ -25,6 +26,7 @@ import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.languages.QueryLanguage;
+import org.polypheny.db.nodes.Node;
 import org.polypheny.db.prisminterface.PIClient;
 import org.polypheny.db.prisminterface.PIServiceException;
 import org.polypheny.db.prisminterface.statementProcessing.StatementProcessor;
@@ -40,6 +42,8 @@ import org.polypheny.prism.StatementResult;
 public class PIPreparedIndexedStatement extends PIPreparedStatement {
 
     private final String query;
+    @Setter
+    private Supplier<Node> syntaxFactory;
     @Setter
     private Statement statement;
     @Setter
@@ -75,7 +79,7 @@ public class PIPreparedIndexedStatement extends PIPreparedStatement {
                 statement.getDataContext().addParameterValues( index, types.get( index ), column );
                 index++;
             }
-            StatementProcessor.implement( this, null, preParsedQueries );
+            implement( preParsedQueries );
             return List.of( StatementProcessor.executeAndGetResult( this ).getScalar() );
         } );
     }
@@ -117,9 +121,15 @@ public class PIPreparedIndexedStatement extends PIPreparedStatement {
                     statement.getDataContext().addParameterValues( index++, algDataType, List.of( value ) );
                 }
             }
-            StatementProcessor.implement( this, null, preParsedQueries );
+            implement( preParsedQueries );
             return StatementProcessor.executeAndGetResult( this, fetchSize );
         } );
+    }
+
+
+    private void implement( List<ParsedQueryContext> preParsedQueries ) {
+        Node parsed = preParsedQueries == null && syntaxFactory != null ? syntaxFactory.get() : null;
+        StatementProcessor.implement( this, parsed, preParsedQueries );
     }
 
 

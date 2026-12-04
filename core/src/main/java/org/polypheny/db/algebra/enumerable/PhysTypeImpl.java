@@ -64,7 +64,6 @@ import org.polypheny.db.functions.CypherFunctions;
 import org.polypheny.db.functions.MqlFunctions;
 import org.polypheny.db.runtime.Utilities;
 import org.polypheny.db.type.PolyType;
-import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.util.BuiltInMethod;
 import org.polypheny.db.util.CoreUtil;
@@ -515,47 +514,8 @@ public class PhysTypeImpl implements PhysType {
 
     @Override
     public Expression generateAccessor( List<Integer> fields ) {
-        ParameterExpression v1 = Expressions.parameter( javaRowClass, "v1" );
-        switch ( fields.size() ) {
-            case 0:
-                return Expressions.lambda(
-                        Function1.class,
-                        Expressions.field( null, BuiltInMethod.COMPARABLE_EMPTY_LIST.field ),
-                        v1 );
-            case 1:
-                int field0 = fields.get( 0 );
-
-                // new Function1<Employee, Res> {
-                //    public Res apply(Employee v1) {
-                //        return v1.<fieldN>;
-                //    }
-                // }
-                Class<?> returnType = fieldClasses.get( field0 );
-                Expression fieldReference = Types.castIfNecessary( returnType, fieldReference( v1, field0 ) );
-                return Expressions.lambda( Function1.class, fieldReference, v1 );
-            default:
-                // new Function1<Employee, List> {
-                //    public List apply(Employee v1) {
-                //        return Arrays.asList(
-                //            new Object[] {v1.<fieldN>, v1.<fieldM>});
-                //    }
-                // }
-                List<Expression> list = new ArrayList<>();
-                for ( int field : fields ) {
-                    list.add( fieldReference( v1, field ) );
-                }
-                return Expressions.lambda(
-                        Function1.class,
-                        Expressions.call(
-                                PolyList.class,
-                                null,
-                                BuiltInMethod.LIST_N.method,
-                                Expressions.newArrayInit( PolyValue.class, list ) ),
-                        v1 );
-
-        }
+        return EnumUtils.hashJoinKey( this, fields, null );
     }
-
 
     @Override
     public Expression fieldReference( Expression expression, int field ) {

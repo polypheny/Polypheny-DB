@@ -86,15 +86,18 @@ public final class FilterRemoveIsNotDistinctFromRule extends AlgOptRule {
 
         // Now replace all the "a isNotDistinctFrom b" with the RexNode given by RelOptUtil.isDistinctFrom() method
 
-        RemoveIsNotDistinctFromRexShuttle rewriteShuttle = new RemoveIsNotDistinctFromRexShuttle( oldFilter.getCluster().getRexBuilder() );
-
         final AlgBuilder algBuilder = call.builder();
         final AlgNode newFilterRel = algBuilder
                 .push( oldFilter.getInput() )
-                .filter( oldFilterCond.accept( rewriteShuttle ) )
+                .filter( expandCondition( oldFilterCond, oldFilter.getCluster().getRexBuilder() ) )
                 .build();
 
         call.transformTo( newFilterRel );
+    }
+
+
+    public static RexNode expandCondition( RexNode condition, RexBuilder rexBuilder ) {
+        return condition.accept( new RemoveIsNotDistinctFromRexShuttle( rexBuilder ) );
     }
 
 
@@ -102,7 +105,7 @@ public final class FilterRemoveIsNotDistinctFromRule extends AlgOptRule {
      * Shuttle that removes 'x IS NOT DISTINCT FROM y' and converts it to
      * 'CASE WHEN x IS NULL THEN y IS NULL WHEN y IS NULL THEN x IS NULL ELSE x = y END'.
      */
-    private class RemoveIsNotDistinctFromRexShuttle extends RexShuttle {
+    private static class RemoveIsNotDistinctFromRexShuttle extends RexShuttle {
 
         RexBuilder rexBuilder;
 

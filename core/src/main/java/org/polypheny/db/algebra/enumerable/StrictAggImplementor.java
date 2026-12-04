@@ -224,9 +224,11 @@ public abstract class StrictAggImplementor implements AggImplementor {
                 trackNullsPerRow
                         ? acc.get( acc.size() - 1 )
                         : ((WinAggResultContext) result).hasRows();
+        // The accumulator may start at zero even when the SQL result on empty input is NULL.
+        Expression emptyResult = Expressions.constant( null, res.getType() );
 
         if ( thenBranch.statements.size() == 1 ) {
-            return EnumUtils.condition( seenNotNullRows, nonNull, RexImpTable.getDefaultValue( res.getType() ) );
+            return EnumUtils.condition( seenNotNullRows, nonNull, emptyResult );
         }
         result.currentBlock().add( Expressions.declare( 0, res, null ) );
         result.currentBlock().add(
@@ -236,7 +238,7 @@ public abstract class StrictAggImplementor implements AggImplementor {
                         Expressions.statement(
                                 Expressions.assign(
                                         res,
-                                        RexImpTable.getDefaultValue( res.getType() ) ) ) ) );
+                                        emptyResult ) ) ) );
         return res;
     }
 

@@ -42,8 +42,10 @@ import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.Getter;
 import org.polypheny.db.algebra.AlgCollation;
@@ -462,7 +464,7 @@ public class RexProgram {
      * @return expanded form
      */
     public RexNode expandLocalRef( RexLocalRef ref ) {
-        return ref.accept( new ExpansionShuttle( exprs ) );
+        return ref.accept( new ExpansionShuttle( exprs, ref ) );
     }
 
 
@@ -792,17 +794,38 @@ public class RexProgram {
     static class ExpansionShuttle extends RexShuttle {
 
         private final List<RexNode> exprs;
+        private final RexLocalRef root;
+        private Map<Integer, RexNode> expanded;
 
 
         ExpansionShuttle( List<RexNode> exprs ) {
+            this( exprs, null );
+        }
+
+
+        ExpansionShuttle( List<RexNode> exprs, RexLocalRef root ) {
             this.exprs = exprs;
+            this.root = root;
         }
 
 
         @Override
         public RexNode visitLocalRef( RexLocalRef localRef ) {
-            RexNode tree = exprs.get( localRef.getIndex() );
-            return tree.accept( this );
+            int index = localRef.getIndex();
+            RexNode tree = exprs.get( index );
+            if ( localRef == root || tree instanceof RexIndexRef || tree instanceof RexLiteral ) {
+                return tree.accept( this );
+            }
+            // Only retain reachable expressions, even when expanding one output of a very wide program.
+            if ( expanded == null ) {
+                expanded = new HashMap<>();
+            }
+            RexNode result = expanded.get( index );
+            if ( result == null ) {
+                result = tree.accept( this );
+                expanded.put( index, result );
+            }
+            return result;
         }
 
     }

@@ -17,18 +17,28 @@
 package org.polypheny.db.sql.clause;
 
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
 import com.google.common.collect.ImmutableList;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.PolyphenyDb;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.runtime.Hook;
 
 
 @SuppressWarnings({ "SqlDialectInspection", "SqlNoDataSourceInspection" })
@@ -104,6 +114,77 @@ public class JoinTest {
         //noinspection ResultOfMethodCallIgnored
         TestHelper.getInstance();
         addTestData();
+    }
+
+
+    @Test
+    public void indexedLookupJoinPreservesAliasesBindingsAndNulls() throws SQLException {
+        assumeTrue( "hsqldb".equalsIgnoreCase( PolyphenyDb.defaultStoreName ) );
+        String query = """
+                SELECT s.item AS lookup_item, l.seq AS lookup_seq FROM lookup_stock s JOIN lookup_lines l ON s.item = l.item
+                WHERE s.g = ? AND s.qty < ? AND l.g = ? AND l.seq >= ? AND l.seq < ?
+                """;
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement ddl = jdbc.getConnection().createStatement() ) {
+            ddl.executeUpdate( "CREATE TABLE lookup_stock(g INTEGER NOT NULL, item INTEGER NOT NULL, qty INTEGER, PRIMARY KEY(g,item))" );
+            try {
+                ddl.executeUpdate( "CREATE TABLE lookup_lines(g INTEGER NOT NULL, seq INTEGER NOT NULL, item INTEGER, PRIMARY KEY(g,seq))" );
+                try {
+                    ddl.executeUpdate( "INSERT INTO lookup_stock VALUES (1,10,5),(1,11,15),(2,10,7),(1,12,NULL)" );
+                    ddl.executeUpdate( "INSERT INTO lookup_lines VALUES (7,1,10),(7,2,10),(7,3,11),(7,4,NULL),(7,5,12),(8,1,10)" );
+                    List<Object[]> two = List.of( new Object[]{ 10, 1 }, new Object[]{ 10, 2 } );
+                    String original = checkJoin( jdbc.getConnection(), query, two, 1, 10, 7, 1, 6 );
+                    assertTrue( original.contains( "JOIN (SELECT" ), original );
+
+                    ddl.executeUpdate( "ALTER TABLE lookup_stock ADD INDEX lookup_stock_key ON (g,item)" );
+                    TestHelper.getInstance().resetCaches();
+                    String indexed = checkJoin( jdbc.getConnection(), query, two, 1, 10, 7, 1, 6 );
+                    assertFalse( indexed.contains( "JOIN (SELECT" ), indexed );
+                    assertFalse( indexed.contains( "FROM (SELECT" ), indexed );
+
+                    String outer = """
+                            SELECT s.item AS lookup_item, l.seq AS lookup_seq
+                            FROM (SELECT seq,item FROM lookup_lines WHERE g = ? AND seq >= ? AND seq < ?) l
+                            LEFT JOIN (SELECT item FROM lookup_stock WHERE g = ? AND qty < ?) s ON s.item = l.item
+                            """;
+                    checkJoin( jdbc.getConnection(), outer, List.of( new Object[]{ 10, 1 }, new Object[]{ 10, 2 },
+                            new Object[]{ null, 3 }, new Object[]{ null, 4 }, new Object[]{ null, 5 } ), 7, 1, 6, 2, 9 );
+                    String oneSided = "SELECT s.item AS lookup_item, l.seq AS lookup_seq FROM lookup_stock s JOIN lookup_lines l ON s.item=l.item WHERE s.g=? AND s.qty<?";
+                    checkJoin( jdbc.getConnection(), oneSided, List.of( new Object[]{ 10, 1 }, new Object[]{ 10, 2 }, new Object[]{ 10, 1 } ), 2, 9 );
+
+                    ddl.executeUpdate( "INSERT INTO lookup_stock VALUES (4,12,10),(4,13,10),(4,10,11)" );
+                    String selfJoin = """
+                            SELECT s.qty AS lookup_item, r.item AS lookup_seq FROM lookup_stock s JOIN lookup_stock r ON s.item=r.qty
+                            WHERE r.qty>=? AND s.g=? AND r.g=? AND s.qty<? AND r.item<?
+                            """;
+                    String selfPlan = checkJoin( jdbc.getConnection(), selfJoin, List.of( new Object[]{ 5, 12 }, new Object[]{ 5, 13 } ), 3, 1, 4, 9, 14 );
+                    assertFalse( selfPlan.contains( "JOIN (SELECT" ), selfPlan );
+                    assertFalse( selfPlan.contains( "FROM (SELECT" ), selfPlan );
+                } finally {
+                    ddl.executeUpdate( "DROP TABLE lookup_lines" );
+                }
+            } finally {
+                ddl.executeUpdate( "DROP TABLE lookup_stock" );
+            }
+        }
+    }
+
+
+    private static String checkJoin( Connection connection, String query, List<Object[]> expected, int... parameters ) throws SQLException {
+        ConcurrentLinkedQueue<String> sqlPlans = new ConcurrentLinkedQueue<>();
+        try ( Hook.Closeable hook = Hook.QUERY_PLAN.add( (Object plan) -> {
+            if ( plan instanceof String sql && sql.toUpperCase( Locale.ROOT ).contains( "LOOKUP_ITEM" ) ) {
+                sqlPlans.add( sql.replaceAll( "\\s+", " " ).toUpperCase( Locale.ROOT ) );
+            }
+        } ); PreparedStatement statement = connection.prepareStatement( query ) ) {
+            for ( int i = 0; i < parameters.length; i++ ) {
+                statement.setInt( i + 1, parameters[i] );
+            }
+            try ( ResultSet rows = statement.executeQuery() ) {
+                TestHelper.checkResultSet( rows, expected, true );
+            }
+        }
+        assertFalse( sqlPlans.isEmpty(), "Expected an adapter SQL plan with LOOKUP_ITEM" );
+        return sqlPlans.element();
     }
 
 

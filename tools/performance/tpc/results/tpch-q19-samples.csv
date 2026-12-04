@@ -1,0 +1,9 @@
+query,pair,variant,phase,temperature,round,ms,rows,valid,status
+q19,1,before,measure,cold,1,19434.950801,1,true,ok
+q19,1,before,measure,warm,2,19210.094093,1,true,ok
+q19,1,after,measure,cold,1,357.245916,1,true,ok
+q19,1,after,measure,warm,2,104.966334,1,true,ok
+q19,2,after,measure,cold,1,329.523459,1,true,ok
+q19,2,after,measure,warm,2,76.989041,1,true,ok
+q19,2,before,measure,cold,1,23301.628344,1,true,ok
+q19,2,before,measure,warm,2,22952.225969,1,true,ok

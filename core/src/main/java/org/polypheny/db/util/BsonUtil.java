@@ -166,8 +166,8 @@ public class BsonUtil {
             BsonArray array = new BsonArray();
             obj.asList().forEach( (Consumer<? super PolyValue>) el -> array.add( getAsBson( el, type, bucket ) ) );
             return array;
-        } else if ( obj == null ) {
-            return new BsonNull();
+        } else if ( obj == null || obj.isNull() ) {
+            return BsonNull.VALUE;
         }
         return switch ( type ) {
             case BIGINT -> handleBigInt( obj );

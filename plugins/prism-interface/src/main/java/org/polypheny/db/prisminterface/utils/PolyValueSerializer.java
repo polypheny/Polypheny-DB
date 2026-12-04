@@ -16,6 +16,7 @@
 
 package org.polypheny.db.prisminterface.utils;
 
+import com.google.common.collect.Lists;
 import com.google.protobuf.ByteString;
 import java.util.List;
 import java.util.Map;
@@ -64,9 +65,14 @@ import org.polypheny.prism.ProtoString;
 import org.polypheny.prism.ProtoTime;
 import org.polypheny.prism.ProtoTimestamp;
 import org.polypheny.prism.ProtoValue;
+import org.polypheny.prism.Row;
 
 public class PolyValueSerializer {
 
+
+    private static final ProtoValue NULL_VALUE = ProtoValue.newBuilder().setNull( ProtoNull.getDefaultInstance() ).build();
+    private static final ProtoValue TRUE_VALUE = ProtoValue.newBuilder().setBoolean( ProtoBoolean.newBuilder().setBoolean( true ) ).build();
+    private static final ProtoValue FALSE_VALUE = ProtoValue.newBuilder().setBoolean( ProtoBoolean.newBuilder().setBoolean( false ) ).build();
 
     private final boolean supportsGraphValues;
 
@@ -76,7 +82,12 @@ public class PolyValueSerializer {
     }
 
 
-    List<ProtoValue> serializeList( List<PolyValue> valuesList ) {
+    Row serializeRow( List<PolyValue> values ) {
+        return Row.newBuilder().addAllValues( Lists.transform( values, this::serializeValue ) ).build();
+    }
+
+
+    private List<ProtoValue> serializeList( List<PolyValue> valuesList ) {
         return valuesList.stream().map( this::serializeValue ).toList();
     }
 
@@ -88,7 +99,7 @@ public class PolyValueSerializer {
 
     private ProtoValue serializeValue( PolyValue polyValue ) {
         if ( polyValue == null || polyValue.isNull() ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         return switch ( polyValue.getType() ) {
             case BOOLEAN -> serializeAsProtoBoolean( polyValue.asBoolean() );
@@ -104,7 +115,7 @@ public class PolyValueSerializer {
             case CYPHER_TEMPORAL, BSON_TEMPORAL -> serializeAsProtoString( PolyString.of( polyValue.toString() ) );
             case CHAR, VARCHAR, TEXT -> serializeAsProtoString( polyValue.asString() );
             case BINARY, VARBINARY -> serializeAsProtoBinary( polyValue.asBinary() );
-            case NULL -> serializeAsProtoNull();
+            case NULL -> NULL_VALUE;
             case ARRAY -> serializeAsProtoList( polyValue.asList() );
             case DOCUMENT, MAP -> ProtoValue.newBuilder().setDocument( buildProtoDocument( polyValue.asMap() ) ).build();
             case GEOMETRY -> serializeGeometry( polyValue.asGeometry() );
@@ -168,20 +179,15 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoBoolean( PolyBoolean polyBoolean ) {
         if ( polyBoolean.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
-        ProtoBoolean protoBoolean = ProtoBoolean.newBuilder()
-                .setBoolean( polyBoolean.getValue() )
-                .build();
-        return ProtoValue.newBuilder()
-                .setBoolean( protoBoolean )
-                .build();
+        return polyBoolean.value ? TRUE_VALUE : FALSE_VALUE;
     }
 
 
     public static ProtoValue serializeAsProtoInteger( PolyInteger polyInteger ) {
         if ( polyInteger.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoInteger protoInteger = ProtoInteger.newBuilder()
                 .setInteger( polyInteger.getValue() )
@@ -194,7 +200,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoLong( PolyLong polyLong ) {
         if ( polyLong.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoLong protoLong = ProtoLong.newBuilder()
                 .setLong( polyLong.value )
@@ -207,7 +213,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoBinary( PolyBinary polyBinary ) {
         if ( polyBinary.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoBinary protoBinary = ProtoBinary.newBuilder()
                 .setBinary( ByteString.copyFrom( polyBinary.getValue() ) )
@@ -220,7 +226,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoDate( PolyDate polyDate ) {
         if ( polyDate.millisSinceEpoch == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoDate protoDate = ProtoDate.newBuilder()
                 .setDate( polyDate.getDaysSinceEpoch() )
@@ -233,7 +239,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoDouble( PolyDouble polyDouble ) {
         if ( polyDouble.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoDouble protoDouble = ProtoDouble.newBuilder()
                 .setDouble( polyDouble.doubleValue() )
@@ -246,7 +252,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoFloat( PolyFloat polyFloat ) {
         if ( polyFloat.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoFloat protoFloat = ProtoFloat.newBuilder()
                 .setFloat( polyFloat.floatValue() )
@@ -259,7 +265,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoString( PolyString polyString ) {
         if ( polyString.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoString protoString = ProtoString.newBuilder()
                 .setString( polyString.getValue() )
@@ -272,7 +278,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoTime( PolyTime polyTime ) {
         if ( polyTime.ofDay == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoTime protoTime = ProtoTime.newBuilder()
                 .setTime( polyTime.getOfDay() )
@@ -285,7 +291,7 @@ public class PolyValueSerializer {
 
     public static ProtoValue serializeAsProtoTimestamp( PolyTimestamp polyTimestamp ) {
         if ( polyTimestamp.millisSinceEpoch == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoTimestamp protoTimestamp = ProtoTimestamp.newBuilder()
                 .setTimestamp( polyTimestamp.getMillisSinceEpoch() )
@@ -296,16 +302,9 @@ public class PolyValueSerializer {
     }
 
 
-    private static ProtoValue serializeAsProtoNull() {
-        return ProtoValue.newBuilder()
-                .setNull( ProtoNull.newBuilder().build() )
-                .build();
-    }
-
-
     public static ProtoValue serializeAsProtoBigDecimal( PolyBigDecimal polyBigDecimal ) {
         if ( polyBigDecimal.value == null ) {
-            return serializeAsProtoNull();
+            return NULL_VALUE;
         }
         ProtoBigDecimal protoBigDecimal = ProtoBigDecimal.newBuilder()
                 .setUnscaledValue( ByteString.copyFrom( polyBigDecimal.getValue().unscaledValue().toByteArray() ) )

@@ -25,11 +25,9 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.fasterxml.jackson.databind.ser.std.StdSerializer;
-import com.google.common.io.BaseEncoding;
 import java.io.IOException;
 import java.util.Arrays;
-import java.util.BitSet;
-import java.util.Objects;
+import java.util.HexFormat;
 import lombok.Value;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
@@ -46,6 +44,7 @@ import org.polypheny.db.util.ByteString;
 public class PolyBinary extends PolyValue {
 
     public static final PolyBinary EMPTY = new PolyBinary( new byte[0], null );
+    private static final HexFormat HEX = HexFormat.of().withUpperCase();
 
     @JsonProperty()
     public byte[] value;
@@ -95,7 +94,10 @@ public class PolyBinary extends PolyValue {
 
     @Override
     public int compareTo( @NotNull PolyValue o ) {
-        return 0;
+        if ( o instanceof PolyBinary that ) {
+            return Arrays.compareUnsigned( value, that.value );
+        }
+        return -1;
     }
 
 
@@ -103,25 +105,19 @@ public class PolyBinary extends PolyValue {
      * Converts this bit string to a hex string, such as "7AB".
      */
     public String toHexString() {
-        String s = BaseEncoding.base16().omitPadding().encode( value );
-        BitSet set = BitSet.valueOf( value );
-        String out = switch ( set.length() ) { // B'1' -> X'1'
-            // B'10' -> X'2'
-            // B'100' -> X'4'
-            case 1, 2, 3, 4 -> // B'1000' -> X'8'
-                    s.substring( 1 ); // B'10000' -> X'10'
-            // B'100000' -> X'20'
-            // B'1000000' -> X'40'
-            case 5, 6, 7, 0 -> // B'10000000' -> X'80', and B'' -> X''
-                    s;
-            default -> s;
-        };
-
-        if ( count != null && count != out.length() ) {
-            if ( count > out.length() ) {
-                return StringUtils.leftPad( out, count, "0" );
+        String out = HEX.formatHex( value );
+        if ( count != null ) {
+            return count > out.length() ? StringUtils.leftPad( out, count, "0" ) : out.substring( out.length() - count );
+        }
+        // Without an explicit width the original bit-set representation omits
+        // the first zero nibble if only the low four bits of byte zero are set.
+        if ( value.length > 0 && value[0] > 0 && value[0] < 16 ) {
+            for ( int i = 1; i < value.length; i++ ) {
+                if ( value[i] != 0 ) {
+                    return out;
+                }
             }
-            return out.substring( out.length() - count );
+            return out.substring( 1 );
         }
         return out;
     }
@@ -163,7 +159,8 @@ public class PolyBinary extends PolyValue {
 
 
     public int getBitCount() {
-        return BitString.createFromBytes( value ).getBitCount();
+        assert value != null;
+        return Math.multiplyExact( value.length, Byte.SIZE );
     }
 
 
@@ -175,31 +172,13 @@ public class PolyBinary extends PolyValue {
 
     @Override
     public boolean equals( Object o ) {
-        if ( this == o ) {
-            return true;
-        }
-        if ( o == null || getClass() != o.getClass() ) {
-            return false;
-        }
-        if ( !super.equals( o ) ) {
-            return false;
-        }
-
-        PolyBinary that = (PolyBinary) o;
-
-        if ( Arrays.equals( value, that.value ) ) {
-            return true;
-        }
-
-        return Objects.equals( new ByteString( value ).toBase64String().toUpperCase(), new ByteString( that.value ).toBase64String().toUpperCase() );
+        return o instanceof PolyBinary that && Arrays.equals( value, that.value );
     }
 
 
     @Override
     public int hashCode() {
-        int result = super.hashCode();
-        result = 31 * result + (value != null ? value.hashCode() : 0);
-        return result;
+        return Arrays.hashCode( value );
     }
 
 

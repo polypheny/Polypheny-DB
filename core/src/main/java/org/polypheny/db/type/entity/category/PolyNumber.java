@@ -17,7 +17,6 @@
 package org.polypheny.db.type.entity.category;
 
 import java.math.BigDecimal;
-import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -25,6 +24,8 @@ import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
+import org.polypheny.db.type.entity.numerical.PolyInteger;
+import org.polypheny.db.type.entity.numerical.PolyLong;
 
 @Slf4j
 public abstract class PolyNumber extends PolyValue {
@@ -42,44 +43,108 @@ public abstract class PolyNumber extends PolyValue {
     }
 
 
-    public static int compareTo( PolyNumber b0, PolyNumber b1 ) {
-        if ( b0 == null || b1 == null || b0.isNull() || b1.isNull() ) {
-            return -1;
+    public static int compareTo( PolyNumber left, PolyNumber right ) {
+        if ( left == null || left.isNull() ) {
+            return right == null || right.isNull() ? 0 : -1;
         }
-        if ( b0.isApprox() || b1.isApprox() ) {
-            return b0.DoubleValue().compareTo( b1.DoubleValue() );
+        if ( right == null || right.isNull() ) {
+            return 1;
         }
-        return Objects.compare( b0.LongValue(), b1.LongValue(), Long::compareTo );
+        if ( left.isIntegral() && right.isIntegral() ) {
+            return Long.compare( left.longValue(), right.longValue() );
+        }
+        if ( left.type == right.type && left.isApprox() ) {
+            double a = left.doubleValue();
+            double b = right.doubleValue();
+            return a == b ? 0 : Double.compare( a, b );
+        }
+        int leftRank = left.nonFiniteRank();
+        int rightRank = right.nonFiniteRank();
+        if ( leftRank != 0 || rightRank != 0 ) {
+            return Integer.compare( leftRank, rightRank );
+        }
+        // Use the same decimal representation as an explicit numeric conversion.
+        // Rounding an exact operand to double here would make equality non-transitive above 2^53.
+        return left.bigDecimalValue().compareTo( right.bigDecimalValue() );
+    }
+
+
+    private boolean isIntegral() {
+        return this instanceof PolyInteger || this instanceof PolyLong;
     }
 
 
     private boolean isApprox() {
-        return PolyType.APPROX_TYPES.contains( getType() ) || getType() == PolyType.DECIMAL;
+        return PolyType.APPROX_TYPES.contains( type );
+    }
+
+
+    /** Negative infinity sorts before finite values, followed by positive infinity and NaN. */
+    private int nonFiniteRank() {
+        if ( !isApprox() ) {
+            return 0;
+        }
+        double value = doubleValue();
+        if ( Double.isNaN( value ) ) {
+            return 2;
+        }
+        return Double.isInfinite( value ) ? Double.compare( value, 0 ) : 0;
     }
 
 
     @Override
-    public boolean equals( Object o ) {
-        if ( this == o ) {
+    public int compareTo( @NotNull PolyValue other ) {
+        return other instanceof PolyNumber number ? compareTo( this, number ) : -1;
+    }
+
+
+    @Override
+    public boolean equals( Object other ) {
+        if ( this == other ) {
             return true;
         }
-        if ( o == null ) {
+        if ( !(other instanceof PolyNumber number) || isNull() || number.isNull() ) {
             return false;
         }
-
-        if ( !(o instanceof PolyValue val) ) {
+        // Temporal values share the numeric base class but retain their own SQL type identity.
+        if ( type != number.type && (isTemporal() || number.isTemporal()) ) {
             return false;
         }
+        return compareTo( this, number ) == 0;
+    }
 
-        if ( val.isNull() ) {
-            return false;
+
+    @Override
+    public int hashCode() {
+        if ( isNull() ) {
+            return 0;
         }
-
-        if ( val.isNumber() ) {
-            return PolyNumber.compareTo( this, val.asNumber() ) == 0;
+        if ( isIntegral() ) {
+            return Long.hashCode( longValue() );
         }
-
-        return false;
+        if ( isApprox() ) {
+            double value = doubleValue();
+            if ( !Double.isFinite( value ) || (type == PolyType.DOUBLE && value != Math.rint( value )) ) {
+                return Double.hashCode( value );
+            }
+            if ( type == PolyType.DOUBLE && Math.abs( value ) <= 0x1.0p53 ) {
+                // In this range each integral double has an exact long representation.
+                return Long.hashCode( (long) value );
+            }
+        }
+        BigDecimal decimal = bigDecimalValue();
+        double rounded = decimal.doubleValue();
+        if ( rounded != Math.rint( rounded ) ) {
+            // Equal finite fractions must share the fast DOUBLE hash, including FLOAT's decimal conversion.
+            return Double.hashCode( rounded );
+        }
+        // A decimal fraction can round to an integral double. Use its exact value for the integer test.
+        BigDecimal value = decimal.stripTrailingZeros();
+        // Up to 19 integer digits may also occur as BIGINT keys.
+        if ( value.scale() <= 0 && (long) value.precision() - value.scale() <= 19 ) {
+            return Long.hashCode( value.longValue() );
+        }
+        return value.hashCode();
     }
 
 

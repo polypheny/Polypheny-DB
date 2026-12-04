@@ -121,7 +121,7 @@ public class PolyDate extends PolyTemporal {
         if ( value instanceof PolyString text ) {
             value = parseEpochString( text );
         }
-        if ( value == null ) {
+        if ( value == null || value.isNull() ) {
             return null;
         }
 

@@ -54,7 +54,6 @@ import java.util.SortedMap;
 import java.util.TreeMap;
 import javax.annotation.Nonnull;
 import org.apache.calcite.linq4j.Linq4j;
-import org.polypheny.db.runtime.Utilities;
 
 
 /**
@@ -465,16 +464,16 @@ public class ImmutableBitSet implements Iterable<Integer>, Serializable, Compara
      */
     @Override
     public int compareTo( @Nonnull ImmutableBitSet o ) {
-        int i = 0;
-        for ( ; ; ) {
-            int n0 = nextSetBit( i );
-            int n1 = o.nextSetBit( i );
-            int c = Utilities.compare( n0, n1 );
-            if ( c != 0 || n0 < 0 ) {
-                return c;
+        int commonWords = Math.min( words.length, o.words.length );
+        for ( int i = 0; i < commonWords; i++ ) {
+            long difference = words[i] ^ o.words[i];
+            if ( difference != 0 ) {
+                // The set with no remaining bit sorts before a longer sequence with the same prefix.
+                int firstDifference = (i << ADDRESS_BITS_PER_WORD) + Long.numberOfTrailingZeros( difference );
+                return Integer.compare( nextSetBit( firstDifference ), o.nextSetBit( firstDifference ) );
             }
-            i = n0 + 1;
         }
+        return Integer.compare( words.length, o.words.length );
     }
 
 
@@ -758,8 +757,11 @@ public class ImmutableBitSet implements Iterable<Integer>, Serializable, Compara
      * @return Whether all bits in set1 are set in set0
      */
     public boolean contains( ImmutableBitSet set1 ) {
-        for ( int i = set1.nextSetBit( 0 ); i >= 0; i = set1.nextSetBit( i + 1 ) ) {
-            if ( !get( i ) ) {
+        if ( words.length < set1.words.length ) {
+            return false;
+        }
+        for ( int i = 0; i < set1.words.length; i++ ) {
+            if ( (set1.words[i] & ~words[i]) != 0 ) {
                 return false;
             }
         }
@@ -771,14 +773,15 @@ public class ImmutableBitSet implements Iterable<Integer>, Serializable, Compara
      * The ordinal of a given bit, or -1 if it is not set.
      */
     public int indexOf( int bit ) {
-        for ( int i = nextSetBit( 0 ), k = 0; ; i = nextSetBit( i + 1 ), ++k ) {
-            if ( i < 0 ) {
-                return -1;
-            }
-            if ( i == bit ) {
-                return k;
-            }
+        if ( bit < 0 || !get( bit ) ) {
+            return -1;
         }
+        int word = wordIndex( bit );
+        int rank = Long.bitCount( words[word] & ((1L << bit) - 1) );
+        for ( int i = 0; i < word; i++ ) {
+            rank += Long.bitCount( words[i] );
+        }
+        return rank;
     }
 
 

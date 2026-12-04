@@ -21,9 +21,11 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.core.AnyOf.anyOf;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.polypheny.db.functions.Functions.charLength;
 import static org.polypheny.db.functions.Functions.concat;
@@ -44,13 +46,17 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import org.apache.calcite.linq4j.Linq4j;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.functions.Functions;
 import org.polypheny.db.runtime.PolyphenyDbException;
 import org.polypheny.db.runtime.Utilities;
+import org.polypheny.db.type.entity.PolyBinary;
 import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
@@ -76,6 +82,57 @@ public class FunctionsTest {
     @Test
     public void testCharLength() {
         assertEquals( 3, charLength( PolyString.of( "xyz" ) ).intValue() );
+    }
+
+
+    @Test
+    public void testSubstringUsesCharacterLength() {
+        PolyString text = PolyString.of( "😀a😁" );
+        assertEquals( text, Functions.substring( text, PolyInteger.of( 1 ), charLength( text ) ) );
+        assertEquals( "a😁", Functions.substring( text, PolyInteger.of( -2 ) ).value );
+        assertEquals( "😀", Functions.substring( text, PolyInteger.of( 0 ), PolyInteger.of( 2 ) ).value );
+        assertEquals( "😁", Functions.substring( text, PolyInteger.of( 3 ), PolyInteger.of( Integer.MAX_VALUE ) ).value );
+        assertEquals( "", Functions.substring( text, PolyInteger.of( 4 ) ).value );
+    }
+
+
+    @Test
+    public void testProductRowsRemainIndependent() {
+        var emptyFields = Linq4j.enumerator( List.of( new PolyList<PolyInteger>() ) );
+        var left = Linq4j.enumerator( List.of( PolyList.of( PolyInteger.of( 10 ), (PolyInteger) null ) ) );
+        var right = Linq4j.enumerator( List.of( PolyList.of( PolyInteger.of( 20 ) ), PolyList.of( PolyInteger.of( 30 ) ) ) );
+        var result = Functions.product( List.of( emptyFields, left, right ), 4, true ).toList();
+        assertEquals( 2, result.size() );
+        assertEquals( Arrays.asList( PolyInteger.of( 10 ), null, PolyInteger.of( 20 ), PolyInteger.of( 1 ) ), result.get( 0 ).value );
+        assertEquals( Arrays.asList( PolyInteger.of( 10 ), null, PolyInteger.of( 30 ), PolyInteger.of( 2 ) ), result.get( 1 ).value );
+    }
+
+
+    @Test
+    public void testWideProductComponents() {
+        var left = PolyList.of( PolyInteger.of( 1 ), PolyInteger.of( 2 ), PolyInteger.of( 3 ), PolyInteger.of( 4 ), PolyInteger.of( 5 ) );
+        var right = PolyList.copyOf( left );
+        right.add( null );
+        var result = Functions.product( List.of( Linq4j.enumerator( List.of( left, left ) ), Linq4j.enumerator( List.of( right ) ) ), 11, false ).toList();
+        List<PolyInteger> expected = new ArrayList<>( left );
+        expected.addAll( right );
+        assertEquals( expected, result.get( 0 ).value );
+        result.get( 1 ).set( 0, null );
+        assertEquals( expected, result.get( 0 ).value );
+        assertEquals( PolyInteger.of( 1 ), left.get( 0 ) );
+    }
+
+
+    @Test
+    public void testNumericVectorAndStringCoordinates() {
+        var target = PolyList.of( PolyLong.of( 2 ), PolyInteger.of( 5 ), PolyDouble.of( 4 ) );
+        var input = PolyList.of( PolyInteger.of( 1 ), PolyString.of( "2.5" ), PolyInteger.of( 7 ) );
+        var weights = PolyList.of( PolyInteger.of( 3 ), PolyInteger.of( 2 ), PolyInteger.of( 1 ) );
+        assertEquals( 11.0, Functions.distance( input, target, PolyString.of( "L1" ), weights ).doubleValue() );
+        assertEquals( "2.5", input.get( 1 ).asString().value );
+        assertEquals( 0.0, Functions.l1Distance( PolyList.EMPTY_LIST, PolyList.EMPTY_LIST ).doubleValue() );
+        assertThrows( NumberFormatException.class, () -> Functions.l1Distance( PolyList.of( PolyString.of( "x" ) ), target ) );
+        assertThrows( GenericRuntimeException.class, () -> Functions.l1Distance( PolyList.EMPTY_LIST, PolyList.of( PolyInteger.of( 1 ), PolyBoolean.TRUE ) ) );
     }
 
 
@@ -463,6 +520,22 @@ public class FunctionsTest {
 
 
     @Test
+    public void testBinaryPosition() {
+        PolyBinary input = PolyBinary.of( new byte[]{ -1, 0, -1, 1 } );
+        PolyBinary pattern = PolyBinary.of( new byte[]{ -1, 1 } );
+        PolyBinary empty = PolyBinary.of( new byte[0] );
+        assertEquals( 3, Functions.position( pattern, input ).intValue() );
+        assertEquals( 3, Functions.position( pattern, input, PolyInteger.of( 1 ) ).intValue() );
+        assertEquals( 1, Functions.position( empty, empty ).intValue() );
+        assertEquals( 0, Functions.position( input, empty ).intValue() );
+        assertEquals( 0, Functions.position( pattern, input, PolyInteger.of( 4 ) ).intValue() );
+        assertEquals( 0, Functions.position( empty, input, PolyInteger.of( 0 ) ).intValue() );
+        input.value[3] = 2;
+        assertEquals( 0, Functions.position( pattern, input ).intValue() );
+    }
+
+
+    @Test
     public void testByteString() {
         final byte[] bytes = { (byte) 0xAB, (byte) 0xFF };
         final ByteString byteString = new ByteString( bytes );
@@ -540,12 +613,33 @@ public class FunctionsTest {
 
 
     @Test
+    public void testBinarySlicesAndCastsCopyTheirResult() {
+        byte[] source = { 1, 2, 3, 4 };
+        PolyBinary input = PolyBinary.of( source, 8 );
+        PolyBinary slice = Functions.substring( input, PolyInteger.of( -2 ), PolyInteger.of( 9 ) );
+        PolyBinary prefix = Functions.truncate( input, 2 );
+        PolyBinary fixed = Functions.truncateOrPad( input, 6 );
+        assertSame( input, Functions.truncateOrPad( input, 4 ) );
+        assertThrows( IllegalArgumentException.class, () -> Functions.truncateOrPad( input, -1 ) );
+        Arrays.fill( source, (byte) 0 );
+        assertArrayEquals( new byte[]{ 3, 4 }, slice.value );
+        assertArrayEquals( new byte[]{ 1, 2 }, prefix.value );
+        assertArrayEquals( new byte[]{ 1, 2, 3, 4, 0, 0 }, fixed.value );
+        assertNull( slice.count );
+        assertNull( prefix.count );
+        assertNull( fixed.count );
+    }
+
+
+    @Test
     public void testEqWithAny() {
         // Non-numeric same type equality check
         assertThat( Functions.eq( PolyString.of( "hello" ), PolyString.of( "hello" ) ), is( PolyBoolean.TRUE ) );
 
         // Numeric types equality check
         assertThat( Functions.eq( PolyInteger.of( 1 ), PolyLong.of( 1L ) ), is( PolyBoolean.TRUE ) );
+        assertThat( Functions.eq( PolyInteger.of( -1 ), PolyLong.of( 4_294_967_295L ) ), is( PolyBoolean.FALSE ) );
+        assertThat( Functions.eq( PolyLong.of( Long.MAX_VALUE ), PolyLong.of( Long.MAX_VALUE - 1 ) ), is( PolyBoolean.FALSE ) );
         assertThat( Functions.eq( PolyInteger.of( 1 ), PolyDouble.of( 1.0D ) ), is( PolyBoolean.TRUE ) );
         assertThat( Functions.eq( PolyLong.of( 1L ), PolyDouble.of( 1.0D ) ), is( PolyBoolean.TRUE ) );
         assertThat( Functions.eq( PolyBigDecimal.of( 1L ), PolyInteger.of( 1 ) ), is( PolyBoolean.TRUE ) );

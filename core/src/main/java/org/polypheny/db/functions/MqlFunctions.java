@@ -85,6 +85,14 @@ import org.polypheny.db.util.Pair;
 public class MqlFunctions {
 
     private static final Pattern REGEX_OPTION_GROUP = Pattern.compile( "\\(\\?([idmsuxU]*)(?:-([idmsuxU]*))?([:)])" );
+    private static final int MAX_CACHED_REGEX_LENGTH = 4096;
+    private static final ThreadLocal<RegexPattern> LAST_REGEX = ThreadLocal.withInitial( RegexPattern::new );
+
+    private static class RegexPattern {
+        String expression;
+        int flags;
+        Pattern compiled;
+    }
 
 
     private MqlFunctions() {
@@ -336,8 +344,19 @@ public class MqlFunctions {
         if ( input instanceof PolyString string && string.value != null && string.value.startsWith( "{" ) ) {
             input = PolyDocument.fromTypedJson( input.asString().value, PolyDocument.class );
         }
+        int offset = 0;
+        while ( offset < path.size() && input instanceof PolyDocument document ) {
+            PolyString field = path.get( offset++ );
+            input = document.get( field );
+            if ( input == null && !document.containsKey( field ) ) {
+                return PolyDocument.ofUnset();
+            }
+        }
+        if ( offset == path.size() ) {
+            return input == null ? PolyNull.NULL : input;
+        }
         List<MatchPathValue> values = new ArrayList<>();
-        collectMatchPath( input, path, 0, values );
+        collectMatchPath( input, path, offset, values );
         if ( values.size() == 1 && values.get( 0 ).traverseLeafArray() ) {
             return values.get( 0 ).value();
         }
@@ -350,8 +369,9 @@ public class MqlFunctions {
             values.add( new MatchPathValue( value == null ? PolyNull.NULL : value, true ) );
         } else if ( value instanceof PolyDocument document ) {
             PolyString field = path.get( offset );
-            if ( document.containsKey( field ) ) {
-                collectMatchPath( document.get( field ), path, offset + 1, values );
+            PolyValue child = document.get( field );
+            if ( child != null || document.containsKey( field ) ) {
+                collectMatchPath( child, path, offset + 1, values );
             } else {
                 values.add( new MatchPathValue( PolyDocument.ofUnset(), true ) );
             }
@@ -739,10 +759,23 @@ public class MqlFunctions {
 
     @SuppressWarnings("unused")
     public static PolyValue projectExcludes( PolyValue input, List<List<PolyString>> paths ) {
+        PolyValue projected = input;
         for ( List<PolyString> path : paths ) {
-            input = excludeProjectionField( input, path, 0 );
+            if ( projected instanceof PolyDocument document && path.size() == 1 ) {
+                PolyString field = path.get( 0 );
+                if ( projected == input ) {
+                    if ( !document.containsKey( field ) ) {
+                        continue;
+                    }
+                    document = new PolyDocument( document );
+                    projected = document;
+                }
+                document.remove( field );
+            } else {
+                projected = excludeProjectionField( projected, path, 0 );
+            }
         }
-        return input;
+        return projected;
     }
 
 
@@ -769,16 +802,30 @@ public class MqlFunctions {
 
     @SuppressWarnings("unused")
     public static PolyDocument projectIncludes( PolyValue input, List<List<PolyString>> paths ) {
-        return projectMatchingFields( input, paths, 0 ).asDocument();
+        IncludedField root = new IncludedField();
+        for ( List<PolyString> path : paths ) {
+            IncludedField field = root.children.computeIfAbsent( path.get( 0 ).value, key -> new IncludedField() );
+            for ( int depth = 1; depth < path.size(); depth++ ) {
+                field = field.children.computeIfAbsent( path.get( depth ).value, key -> new IncludedField() );
+            }
+            field.retain = true;
+        }
+        return projectMatchingFields( input, root ).asDocument();
     }
 
 
-    private static PolyValue projectMatchingFields( PolyValue value, List<List<PolyString>> paths, int depth ) {
+    private static class IncludedField {
+        private final Map<String, IncludedField> children = new HashMap<>();
+        private boolean retain;
+    }
+
+
+    private static PolyValue projectMatchingFields( PolyValue value, IncludedField included ) {
         if ( value instanceof PolyList<?> list && list.value != null ) {
             List<PolyValue> elements = new ArrayList<>();
             for ( PolyValue element : list ) {
                 if ( element instanceof PolyDocument || element instanceof PolyList<?> ) {
-                    elements.add( projectMatchingFields( element, paths, depth ) );
+                    elements.add( projectMatchingFields( element, included ) );
                 }
             }
             return PolyList.of( elements );
@@ -788,12 +835,15 @@ public class MqlFunctions {
         if ( value instanceof PolyDocument document ) {
             for ( Entry<PolyString, PolyValue> entry : document.entrySet() ) {
                 PolyString field = entry.getKey();
-                List<List<PolyString>> matching = paths.stream().filter( path -> path.get( depth ).equals( field ) ).toList();
+                IncludedField matching = field == null ? null : included.children.get( field.value );
+                if ( matching == null ) {
+                    continue;
+                }
                 PolyValue fieldValue = entry.getValue();
-                if ( matching.stream().anyMatch( path -> path.size() == depth + 1 ) ) {
+                if ( matching.retain ) {
                     result.put( field, fieldValue );
-                } else if ( !matching.isEmpty() && (fieldValue instanceof PolyDocument || fieldValue instanceof PolyList<?>) ) {
-                    result.put( field, projectMatchingFields( fieldValue, matching, depth + 1 ) );
+                } else if ( fieldValue instanceof PolyDocument || fieldValue instanceof PolyList<?> ) {
+                    result.put( field, projectMatchingFields( fieldValue, matching ) );
                 }
             }
         }
@@ -946,11 +996,26 @@ public class MqlFunctions {
         if ( extended ) {
             flags |= Pattern.COMMENTS;
         }
-        Pattern pattern = Pattern.compile( protectRegexClassLiterals( regex.value, extended ), flags );
+        Pattern pattern = regexPattern( regex.value, flags );
         return PolyBoolean.of( anyMatchPathValue( input, ( value, traverse ) ->
                 matchesRegex( value, pattern )
                         || (traverse && value instanceof PolyList<?> list && list.value != null
                         && list.stream().anyMatch( element -> matchesRegex( element, pattern ) )) ) );
+    }
+
+
+    private static Pattern regexPattern( String expression, int flags ) {
+        boolean extended = (flags & Pattern.COMMENTS) != 0;
+        if ( expression.length() > MAX_CACHED_REGEX_LENGTH ) {
+            return Pattern.compile( protectRegexClassLiterals( expression, extended ), flags );
+        }
+        RegexPattern last = LAST_REGEX.get();
+        if ( flags != last.flags || !expression.equals( last.expression ) ) {
+            last.compiled = Pattern.compile( protectRegexClassLiterals( expression, extended ), flags );
+            last.expression = expression;
+            last.flags = flags;
+        }
+        return last.compiled;
     }
 
 
@@ -1600,6 +1665,24 @@ public class MqlFunctions {
 
 
     private static int compareBsonStrings( String left, String right ) {
+        if ( left == right ) {
+            return 0;
+        }
+        int common = Math.min( left.length(), right.length() );
+        int i = 0;
+        while ( i < common && left.charAt( i ) == right.charAt( i ) ) {
+            i++;
+        }
+        if ( i < common ) {
+            char a = left.charAt( i );
+            char b = right.charAt( i );
+            if ( a < 128 && b < 128 ) {
+                return a - b;
+            }
+        } else if ( left.length() == right.length() ) {
+            return 0;
+        }
+        // Preserve the encoded byte difference for Unicode mismatches and unequal-length prefixes.
         return Arrays.compareUnsigned( left.getBytes( StandardCharsets.UTF_8 ), right.getBytes( StandardCharsets.UTF_8 ) );
     }
 

@@ -1,0 +1,31 @@
+build,profile,query,status,elapsed_ms,returned_rows,diagnostic
+before,original,1,failed,285.732042,4,java.lang.IllegalStateException: Row 2 column 9: got 0.04 expected 0.047758620689655175
+before,original,2,timeout,,,wall timeout
+before,original,3,ok,271.823208,10,
+before,original,4,ok,377.556708,5,
+before,original,5,timeout,,,wall timeout
+before,original,6,ok,120.290375,1,
+before,original,7,timeout,,,wall timeout
+before,original,8,ok,17359.827674,2,
+before,original,9,ok,1269.435917,173,
+before,original,10,ok,344.633625,20,
+before,original,11,failed,39.718167,0,"org.polypheny.jdbc.PrismInterfaceServiceException: org.polypheny.db.languages.NodeParseException: Encountered ""as value"" at line 3, column 35."
+before,original,12,ok,325.620958,2,
+before,original,13,failed,137.512000,0,"org.polypheny.jdbc.PrismInterfaceServiceException: While executing SQL [SELECT COUNT(""t1"".""o_orderkey""), COUNT(*) AS ""custdist"""
+before,original,14,ok,162.785334,1,
+before,original,15,failed,427.148125,0,"org.polypheny.jdbc.PrismInterfaceServiceException: While executing SQL [SELECT MAX(COALESCE(SUM(""col50"" * (CAST(? AS INTEGER) - ""col51"")), 0))"
+before,original,16,ok,635.739250,296,
+before,original,17,failed,722.781834,1,java.lang.IllegalStateException: Row 1 column 1: got 0E+1 expected \N
+before,original,18,failed,1401.099542,0,"org.polypheny.jdbc.PrismInterfaceServiceException: While executing SQL [SELECT ""t8"".""c_name"", ""t8"".""c_custkey"", ""t8"".""o_orderkey"", ""t8"".""o_orderdate"", ""t8"".""o_totalprice"", COALESCE(SUM(""t5"".""l_quantity""), 0)"
+before,original,19,ok,18326.913258,1,
+before,original,20,ok,482.982875,1,
+before,original,21,failed,3090.369418,0,org.polypheny.jdbc.PrismInterfaceServiceException: Java heap space
+before,original,22,ok,256.031084,7,
+before,explicit-precision-or-alias,1,ok,183.448833,4,
+before,explicit-precision-or-alias,11,ok,339.745542,1,
+before,explicit-precision-or-alias,13,ok,182.806000,33,
+before,explicit-precision-or-alias,15,ok,340.911334,1,
+before,explicit-precision-or-alias,18,ok,1374.437209,2,
+interim,original,2,timeout,,,wall timeout
+interim,original,5,timeout,,,wall timeout
+interim,original,7,timeout,,,wall timeout

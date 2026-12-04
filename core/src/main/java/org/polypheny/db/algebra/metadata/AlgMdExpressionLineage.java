@@ -34,6 +34,7 @@
 package org.polypheny.db.algebra.metadata;
 
 
+import com.google.common.base.Suppliers;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
@@ -47,6 +48,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import org.polypheny.db.algebra.AlgNode;
@@ -402,7 +404,11 @@ public class AlgMdExpressionLineage implements MetadataHandler<BuiltInMetadata.E
         }
 
         try {
-            return createAllPossibleExpressions( rexBuilder, expr, predFieldsUsed, mapping, new HashMap<>() );
+            // Unsupported expressions are only copied if a complete replacement exists.
+            Supplier<List<RexNode>> conjuncts = Suppliers.memoize( () -> AlgOptUtil.conjunctions( rexBuilder.copy( expr ) ) );
+            Set<RexNode> result = new HashSet<>();
+            collectExpressions( conjuncts, predFieldsUsed, mapping, new HashMap<>(), result );
+            return result;
         } catch ( UnsupportedOperationException e ) {
             // There may be a RexNode unsupported by RexCopier, just return null
             return null;
@@ -410,33 +416,36 @@ public class AlgMdExpressionLineage implements MetadataHandler<BuiltInMetadata.E
     }
 
 
-    private static Set<RexNode> createAllPossibleExpressions( RexBuilder rexBuilder, RexNode expr, ImmutableBitSet predFieldsUsed, Map<RexIndexRef, Set<RexNode>> mapping, Map<RexIndexRef, RexNode> singleMapping ) {
-        final RexIndexRef inputRef = mapping.keySet().iterator().next();
-        final Set<RexNode> replacements = mapping.remove( inputRef );
-        Set<RexNode> result = new HashSet<>();
-        assert !replacements.isEmpty();
-        if ( predFieldsUsed.indexOf( inputRef.getIndex() ) != -1 ) {
-            for ( RexNode replacement : replacements ) {
-                singleMapping.put( inputRef, replacement );
-                createExpressions( rexBuilder, expr, predFieldsUsed, mapping, singleMapping, result );
-                singleMapping.remove( inputRef );
+    private static void collectExpressions( Supplier<List<RexNode>> conjuncts, ImmutableBitSet fields,
+            Map<RexIndexRef, Set<RexNode>> mapping, Map<RexIndexRef, RexNode> replacements, Set<RexNode> result ) {
+        RexIndexRef input = mapping.keySet().iterator().next();
+        Set<RexNode> sources = mapping.remove( input );
+        try {
+            assert !sources.isEmpty();
+            if ( fields.get( input.getIndex() ) ) {
+                for ( RexNode source : sources ) {
+                    replacements.put( input, source );
+                    collectRemaining( conjuncts, fields, mapping, replacements, result );
+                }
+                replacements.remove( input );
+            } else {
+                collectRemaining( conjuncts, fields, mapping, replacements, result );
             }
-        } else {
-            createExpressions( rexBuilder, expr, predFieldsUsed, mapping, singleMapping, result );
+        } finally {
+            mapping.put( input, sources );
         }
-        mapping.put( inputRef, replacements );
-        return result;
     }
 
 
-    private static void createExpressions( RexBuilder rexBuilder, RexNode expr, ImmutableBitSet predFieldsUsed, Map<RexIndexRef, Set<RexNode>> mapping, Map<RexIndexRef, RexNode> singleMapping, Set<RexNode> result ) {
+    private static void collectRemaining( Supplier<List<RexNode>> conjuncts, ImmutableBitSet fields,
+            Map<RexIndexRef, Set<RexNode>> mapping, Map<RexIndexRef, RexNode> replacements, Set<RexNode> result ) {
         if ( mapping.isEmpty() ) {
-            final RexReplacer replacer = new RexReplacer( singleMapping );
-            final List<RexNode> updatedPreds = new ArrayList<>( AlgOptUtil.conjunctions( rexBuilder.copy( expr ) ) );
-            replacer.mutate( updatedPreds );
-            result.addAll( updatedPreds );
+            RexReplacer replacer = new RexReplacer( replacements );
+            for ( RexNode conjunct : conjuncts.get() ) {
+                result.add( replacer.apply( conjunct ) );
+            }
         } else {
-            result.addAll( createAllPossibleExpressions( rexBuilder, expr, predFieldsUsed, mapping, singleMapping ) );
+            collectExpressions( conjuncts, fields, mapping, replacements, result );
         }
     }
 

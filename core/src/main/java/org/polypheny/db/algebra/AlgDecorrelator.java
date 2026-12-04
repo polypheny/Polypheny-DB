@@ -725,7 +725,9 @@ public class AlgDecorrelator implements AlgProducingVisitor<Frame> {
             assert newInput != null;
 
             if ( !joinedInputs.contains( newInput ) ) {
-                AlgNode project = AlgOptUtil.createProject( newInput, mapNewInputToOutputs.get( newInput ) );
+                List<Integer> fields = mapNewInputToOutputs.get( newInput );
+                AlgNode domainInput = limitUnusedCrossInputs( newInput, ImmutableBitSet.of( fields ) );
+                AlgNode project = AlgOptUtil.createProject( domainInput, fields );
                 AlgNode distinct = algBuilder.push( project )
                         .distinct()
                         .build();
@@ -769,6 +771,27 @@ public class AlgDecorrelator implements AlgProducingVisitor<Frame> {
         }
 
         return r;
+    }
+
+
+    /**
+     * DISTINCT on a projection of a Cartesian product depends only on the existence
+     * of rows in factors that supply no projected fields. One row preserves that
+     * information, including when a factor is empty.
+     */
+    private AlgNode limitUnusedCrossInputs( AlgNode input, ImmutableBitSet fields ) {
+        if ( input instanceof LogicalRelJoin join && join.getJoinType() == JoinAlgType.INNER
+                && join.getCondition().isAlwaysTrue() && join.getVariablesSet().isEmpty() ) {
+            int leftWidth = join.getLeft().getTupleType().getFieldCount();
+            ImmutableBitSet leftRange = ImmutableBitSet.range( leftWidth );
+            AlgNode left = limitUnusedCrossInputs( join.getLeft(), fields.intersect( leftRange ) );
+            AlgNode right = limitUnusedCrossInputs( join.getRight(), fields.except( leftRange ).shift( -leftWidth ) );
+            if ( left != join.getLeft() || right != join.getRight() ) {
+                return join.copy( join.getTraitSet(), List.of( left, right ) );
+            }
+            return join;
+        }
+        return fields.isEmpty() ? algBuilder.push( input ).limit( 0, 1 ).build() : input;
     }
 
 

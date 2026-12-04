@@ -79,36 +79,39 @@ public class Graphs {
     public static <V, E extends DefaultEdge> FrozenGraph<V, E> makeImmutable( DirectedGraph<V, E> graph ) {
         DefaultDirectedGraph<V, E> graph1 = (DefaultDirectedGraph<V, E>) graph;
         Map<Pair<V, V>, List<V>> shortestPaths = new HashMap<>();
+        Map<V, List<V>> frontier = new HashMap<>();
         for ( DefaultDirectedGraph.VertexInfo<V, E> arc : graph1.vertexMap.values() ) {
             for ( E edge : arc.outEdges ) {
                 final V source = graph1.source( edge );
                 final V target = graph1.target( edge );
-                shortestPaths.put(
+                if ( shortestPaths.put(
                         Pair.of( source, target ),
-                        ImmutableList.of( source, target ) );
+                        ImmutableList.of( source, target ) ) == null ) {
+                    frontier.computeIfAbsent( source, k -> new ArrayList<>() ).add( target );
+                }
             }
         }
-        while ( true ) {
-            // Take a copy of the map's keys to avoid
-            // ConcurrentModificationExceptions.
-            final List<Pair<V, V>> previous = ImmutableList.copyOf( shortestPaths.keySet() );
-            int changeCount = 0;
+        // Extend paths by one edge per round. The first discovery is shortest;
+        // processing edges in insertion order preserves the choice between equal routes.
+        while ( !frontier.isEmpty() ) {
+            Map<V, List<V>> next = new HashMap<>();
             for ( E edge : graph.edgeSet() ) {
-                for ( Pair<V, V> edge2 : previous ) {
-                    if ( edge.target.equals( edge2.left ) ) {
-                        final Pair<V, V> key = Pair.of( graph1.source( edge ), edge2.right );
-                        List<V> bestPath = shortestPaths.get( key );
-                        List<V> arc2Path = shortestPaths.get( edge2 );
-                        if ( (bestPath == null) || (bestPath.size() > (arc2Path.size() + 1)) ) {
-                            shortestPaths.put( key, Static.cons( graph1.source( edge ), arc2Path ) );
-                            changeCount++;
-                        }
+                V target = graph1.target( edge );
+                List<V> ends = frontier.get( target );
+                if ( ends == null ) {
+                    continue;
+                }
+                V source = graph1.source( edge );
+                for ( V end : ends ) {
+                    Pair<V, V> key = Pair.of( source, end );
+                    if ( !shortestPaths.containsKey( key ) ) {
+                        List<V> suffix = shortestPaths.get( Pair.of( target, end ) );
+                        shortestPaths.put( key, Static.cons( source, suffix ) );
+                        next.computeIfAbsent( source, k -> new ArrayList<>() ).add( end );
                     }
                 }
             }
-            if ( changeCount == 0 ) {
-                break;
-            }
+            frontier = next;
         }
         return new FrozenGraph<>( graph1, shortestPaths );
     }

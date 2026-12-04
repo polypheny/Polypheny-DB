@@ -17,15 +17,12 @@
 package org.polypheny.db.adapter.monetdb;
 
 
-import java.util.Objects;
 import javax.annotation.Nullable;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import nl.cwi.monetdb.jdbc.MonetClob;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
-import org.apache.calcite.linq4j.tree.UnaryExpression;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
@@ -35,7 +32,6 @@ import org.polypheny.db.algebra.core.Project;
 import org.polypheny.db.algebra.core.Sort;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
-import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.nodes.TimeUnitRange;
 import org.polypheny.db.rex.RexCall;
@@ -44,12 +40,14 @@ import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
 import org.polypheny.db.rex.RexUtil;
+import org.polypheny.db.sql.language.SqlAbstractDateTimeLiteral;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
+import org.polypheny.db.sql.language.SqlTimeLiteral;
 import org.polypheny.db.sql.language.SqlWriter;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyBinary;
@@ -103,6 +101,22 @@ public class MonetdbSqlDialect extends SqlDialect {
 
 
     @Override
+    public boolean useTextForTime() {
+        return true;
+    }
+
+
+    @Override
+    public void unparseDateTimeLiteral( SqlWriter writer, SqlAbstractDateTimeLiteral literal, int leftPrec, int rightPrec ) {
+        if ( literal instanceof SqlTimeLiteral time && time.getPrec() > 0 ) {
+            writer.literal( "TIME(" + time.getPrec() + ") '" + time.toFormattedString() + "'" );
+            return;
+        }
+        super.unparseDateTimeLiteral( writer, literal, leftPrec, rightPrec );
+    }
+
+
+    @Override
     public SqlNode getParameterCastSpec( AlgDataType type ) {
         if ( type.getPrecision() == 0 && (type.getPolyType() == PolyType.CHAR || type.getPolyType() == PolyType.VARCHAR) ) {
             // MonetDB rejects character type declarations with length zero.
@@ -146,57 +160,22 @@ public class MonetdbSqlDialect extends SqlDialect {
 
     @Override
     public Expression handleRetrieval( AlgDataType fieldType, Expression child, ParameterExpression resultSet_, int index ) {
+        Expression text = Expressions.call( resultSet_, "getString", Expressions.constant( index ) );
         return switch ( fieldType.getPolyType() ) {
-            case FILE, AUDIO, IMAGE, VIDEO -> {
-                UnaryExpression client = Expressions.convert_( Expressions.call( resultSet_, "getObject", Expressions.constant( index ) ), MonetClob.class );
-                yield Expressions.call(
-                        MonetdbSqlDialect.class,
-                        "nullableFromTypedJson",
-                        Expressions.convert_( Expressions.call( MonetdbSqlDialect.class, "toString", client ), String.class ),
-                        Expressions.constant( PolyBinary.class ) );
-            }
-            case TEXT -> super.handleRetrieval( fieldType, Expressions.call( MonetdbSqlDialect.class, "readText", child ), resultSet_, index );
-            case VARBINARY, GEOMETRY -> {
-                UnaryExpression client = Expressions.convert_( child, MonetClob.class );
-                yield super.handleRetrieval( fieldType, Expressions.call( MonetdbSqlDialect.class, "toString", client ), resultSet_, index );
-            }
+            case FILE, AUDIO, IMAGE, VIDEO, VARBINARY -> Expressions.call(
+                    MonetdbSqlDialect.class, "nullableFromTypedJson", text, Expressions.constant( PolyBinary.class ) );
+            case TEXT, GEOMETRY -> super.handleRetrieval( fieldType, text, resultSet_, index );
             default -> super.handleRetrieval( fieldType, child, resultSet_, index );
         };
     }
 
 
     @SuppressWarnings("unused")
-    public static @Nullable String readText( @Nullable Object value ) {
-        // Expressions such as REPLACE on a CLOB can return a JDBC String.
-        if ( value instanceof MonetClob clob ) {
-            return Objects.requireNonNullElse( toString( clob ), "" );
-        }
-        return (String) value;
-    }
-
-
-    @SuppressWarnings("unused")
     public static PolyValue nullableFromTypedJson( @Nullable String value, Class<? extends PolyValue> type ) {
-        if ( value == null ) {
+        if ( value == null || value.isEmpty() ) {
             return null;
         }
         return PolyValue.fromTypedJson( value, type );
-    }
-
-
-    @SuppressWarnings("unused")
-    public static String toString( MonetClob clob ) {
-        if ( clob == null ) {
-            return null;
-        }
-        try {
-            if ( clob.length() == 0 ) {
-                return null;
-            }
-            return clob.getSubString( 1, (int) clob.length() );
-        } catch ( Exception e ) {
-            throw new GenericRuntimeException( e );
-        }
     }
 
 

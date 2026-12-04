@@ -48,7 +48,6 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -85,6 +84,7 @@ import org.polypheny.db.rex.RexOver;
 import org.polypheny.db.rex.RexPatternFieldRef;
 import org.polypheny.db.rex.RexProgram;
 import org.polypheny.db.rex.RexSubQuery;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.rex.RexWindow;
 import org.polypheny.db.rex.RexWindowBound;
 import org.polypheny.db.sql.language.SqlAggFunction;
@@ -92,6 +92,7 @@ import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlBinaryOperator;
 import org.polypheny.db.sql.language.SqlBinaryStringLiteral;
 import org.polypheny.db.sql.language.SqlCall;
+import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDateLiteral;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlDialect.IntervalParameterStrategy;
@@ -130,7 +131,6 @@ public abstract class SqlImplementor {
 
     public final SqlDialect dialect;
     protected final Set<String> aliasSet = new LinkedHashSet<>();
-    protected final Map<String, SqlNode> ordinalMap = new HashMap<>();
 
     protected final Map<CorrelationId, Context> correlTableMap = new HashMap<>();
 
@@ -268,7 +268,7 @@ public abstract class SqlImplementor {
                 final RexCall call = (RexCall) node;
                 final RexNode o0 = call.operands.get( 0 );
                 final RexNode o1 = call.operands.get( 1 );
-                if ( o0.getKind() == Kind.CAST && o1.getKind() != Kind.CAST ) {
+                if ( o0.getKind() == Kind.CAST && o1.getKind() != Kind.CAST && !RexUtil.changesCharacterWidth( (RexCall) o0 ) ) {
                     final RexNode o0b = ((RexCall) o0).getOperands().get( 0 );
                     switch ( o0b.getType().getPolyType() ) {
                         case CHAR:
@@ -277,7 +277,7 @@ public abstract class SqlImplementor {
                             return call.clone( call.getType(), ImmutableList.of( o0b, o1 ) );
                     }
                 }
-                if ( o1.getKind() == Kind.CAST && o0.getKind() != Kind.CAST ) {
+                if ( o1.getKind() == Kind.CAST && o0.getKind() != Kind.CAST && !RexUtil.changesCharacterWidth( (RexCall) o1 ) ) {
                     final RexNode o1b = ((RexCall) o1).getOperands().get( 0 );
                     switch ( o1b.getType().getPolyType() ) {
                         case CHAR:
@@ -633,7 +633,12 @@ public abstract class SqlImplementor {
                             throw new GenericRuntimeException( "Unknown IntervalParameterStrategy: " + dialect.getIntervalParameterStrategy().name() );
                         }
                     } else {
-                        return (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( POS, sqlDynamicParam, dialect.getParameterCastSpec( caseParam.getType() ) );
+                        SqlNode parameter = sqlDynamicParam;
+                        if ( caseParam.getType().getPolyType() == PolyType.TIME && dialect.useTextForTime() ) {
+                            SqlNode stringType = new SqlDataTypeSpec( new SqlIdentifier( "VARCHAR", POS ), 12, -1, null, null, POS );
+                            parameter = (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( POS, parameter, stringType );
+                        }
+                        return (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( POS, parameter, dialect.getParameterCastSpec( caseParam.getType() ) );
                     }
                 case IN:
                     if ( rex instanceof RexSubQuery ) {
@@ -978,10 +983,6 @@ public abstract class SqlImplementor {
                 final List<AlgDataTypeField> fields = alias.getValue().getFields();
                 if ( ordinal < fields.size() ) {
                     AlgDataTypeField field = fields.get( ordinal );
-                    final SqlNode mappedSqlNode = ordinalMap.get( field.getName().toLowerCase( Locale.ROOT ) );
-                    if ( mappedSqlNode != null ) {
-                        return mappedSqlNode;
-                    }
                     String physicalColumnName = field.getName();
                     if ( field.getPhysicalName() != null ) {
                         physicalColumnName = field.getPhysicalName();

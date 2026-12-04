@@ -322,11 +322,12 @@ public abstract class Aggregate extends SingleAlg {
         final AlgDataTypeFactory.Builder builder = typeFactory.builder();
         final List<AlgDataTypeField> fieldList = inputRowType.getFields();
         final Set<String> containedNames = new HashSet<>();
+        final ImmutableBitSet commonKeys = commonGroupKeys( groupSet, groupSets );
         for ( int groupKey : groupList ) {
             final AlgDataTypeField field = fieldList.get( groupKey );
             containedNames.add( field.getName() );
             builder.add( field );
-            if ( groupSets != null && !allContain( groupSets, groupKey ) ) {
+            if ( commonKeys != groupSet && !commonKeys.get( groupKey ) ) {
                 builder.nullable( true );
             }
         }
@@ -358,13 +359,21 @@ public abstract class Aggregate extends SingleAlg {
     }
 
 
-    private static boolean allContain( List<ImmutableBitSet> groupSets, int groupKey ) {
-        for ( ImmutableBitSet groupSet : groupSets ) {
-            if ( !groupSet.get( groupKey ) ) {
-                return false;
+    private static ImmutableBitSet commonGroupKeys( ImmutableBitSet groupSet, List<ImmutableBitSet> groupSets ) {
+        if ( groupSets == null || groupSets.isEmpty() || groupSet.isEmpty() ) {
+            return groupSet;
+        }
+        if ( groupSets.size() == 1 ) {
+            return groupSets.get( 0 );
+        }
+        ImmutableBitSet.Builder common = groupSet.rebuild();
+        for ( ImmutableBitSet keys : groupSets ) {
+            common.intersect( keys );
+            if ( common.isEmpty() ) {
+                break;
             }
         }
-        return true;
+        return common.build();
     }
 
 

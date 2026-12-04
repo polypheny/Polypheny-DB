@@ -176,6 +176,30 @@ public class ImmutableBitSetTest {
     }
 
 
+    @Test
+    public void testLexicographicOrderAcrossWordBoundaries() {
+        int[] positions = { 0, 62, 63, 64, 65, 127, 128 };
+        int[][] indexes = new int[1 << positions.length][];
+        ImmutableBitSet[] sets = new ImmutableBitSet[indexes.length];
+        for ( int mask = 0; mask < sets.length; mask++ ) {
+            int[] bits = new int[Integer.bitCount( mask )];
+            int count = 0;
+            for ( int i = 0; i < positions.length; i++ ) {
+                if ( (mask & (1 << i)) != 0 ) {
+                    bits[count++] = positions[i];
+                }
+            }
+            indexes[mask] = bits;
+            sets[mask] = ImmutableBitSet.of( bits );
+        }
+        for ( int i = 0; i < sets.length; i++ ) {
+            for ( int j = 0; j < sets.length; j++ ) {
+                assertEquals( Integer.signum( Arrays.compare( indexes[i], indexes[j] ) ), sets[i].compareTo( sets[j] ) );
+            }
+        }
+    }
+
+
     private List<ImmutableBitSet> getSortedList() {
         return Arrays.asList(
                 ImmutableBitSet.of(),
@@ -376,6 +400,21 @@ public class ImmutableBitSetTest {
         assertThat( ImmutableBitSet.of().indexOf( -2 ), equalTo( -1 ) );
         assertThat( ImmutableBitSet.of().indexOf( 0 ), equalTo( -1 ) );
         assertThat( ImmutableBitSet.of().indexOf( 1000 ), equalTo( -1 ) );
+    }
+
+
+    @Test
+    public void testGroupingKeysAcrossWords() {
+        ImmutableBitSet keys = ImmutableBitSet.of( 0, 63, 64, 127, 192, 255 );
+        assertTrue( keys.contains( ImmutableBitSet.of() ) );
+        assertTrue( keys.contains( ImmutableBitSet.of( 63, 127, 255 ) ) );
+        assertFalse( keys.contains( ImmutableBitSet.of( 191, 255 ) ) );
+        assertFalse( keys.contains( ImmutableBitSet.of( 256 ) ) );
+        int rank = 0;
+        for ( int column : keys ) {
+            assertEquals( rank++, keys.indexOf( column ) );
+        }
+        assertEquals( -1, keys.indexOf( 191 ) );
     }
 
 

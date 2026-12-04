@@ -1,0 +1,133 @@
+{
+  "scale": 1,
+  "max_heap_gib": 24,
+  "adapter": "HSQLDB, Memory",
+  "input_rows": 8661245,
+  "profile": "comparison",
+  "budget_seconds_per_query": 90,
+  "fixture_sha256": "01af430713bb58e68d422367c896a74fb3a94093f9de2ac3da4e3444ff3f7943",
+  "queries_per_server": [
+    "q01",
+    "q06",
+    "q01",
+    "q06",
+    "q01",
+    "q06",
+    "q05",
+    "q05",
+    "q05"
+  ],
+  "separate_q19_servers": [
+    "before",
+    "after"
+  ],
+  "commits": {
+    "before": "427f3d898fa86c52c84420a97825afcbe2a55a1b",
+    "after": "6f2851973a6b228f9628aac51f999ab21dcb7acf"
+  },
+  "jars_sha256": {
+    "before": "623aad44ab335bfa009050f4e345f07b3aa814394eb3dfbb8ad1f487dc881f5b",
+    "after": "f76371333b97a6d31a2b689afa076382c5116c7b2f66f842e452f754d86f1801"
+  },
+  "jdbc_sha256": "c95f3dcac7e2a22c48d5ff4ab2d8fc5401e18f983df96a182f751302cc791bec",
+  "client_files_sha256": {
+    "TpchJdbc.class": "c840024d40e6bcade36445c48530b17e0550c878ea8868f8a4ae5a9d66409980",
+    "TpchJdbc$1.class": "780a84bdad7543d3b5a61406d86a6923dd288694d8b798f12dcb09dbe824699d"
+  },
+  "query_inputs_sha256": {
+    "q01.expected": "9413cc55b7f31a237bf98bb289715d2f54e28f7b2b6496f92b21cfb28ca0670b",
+    "q01.poly.sql": "f3c8603e91dbc4eda36b106098974bcdf985a830f1045d620ffbfdc4e994f85d",
+    "q05.expected": "cd4898afad7afe598915e1c1e134543c4704d047963e38ac189627355b35bb57",
+    "q05.sql": "5c20ea54146111f9ffc798332d8e314729a1db551d3b6624747832edba720914",
+    "q06.expected": "8c41707b166c58798a33e959e325d85c2c74a4ec86a3ab56a270eb5922b08f2c",
+    "q06.sql": "06077ee62c7dbf13b9cd21331aeb2e6404aa0c8b3bb172d5953c7ab48a70dd8e",
+    "q19.expected": "0034f4e763032f8977cba3d91cd4113b6c292d27ee83d523095c2f8de7c40548",
+    "q19.sql": "12124a06303711a7e014cb923543b8d29317603e2f2e7e271110dcac9fbe56f2"
+  },
+  "load_and_status": {
+    "before": {
+      "counts": {
+        "nation": 25,
+        "region": 5,
+        "part": 200000,
+        "supplier": 10000,
+        "partsupp": 800000,
+        "customer": 150000,
+        "orders": 1500000,
+        "lineitem": 6001215
+      },
+      "load_started_utc": "2026-12-03T08:31:17Z",
+      "load_verified_utc": "2026-12-03T08:32:14Z",
+      "queries_started_utc": "2026-12-03T08:32:14Z",
+      "queries_finished_utc": "2026-12-03T08:33:54Z",
+      "query_client_status": "124",
+      "q19_client_status": "124",
+      "q19_fresh_server": true,
+      "q19_counts": {
+        "nation": 25,
+        "region": 5,
+        "part": 200000,
+        "supplier": 10000,
+        "partsupp": 800000,
+        "customer": 150000,
+        "orders": 1500000,
+        "lineitem": 6001215
+      },
+      "q19_load_started_utc": "2026-12-03T08:39:22Z",
+      "q19_load_verified_utc": "2026-12-03T08:40:13Z",
+      "q19_query_started_utc": "2026-12-03T08:40:13Z",
+      "q19_query_finished_utc": "2026-12-03T08:41:43Z"
+    },
+    "after": {
+      "counts": {
+        "nation": 25,
+        "region": 5,
+        "part": 200000,
+        "supplier": 10000,
+        "partsupp": 800000,
+        "customer": 150000,
+        "orders": 1500000,
+        "lineitem": 6001215
+      },
+      "load_started_utc": "2026-12-03T08:34:29Z",
+      "load_verified_utc": "2026-12-03T08:35:39Z",
+      "queries_started_utc": "2026-12-03T08:35:39Z",
+      "queries_finished_utc": "2026-12-03T08:37:18Z",
+      "query_client_status": "124",
+      "q19_client_status": "0",
+      "q19_fresh_server": true,
+      "q19_counts": {
+        "nation": 25,
+        "region": 5,
+        "part": 200000,
+        "supplier": 10000,
+        "partsupp": 800000,
+        "customer": 150000,
+        "orders": 1500000,
+        "lineitem": 6001215
+      },
+      "q19_load_started_utc": "2026-12-03T08:37:49Z",
+      "q19_load_verified_utc": "2026-12-03T08:38:46Z",
+      "q19_query_started_utc": "2026-12-03T08:38:46Z",
+      "q19_query_finished_utc": "2026-12-03T08:38:53Z"
+    }
+  },
+  "samples_sha256": "2d12b7350ab2c0cf9c570334a7f51020ac1635b42782c5ef440a0c714ecd77d3",
+  "failed_setup": {
+    "variant": "before",
+    "max_heap_gib": 12,
+    "status": "OutOfMemoryError during LINEITEM load",
+    "completed_tables": 7,
+    "timed_queries": 0
+  },
+  "image": {
+    "name": "polypheny-db604-gradle:arm64-jdk17",
+    "id": "sha256:ed0987d2e2824e19bd216624a17eeedd4eee45bee5d9ca762e0d3264c98598f4",
+    "os": "linux",
+    "arch": "arm64",
+    "java": "Temurin 17.0.21+9",
+    "docker_vm_cpus": 16,
+    "docker_vm_bytes": 33597603840
+  },
+  "client_source_sha256": "d3e9f481aff658c8350850eabc5907bc6257827272fc86d6611163bd19605ee9"
+}

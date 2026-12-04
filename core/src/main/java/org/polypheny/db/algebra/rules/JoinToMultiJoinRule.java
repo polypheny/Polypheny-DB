@@ -109,6 +109,13 @@ public class JoinToMultiJoinRule extends AlgOptRule {
 
 
     @Override
+    public boolean matches( AlgOptRuleCall call ) {
+        // MultiJoin has no place to carry correlation variables defined by a join.
+        return call.alg( 0 ).getVariablesSet().isEmpty();
+    }
+
+
+    @Override
     public void onMatch( AlgOptRuleCall call ) {
         final Join origJoin = call.alg( 0 );
         final AlgNode left = call.alg( 1 );

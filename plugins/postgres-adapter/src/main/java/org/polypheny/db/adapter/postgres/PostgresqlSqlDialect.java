@@ -274,7 +274,7 @@ public class PostgresqlSqlDialect extends SqlDialect {
         if ( operator == OperatorName.RAND && rexCall.getOperands().isEmpty() ) {
             return (SqlCall) RANDOM.createCall( sqlCall.getPos() );
         }
-        if ( operator == OperatorName.REPLACE ) {
+        if ( operator == OperatorName.REPLACE || operator == OperatorName.CHAR_LENGTH || operator == OperatorName.CHARACTER_LENGTH ) {
             for ( int i = 0; i < rexCall.getOperands().size(); i++ ) {
                 AlgDataType operandType = rexCall.getOperands().get( i ).getType();
                 if ( operandType.getPolyType() == PolyType.CHAR && operandType.getPrecision() != 0 ) {
@@ -298,8 +298,7 @@ public class PostgresqlSqlDialect extends SqlDialect {
                 if ( call instanceof SqlCall cast && cast.getKind() == Kind.CAST
                         && cast.operand( 0 ) instanceof SqlDynamicParam parameter
                         && cast.operand( 1 ) instanceof SqlDataTypeSpec type && type.getType() == PolyType.CHAR ) {
-                    // PostgreSQL counts characters while parameter widths were inferred in UTF-16 units.
-                    // An unsized bpchar preserves the value and keeps the CHAR type of nested expressions.
+                    // The parameter already carries its value. An unsized bpchar keeps the CHAR type without adding spaces.
                     SqlDataTypeSpec spec = new SqlDataTypeSpec( new SqlIdentifier( "_bpchar", cast.getPos() ), -1, -1, null, null, cast.getPos() );
                     return (SqlNode) cast.getOperator().createCall( cast.getPos(), parameter, spec );
                 }

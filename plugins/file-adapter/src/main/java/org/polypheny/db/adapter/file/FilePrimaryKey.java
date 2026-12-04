@@ -19,7 +19,6 @@ package org.polypheny.db.adapter.file;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.util.List;
 import java.util.function.IntFunction;
 import javax.annotation.Nullable;
@@ -51,7 +50,7 @@ final class FilePrimaryKey {
 
     static @Nullable PolyValue readValue( File folder, String name ) {
         try {
-            return PolyValue.fromTypedJson( Files.readString( new File( folder, name ).toPath(), FileStore.CHARSET ), PolyValue.class );
+            return FileStore.readCell( new File( folder, name ) );
         } catch ( IOException | RuntimeException e ) {
             // Incomplete or unreadable rows cannot establish a duplicate key.
             return null;

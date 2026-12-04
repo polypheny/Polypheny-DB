@@ -34,6 +34,7 @@
 package org.polypheny.db.algebra.enumerable;
 
 
+import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.calcite.linq4j.Ord;
@@ -47,8 +48,10 @@ import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.JoinInfo;
 import org.polypheny.db.algebra.logical.relational.LogicalRelJoin;
 import org.polypheny.db.plan.AlgCluster;
+import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
+import org.polypheny.db.rex.RexNode;
 
 
 /**
@@ -66,15 +69,19 @@ class EnumerableMergeJoinRule extends ConverterRule {
     @Override
     public AlgNode convert( AlgNode alg ) {
         LogicalRelJoin join = (LogicalRelJoin) alg;
-        final JoinInfo info = JoinInfo.of( join.getLeft(), join.getRight(), join.getCondition() );
         if ( join.getJoinType() != JoinAlgType.INNER ) {
             // EnumerableMergeJoin only supports inner join. (It supports non-equi join, using a post-filter; see below.)
             return null;
         }
-        if ( info.pairs().isEmpty() ) {
-            // EnumerableMergeJoin CAN support cartesian join, but disable it for now.
+        List<Integer> leftKeys = new ArrayList<>();
+        List<Integer> rightKeys = new ArrayList<>();
+        List<Boolean> filterNulls = new ArrayList<>();
+        RexNode remaining = AlgOptUtil.splitJoinCondition( join.getLeft(), join.getRight(), join.getCondition(), leftKeys, rightKeys, filterNulls );
+        if ( leftKeys.isEmpty() || filterNulls.contains( false ) ) {
+            // The merge key selectors implement only ordinary SQL equality.
             return null;
         }
+        final JoinInfo info = JoinInfo.of( ImmutableList.copyOf( leftKeys ), ImmutableList.copyOf( rightKeys ) );
         final List<AlgNode> newInputs = new ArrayList<>();
         final List<AlgCollation> collations = new ArrayList<>();
         int offset = 0;
@@ -115,8 +122,8 @@ class EnumerableMergeJoinRule extends ConverterRule {
             EnumerableRules.LOGGER.debug( e.toString() );
             return null;
         }
-        if ( !info.isEqui() ) {
-            newRel = new EnumerableFilter( cluster, newRel.getTraitSet(), newRel, info.getRemaining( cluster.getRexBuilder() ) );
+        if ( !remaining.isAlwaysTrue() ) {
+            newRel = new EnumerableFilter( cluster, newRel.getTraitSet(), newRel, remaining );
         }
         return newRel;
     }

@@ -56,6 +56,7 @@ public abstract class AlgDataTypeImpl implements AlgDataType, AlgDataTypeFamily 
 
     protected final List<AlgDataTypeField> fields;
     private final List<Long> ids;
+    private volatile List<String> fieldNames;
     protected String digest;
 
 
@@ -163,7 +164,12 @@ public abstract class AlgDataTypeImpl implements AlgDataType, AlgDataTypeFamily 
         if ( fields == null ) {
             return ImmutableList.of();
         }
-        return fields.stream().map( AlgDataTypeField::getName ).toList();
+        List<String> names = fieldNames;
+        if ( names == null ) {
+            names = fields.stream().map( AlgDataTypeField::getName ).toList();
+            fieldNames = names;
+        }
+        return names;
     }
 
 

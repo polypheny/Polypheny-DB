@@ -53,9 +53,11 @@ import org.polypheny.db.type.entity.relational.PolyMap;
 import org.polypheny.db.type.entity.temporal.PolyDate;
 import org.polypheny.db.type.entity.temporal.PolyTime;
 import org.polypheny.db.type.entity.temporal.PolyTimestamp;
+import org.polypheny.prism.ProtoBoolean;
 import org.polypheny.prism.ProtoEdge;
 import org.polypheny.prism.ProtoGraph;
 import org.polypheny.prism.ProtoNode;
+import org.polypheny.prism.ProtoNull;
 import org.polypheny.prism.ProtoValue;
 import org.polypheny.prism.ProtoValue.ValueCase;
 
@@ -98,9 +100,13 @@ public class PrismValueTest {
 
     @Test
     public void polyBooleanSerializationTest() {
-        PolyBoolean expected = new PolyBoolean( true );
-        ProtoValue protoValue = PolyValueSerializer.serialize( expected );
-        assertTrue( protoValue.getBoolean().getBoolean() );
+        for ( boolean flag : List.of( false, true ) ) {
+            ProtoValue expected = ProtoValue.newBuilder().setBoolean( ProtoBoolean.newBuilder().setBoolean( flag ) ).build();
+            assertArrayEquals( expected.toByteArray(), PolyValueSerializer.serialize( PolyBoolean.of( flag ) ).toByteArray() );
+        }
+        ProtoValue absent = ProtoValue.newBuilder().setNull( ProtoNull.getDefaultInstance() ).build();
+        assertEquals( absent, PolyValueSerializer.serialize( null ) );
+        assertEquals( absent, PolyValueSerializer.serializeAsProtoBoolean( new PolyBoolean( null ) ) );
     }
 
 

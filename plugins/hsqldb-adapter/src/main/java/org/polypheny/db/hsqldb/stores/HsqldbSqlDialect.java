@@ -24,7 +24,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.hsqldb.jdbc.JDBCClobClient;
+import org.hsqldb.types.BinaryType;
+import org.hsqldb.types.CharacterType;
+import org.hsqldb.types.Type;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.FunctionCategory;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
 import org.polypheny.db.algebra.operators.OperatorName;
@@ -39,6 +43,7 @@ import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
+import org.polypheny.db.sql.language.SqlFunction;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
@@ -47,6 +52,7 @@ import org.polypheny.db.sql.language.SqlWriter;
 import org.polypheny.db.sql.language.fun.SqlCase;
 import org.polypheny.db.sql.language.fun.SqlFloorFunction;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.PolyTypeUtil;
 
 
 /**
@@ -54,6 +60,12 @@ import org.polypheny.db.type.PolyType;
  */
 @Slf4j
 public class HsqldbSqlDialect extends SqlDialect {
+
+    // VARCHAR remains indexable and uses HSQLDB's full character capacity for logical TEXT.
+    static final String TEXT_TYPE = "VARCHAR(" + CharacterType.maxCharPrecision + ")";
+
+    private static final SqlFunction REGEXP_SUBSTRING = new SqlFunction(
+            "REGEXP_SUBSTRING", Kind.OTHER_FUNCTION, null, null, null, FunctionCategory.SYSTEM );
 
     public static final SqlDialect DEFAULT = new HsqldbSqlDialect(
             EMPTY_CONTEXT
@@ -84,7 +96,25 @@ public class HsqldbSqlDialect extends SqlDialect {
 
     @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
-        return !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
+        // Native character widths and offsets count UTF-16 units and can split a surrogate pair.
+        OperatorName op = rexCall.getOperator().getOperatorName();
+        return op != OperatorName.CHAR_LENGTH && op != OperatorName.CHARACTER_LENGTH
+                && !(op == OperatorName.SUBSTRING && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ))
+                && (!RexUtil.changesCharacterWidth( rexCall ) || canTruncateVarcharNatively( rexCall.getType() ))
+                && !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
+    }
+
+
+    private static boolean canTruncateVarcharNatively( AlgDataType target ) {
+        // REGEXP_SUBSTRING returns HSQLDB's default VARCHAR, whose precision is in UTF-16 units.
+        return target.getPolyType() == PolyType.VARCHAR && 2L * target.getPrecision() <= Type.SQL_VARCHAR_DEFAULT.precision;
+    }
+
+
+    @Override
+    public boolean prefersPrimaryKeyLookupJoin() {
+        // HSQLDB materializes derived join inputs and can follow their written order.
+        return true;
     }
 
 
@@ -96,11 +126,29 @@ public class HsqldbSqlDialect extends SqlDialect {
 
     @Override
     public SqlNode getParameterCastSpec( AlgDataType type ) {
-        if ( type.getPrecision() == 0 && (type.getPolyType() == PolyType.CHAR || type.getPolyType() == PolyType.VARCHAR) ) {
-            // HSQLDB rejects length zero and CHAR(1) pads an empty string.
-            return new SqlDataTypeSpec( new SqlIdentifier( PolyType.VARCHAR.name(), ParserPos.ZERO ), 1, -1, null, null, ParserPos.ZERO );
+        if ( type.getPrecision() >= 0 && (type.getPolyType() == PolyType.CHAR || type.getPolyType() == PolyType.VARCHAR) ) {
+            // A parameter already has its logical value. Leave room for supplementary characters without adding padding.
+            int width = (int) Math.min( CharacterType.maxCharPrecision, Math.max( 1L, 2L * type.getPrecision() ) );
+            return new SqlDataTypeSpec( new SqlIdentifier( PolyType.VARCHAR.name(), ParserPos.ZERO ), width, -1, null, null, ParserPos.ZERO );
         }
         return super.getParameterCastSpec( type );
+    }
+
+
+    @Override
+    public SqlCall rewriteRexCall( RexCall rexCall, SqlCall sqlCall ) {
+        AlgDataType target = rexCall.getType();
+        if ( rexCall.isA( Kind.CAST ) && target.getPolyType() == PolyType.VARCHAR && target.getPrecision() >= 0
+                && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ) ) {
+            if ( RexUtil.changesCharacterWidth( rexCall ) ) {
+                // HSQLDB's regex dot matches a whole Unicode code point. DOTALL includes all line terminators.
+                String prefix = "(?s)^.{0," + target.getPrecision() + "}";
+                return (SqlCall) REGEXP_SUBSTRING.createCall( sqlCall.getPos(), sqlCall.operand( 0 ), SqlLiteral.createCharString( prefix, sqlCall.getPos() ) );
+            }
+            // Even a logically widening VARCHAR cast could truncate a supplementary character in HSQLDB.
+            sqlCall.setOperand( 1, getParameterCastSpec( target ) );
+        }
+        return sqlCall;
     }
 
 
@@ -113,12 +161,13 @@ public class HsqldbSqlDialect extends SqlDialect {
                 castSpec = "_LONGVARCHAR";
                 break;
             case TEXT:
-                castSpec = "_VARCHAR(" + SUBSTITUTION_LENGTH + ")";
+                castSpec = "_" + TEXT_TYPE;
                 break;
             case VARCHAR:
             case VARBINARY:
                 if ( type.getPrecision() == -1 ) {
-                    castSpec = "_" + type.getPolyType().getName() + "(" + SUBSTITUTION_LENGTH + ")";
+                    long maxPrecision = type.getPolyType() == PolyType.VARCHAR ? CharacterType.maxCharPrecision : BinaryType.maxBinaryPrecision;
+                    castSpec = "_" + type.getPolyType().getName() + "(" + maxPrecision + ")";
                     break;
                 } else {
                     return super.getCastSpec( type );

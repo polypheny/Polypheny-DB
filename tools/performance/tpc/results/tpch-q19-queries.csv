@@ -1,0 +1,2 @@
+query,before_status,after_status,cold_before_ms,cold_after_ms,cold_factor,warm_before_ms,warm_after_ms,warm_factor,before_detail,after_detail
+q19,ok,ok,21368.289572,343.384688,62.228429,21081.160031,90.977688,231.717915,,

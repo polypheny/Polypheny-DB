@@ -81,7 +81,7 @@ public class PolyTime extends PolyTemporal {
 
 
     public static PolyTime convert( @Nullable PolyValue value ) {
-        if ( value == null ) {
+        if ( value == null || value.isNull() ) {
             return null;
         }
 

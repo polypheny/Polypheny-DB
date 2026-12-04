@@ -16,6 +16,7 @@
 
 package org.polypheny.db.prisminterface.utils;
 
+import com.google.common.collect.Lists;
 import java.util.List;
 import org.polypheny.db.prisminterface.statements.PIPreparedStatement;
 import org.polypheny.db.prisminterface.statements.PIStatement;
@@ -73,24 +74,17 @@ public class PrismUtils {
     }
 
 
-    private static List<Row> serializeToRows( List<List<PolyValue>> rows, boolean supportsGraphValues ) {
-        PolyValueSerializer serializer = new PolyValueSerializer( supportsGraphValues );
-        return rows.stream()
-                .map( row -> Row.newBuilder().addAllValues( serializer.serializeList( row ) ).build() )
-                .toList();
-    }
-
-
     public static List<Row> serializeToRows( List<List<PolyValue>> rows ) {
-        return serializeToRows( rows, true );
+        PolyValueSerializer serializer = new PolyValueSerializer( true );
+        return rows.stream().map( serializer::serializeRow ).toList();
     }
 
 
     public static Frame buildRelationalFrame( boolean isLast, List<List<PolyValue>> rows, List<ColumnMeta> metas, boolean supportsGraphValues ) {
-        RelationalFrame relationalFrame = RelationalFrame.newBuilder()
+        PolyValueSerializer serializer = new PolyValueSerializer( supportsGraphValues );
+        RelationalFrame.Builder relationalFrame = RelationalFrame.newBuilder()
                 .addAllColumnMeta( metas )
-                .addAllRows( serializeToRows( rows, supportsGraphValues ) )
-                .build();
+                .addAllRows( Lists.transform( rows, serializer::serializeRow ) );
         return Frame.newBuilder()
                 .setIsLast( isLast )
                 .setRelationalFrame( relationalFrame )

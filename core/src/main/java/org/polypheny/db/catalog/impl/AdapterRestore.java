@@ -27,6 +27,7 @@ import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.catalog.entity.allocation.AllocationGraph;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
+import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.prepare.Context;
 
 @SerializeRecord
@@ -49,7 +50,14 @@ public record AdapterRestore(
         physicals.forEach( ( allocId, physicals ) -> {
             AllocationEntity entity = allocations.get( allocId );
             switch ( entity.dataModel ) {
-                case RELATIONAL -> adapter.restoreTable( entity.unwrapOrThrow( AllocationTable.class ), physicals, context );
+                case RELATIONAL -> {
+                    for ( PhysicalEntity physical : physicals ) {
+                        if ( physical instanceof PhysicalTable table ) {
+                            table.columns.forEach( adapter.getAdapterCatalog()::addColumn );
+                        }
+                    }
+                    adapter.restoreTable( entity.unwrapOrThrow( AllocationTable.class ), physicals, context );
+                }
                 case DOCUMENT -> adapter.restoreCollection( entity.unwrapOrThrow( AllocationCollection.class ), physicals, context );
                 case GRAPH -> adapter.restoreGraph( entity.unwrapOrThrow( AllocationGraph.class ), physicals, context );
             }

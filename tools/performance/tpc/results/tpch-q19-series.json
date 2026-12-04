@@ -1,0 +1,21 @@
+{
+  "sha256": {
+    "before": "560ca35d0eff0d01e6e374e7d09710d04f6be8a3000f6b1f9e7bf76f0615d618",
+    "after": "f76371333b97a6d31a2b689afa076382c5116c7b2f66f842e452f754d86f1801",
+    "jdbc": "c95f3dcac7e2a22c48d5ff4ab2d8fc5401e18f983df96a182f751302cc791bec",
+    "fixture": "0dc07fe7f4df1e4058821a8f604393026454e8a4a1e1753910a37e8c099b5e4a",
+    "client": {
+      "TpchJdbc$1.class": "780a84bdad7543d3b5a61406d86a6923dd288694d8b798f12dcb09dbe824699d",
+      "TpchJdbc.class": "774d69271e44cf3f40be1ce96daff6f3c0d70317271fd3e7fac6e2a8f55f7afe"
+    }
+  },
+  "cases": [
+    19
+  ],
+  "profile": "comparison",
+  "samples": 2,
+  "warmups": 0,
+  "pairs": 2,
+  "budget": 45,
+  "image": "polypheny-db604-gradle:arm64-jdk17"
+}
