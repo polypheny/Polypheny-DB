@@ -1383,9 +1383,10 @@ public class RexUtil {
             return false;
         }
         if ( target.getPolyType() == PolyType.CHAR ) {
-            return source.getPolyType() != PolyType.CHAR || source.getPrecision() != target.getPrecision();
+            return source.getPolyType() != PolyType.CHAR || PolyTypeUtil.maxStringPrecision( source ) != target.getPrecision()
+                    || source.getPrecision() != target.getPrecision();
         }
-        return PolyTypeUtil.comparePrecision( source.getPrecision(), target.getPrecision() ) > 0;
+        return PolyTypeUtil.comparePrecision( PolyTypeUtil.maxStringPrecision( source ), target.getPrecision() ) > 0;
     }
 
 
@@ -1417,7 +1418,7 @@ public class RexUtil {
         }
         // 2) Both CHARACTER types: it depends on the precision (length)
         if ( PolyTypeFamily.CHARACTER.getTypeNames().contains( sourcePolyType ) && PolyTypeFamily.CHARACTER.getTypeNames().contains( targetPolyType ) ) {
-            return targetPolyType.compareTo( sourcePolyType ) >= 0 && source.getPrecision() <= target.getPrecision();
+            return targetPolyType.compareTo( sourcePolyType ) >= 0 && PolyTypeUtil.comparePrecision( PolyTypeUtil.maxStringPrecision( source ), target.getPrecision() ) <= 0;
         }
         // 3) From NUMERIC family to CHARACTER family: it depends on the precision/scale
         if ( sourcePolyType.getFamily() == PolyTypeFamily.NUMERIC && targetPolyType.getFamily() == PolyTypeFamily.CHARACTER ) {

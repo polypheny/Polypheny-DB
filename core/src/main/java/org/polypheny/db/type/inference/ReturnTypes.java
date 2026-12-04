@@ -30,6 +30,7 @@ import org.polypheny.db.nodes.CallBinding;
 import org.polypheny.db.nodes.ExplicitOperatorBinding;
 import org.polypheny.db.nodes.OperatorBinding;
 import org.polypheny.db.nodes.validate.ValidatorNamespace;
+import org.polypheny.db.type.BasicPolyType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFamily;
 import org.polypheny.db.type.PolyTypeTransform;
@@ -124,7 +125,7 @@ public abstract class ReturnTypes {
                             : precision * Math.max( 1, replacementWidth );
                 }
 
-                return varcharWithPrecision( opBinding, varying, precision );
+                return varcharWithPrecision( opBinding.getTypeFactory(), varying, precision );
             },
             PolyTypeTransforms.TO_NULLABLE );
 
@@ -135,23 +136,35 @@ public abstract class ReturnTypes {
     public static final PolyReturnTypeInference STRING_CASE = cascade(
             opBinding -> {
                 final AlgDataType source = opBinding.getOperandType( 0 );
+                if ( source instanceof BasicPolyType basic && source.getPolyType() == PolyType.CHAR ) {
+                    return basic.withCaseMapping();
+                }
                 if ( source.getPolyType() != PolyType.VARCHAR ) {
                     return source;
                 }
-                final int width = source.getPrecision();
-                final long precision = width == AlgDataType.PRECISION_NOT_SPECIFIED ? width : 3L * width;
-                return varcharWithPrecision( opBinding, source, precision );
+                return caseMappingVarchar( opBinding.getTypeFactory(), source );
             },
             PolyTypeTransforms.TO_NULLABLE );
 
 
-    private static AlgDataType varcharWithPrecision( OperatorBinding opBinding, AlgDataType source, long precision ) {
-        final AlgDataTypeFactory typeFactory = opBinding.getTypeFactory();
+    /** Type capable of holding the branch value when CASE chooses between character results. */
+    public static AlgDataType caseBranchType( AlgDataTypeFactory typeFactory, AlgDataType type ) {
+        return type instanceof BasicPolyType basic && basic.isCaseMappedChar() ? caseMappingVarchar( typeFactory, type ) : type;
+    }
+
+
+    private static AlgDataType caseMappingVarchar( AlgDataTypeFactory factory, AlgDataType source ) {
+        int precision = PolyTypeUtil.caseMappingPrecision( source.getPrecision() );
+        return factory.createTypeWithNullability( varcharWithPrecision( factory, source, precision ), source.isNullable() );
+    }
+
+
+    private static AlgDataType varcharWithPrecision( AlgDataTypeFactory typeFactory, AlgDataType source, long precision ) {
         final int maxPrecision = typeFactory.getTypeSystem().getMaxPrecision( PolyType.VARCHAR );
         final int resultPrecision = precision > (maxPrecision < 0 ? Integer.MAX_VALUE : maxPrecision)
                 ? AlgDataType.PRECISION_NOT_SPECIFIED
                 : (int) precision;
-        if ( source.getPrecision() == resultPrecision ) {
+        if ( source.getPolyType() == PolyType.VARCHAR && source.getPrecision() == resultPrecision ) {
             return source;
         }
         final AlgDataType result = typeFactory.createPolyType( PolyType.VARCHAR, resultPrecision );

@@ -1078,6 +1078,19 @@ public abstract class PolyTypeUtil {
     }
 
 
+    /** Maximum length after a full Unicode case mapping, in code points. */
+    public static int caseMappingPrecision( int precision ) {
+        return precision < 0 || precision > Integer.MAX_VALUE / 3 ? AlgDataType.PRECISION_NOT_SPECIFIED : 3 * precision;
+    }
+
+
+    /** Maximum value length, including possible expansion of a case-mapped CHAR. */
+    public static int maxStringPrecision( AlgDataType type ) {
+        int precision = type.getPrecision();
+        return type instanceof BasicPolyType basic && basic.isCaseMappedChar() ? caseMappingPrecision( precision ) : precision;
+    }
+
+
     /**
      * Returns the larger of two precisions, treating {@link AlgDataType#PRECISION_NOT_SPECIFIED} as infinity.
      */

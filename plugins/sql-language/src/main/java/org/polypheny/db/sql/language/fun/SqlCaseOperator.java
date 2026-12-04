@@ -48,6 +48,7 @@ import org.polypheny.db.type.OperandCountRange;
 import org.polypheny.db.type.PolyOperandCountRanges;
 import org.polypheny.db.type.PolyTypeUtil;
 import org.polypheny.db.type.inference.InferTypes;
+import org.polypheny.db.type.inference.ReturnTypes;
 import org.polypheny.db.util.CoreUtil;
 import org.polypheny.db.util.Pair;
 
@@ -218,7 +219,7 @@ public class SqlCaseOperator extends SqlOperator {
             nullList.add( elseOp );
         }
 
-        AlgDataType ret = callBinding.getTypeFactory().leastRestrictive( argTypes );
+        AlgDataType ret = leastRestrictiveBranchType( callBinding.getTypeFactory(), argTypes );
         if ( null == ret ) {
             throw callBinding.newValidationError( RESOURCE.illegalMixingOfTypes() );
         }
@@ -239,7 +240,12 @@ public class SqlCaseOperator extends SqlOperator {
         }
 
         thenTypes.add( Iterables.getLast( argTypes ) );
-        return typeFactory.leastRestrictive( thenTypes );
+        return leastRestrictiveBranchType( typeFactory, thenTypes );
+    }
+
+
+    private static AlgDataType leastRestrictiveBranchType( AlgDataTypeFactory typeFactory, List<AlgDataType> branches ) {
+        return typeFactory.leastRestrictive( branches.stream().map( t -> ReturnTypes.caseBranchType( typeFactory, t ) ).toList() );
     }
 
 
