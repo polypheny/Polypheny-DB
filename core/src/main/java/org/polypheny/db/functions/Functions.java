@@ -23,6 +23,8 @@ import com.drew.metadata.Directory;
 import com.drew.metadata.Metadata;
 import com.drew.metadata.Tag;
 import com.fasterxml.jackson.core.JsonParser.Feature;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.google.common.base.Joiner;
 import com.google.common.collect.Sets;
 import com.google.gson.Gson;
@@ -146,6 +148,8 @@ import org.polypheny.db.util.Static;
 @Deterministic
 @Slf4j
 public class Functions {
+
+    private static final ObjectReader STORED_ARRAY_READER = PolyValue.storedValueReader( PolyList.class );
 
     private static final Function1<List<?>, Enumerable<?>> LIST_AS_ENUMERABLE = Linq4j::asEnumerable;
 
@@ -2450,13 +2454,16 @@ public class Functions {
     }
 
 
-    @SuppressWarnings("unused")
+    /** Reads a JDBC array stored as typed JSON on databases without native array support. */
     public static List<?> reparse( String value ) {
-        //Type conversionType = PolyTypeUtil.createNestedListType( dimension, innerType );
         if ( value == null ) {
             return null;
         }
-        return PolyValue.fromTypedJson( value, PolyList.class );
+        try {
+            return STORED_ARRAY_READER.readValue( value );
+        } catch ( JsonProcessingException e ) {
+            throw new GenericRuntimeException( "Could not read the stored array", e );
+        }
     }
 
 

@@ -16,6 +16,7 @@
 
 package org.polypheny.db.adapter.file;
 
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.google.common.collect.ImmutableList;
 import com.google.common.hash.HashFunction;
 import com.google.common.hash.Hashing;
@@ -90,6 +91,8 @@ public class FileStore extends DataStore<RelAdapterCatalog> {
     // Standards
     public static final Charset CHARSET = StandardCharsets.UTF_8;
 
+    private static final ObjectReader CELL_READER = PolyValue.storedValueReader( PolyValue.class );
+
     /** Hash function to use the hash of a primary key to name a file. */
     public static final HashFunction SHA = Hashing.sha256();
 
@@ -102,6 +105,11 @@ public class FileStore extends DataStore<RelAdapterCatalog> {
 
     @Getter
     private final List<PolyType> unsupportedTypes = ImmutableList.of( PolyType.ARRAY, PolyType.MAP );
+
+
+    static PolyValue readCell( File file ) throws IOException {
+        return CELL_READER.readValue( file );
+    }
 
 
     public FileStore( final long storeId, final String uniqueName, final Map<String, String> settings, final DeployMode mode ) {

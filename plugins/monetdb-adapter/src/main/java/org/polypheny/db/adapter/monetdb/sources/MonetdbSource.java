@@ -50,7 +50,7 @@ import org.polypheny.db.sql.language.SqlDialect;
 public class MonetdbSource extends AbstractJdbcSource {
 
     public MonetdbSource( final long storeId, final String uniqueName, final Map<String, String> settings, final DeployMode mode ) {
-        super( storeId, uniqueName, settings, mode, "nl.cwi.monetdb.jdbc.MonetDriver", MonetdbSqlDialect.DEFAULT, false );
+        super( storeId, uniqueName, settings, mode, "org.monetdb.jdbc.MonetDriver", MonetdbSqlDialect.DEFAULT, false );
     }
 
 
@@ -59,6 +59,7 @@ public class MonetdbSource extends AbstractJdbcSource {
         BasicDataSource dataSource = new BasicDataSource();
         final String connectionUrl;
         if ( settings.get( "host" ).equals( "running-embedded" ) ) { // For integration testing
+            dataSource.setDriverClassName( "nl.cwi.monetdb.jdbc.MonetDriver" );
             connectionUrl = "jdbc:monetdb:embedded::memory:";
         } else {
             dataSource.setDriverClassName( driverClass );

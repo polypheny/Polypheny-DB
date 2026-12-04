@@ -33,7 +33,7 @@ class MonetdbStoreTest {
 
     @Test
     void dockerProbeTimesOutWhileWaitingForGreeting() throws Exception {
-        Class.forName( "nl.cwi.monetdb.jdbc.MonetDriver" );
+        Class.forName( "org.monetdb.jdbc.MonetDriver" );
         String host = "127.0.0.1";
         // Leave the socket listening without sending a MAPI greeting.
         try ( ServerSocket silentServer = new ServerSocket( 0, 1, InetAddress.getByName( host ) ) ) {
