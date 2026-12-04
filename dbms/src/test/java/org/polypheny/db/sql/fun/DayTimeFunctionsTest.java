@@ -92,6 +92,52 @@ public class DayTimeFunctionsTest {
 
 
     @Test
+    public void temporalComparisonsPreserveFractionalSeconds() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement statement = jdbc.getConnection().createStatement() ) {
+            List<Object[]> expected = ImmutableList.of( new Object[]{ false, false, true } );
+            TestHelper.checkResultSet( statement.executeQuery( """
+                    SELECT TimeData = TIME '12:30:35.123', TIME '12:30:35.123' = TimeData,
+                           TimeData < TIME '12:30:35.123'
+                    FROM TimeTestTable WHERE id = 1
+                    """ ), expected );
+            TestHelper.checkResultSet( statement.executeQuery( """
+                    SELECT TimeStampData = TIMESTAMP '2000-01-05 12:30:35.123',
+                           TIMESTAMP '2000-01-05 12:30:35.123' = TimeStampData,
+                           TimeStampData < TIMESTAMP '2000-01-05 12:30:35.123'
+                    FROM TimeStampTestTable WHERE id = 1
+                    """ ), expected );
+            String union = """
+                    SELECT CAST(TIMESTAMP '2000-01-05 12:30:35' AS TIMESTAMP(0)) AS ts
+                    UNION SELECT CAST(TIMESTAMP '2000-01-05 12:30:35.123' AS TIMESTAMP(3))
+                    """;
+            TestHelper.checkResultSet( statement.executeQuery( "SELECT COUNT(*) FROM (" + union + ") u" ),
+                    ImmutableList.of( new Object[]{ 2 } ) );
+            TestHelper.checkResultSet( statement.executeQuery( "SELECT ts FROM (" + union + ") u ORDER BY ts" ),
+                    ImmutableList.of( new Object[]{ Timestamp.valueOf( "2000-01-05 12:30:35" ) },
+                            new Object[]{ Timestamp.valueOf( "2000-01-05 12:30:35.123" ) } ) );
+            statement.executeUpdate( "CREATE TABLE FractionalTimeTestTable (id INTEGER PRIMARY KEY, tm TIME(3), dt DATE, ts TIMESTAMP(3))" );
+            try {
+                statement.executeUpdate( """
+                        INSERT INTO FractionalTimeTestTable VALUES
+                        (1, TIME '12:30:35.123', DATE '2000-01-05', TIMESTAMP '2000-01-05 12:30:35.123'),
+                        (2, TIME '12:30:35.001', DATE '2000-01-06', TIMESTAMP '2000-01-06 12:30:35.001'),
+                        (3, NULL, NULL, NULL)
+                        """ );
+                long seconds = Time.valueOf( "12:30:35" ).getTime();
+                TestHelper.checkResultSet( statement.executeQuery( "SELECT id, tm FROM FractionalTimeTestTable WHERE tm IS NOT NULL ORDER BY tm" ),
+                        ImmutableList.of( new Object[]{ 2, new Time( seconds + 1 ) }, new Object[]{ 1, new Time( seconds + 123 ) } ) );
+                for ( String column : List.of( "tm", "dt", "ts" ) ) {
+                    TestHelper.checkResultSet( statement.executeQuery( "SELECT id, " + column + " FROM FractionalTimeTestTable WHERE " + column + " IS NULL" ),
+                            ImmutableList.of( new Object[]{ 3, null } ) );
+                }
+            } finally {
+                statement.executeUpdate( "DROP TABLE FractionalTimeTestTable" );
+            }
+        }
+    }
+
+
+    @Test
     public void dateTest() throws SQLException {
         try ( JdbcConnection polyphenyDbConnection = new JdbcConnection( true ) ) {
             Connection connection = polyphenyDbConnection.getConnection();

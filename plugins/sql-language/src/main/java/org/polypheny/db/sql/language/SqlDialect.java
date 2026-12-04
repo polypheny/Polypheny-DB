@@ -820,6 +820,12 @@ public class SqlDialect {
     }
 
 
+    /** Whether TIME values must cross the JDBC boundary as text to preserve fractional seconds. */
+    public boolean useTextForTime() {
+        return false;
+    }
+
+
     /**
      * Some adapters support different handling for missing length parameters.
      * Like they allow for VARCHAR instead of VARCHAR(length) or VARCHAR VARYING if no length is provided.

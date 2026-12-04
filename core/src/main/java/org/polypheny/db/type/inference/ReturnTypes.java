@@ -124,19 +124,40 @@ public abstract class ReturnTypes {
                             : precision * Math.max( 1, replacementWidth );
                 }
 
-                final AlgDataTypeFactory typeFactory = opBinding.getTypeFactory();
-                final int maxPrecision = typeFactory.getTypeSystem().getMaxPrecision( PolyType.VARCHAR );
-                final int resultPrecision = precision > (maxPrecision < 0 ? Integer.MAX_VALUE : maxPrecision)
-                        ? AlgDataType.PRECISION_NOT_SPECIFIED
-                        : (int) precision;
-                if ( resultPrecision == varying.getPrecision() ) {
-                    return varying;
-                }
-
-                final AlgDataType result = typeFactory.createPolyType( PolyType.VARCHAR, resultPrecision );
-                return typeFactory.createTypeWithCharsetAndCollation( result, source.getCharset(), source.getCollation() );
+                return varcharWithPrecision( opBinding, varying, precision );
             },
             PolyTypeTransforms.TO_NULLABLE );
+
+    /**
+     * Unicode full case mappings can expand one character into as many as three.
+     * For CHAR, the declared width also governs blank padding in comparisons.
+     */
+    public static final PolyReturnTypeInference STRING_CASE = cascade(
+            opBinding -> {
+                final AlgDataType source = opBinding.getOperandType( 0 );
+                if ( source.getPolyType() != PolyType.VARCHAR ) {
+                    return source;
+                }
+                final int width = source.getPrecision();
+                final long precision = width == AlgDataType.PRECISION_NOT_SPECIFIED ? width : 3L * width;
+                return varcharWithPrecision( opBinding, source, precision );
+            },
+            PolyTypeTransforms.TO_NULLABLE );
+
+
+    private static AlgDataType varcharWithPrecision( OperatorBinding opBinding, AlgDataType source, long precision ) {
+        final AlgDataTypeFactory typeFactory = opBinding.getTypeFactory();
+        final int maxPrecision = typeFactory.getTypeSystem().getMaxPrecision( PolyType.VARCHAR );
+        final int resultPrecision = precision > (maxPrecision < 0 ? Integer.MAX_VALUE : maxPrecision)
+                ? AlgDataType.PRECISION_NOT_SPECIFIED
+                : (int) precision;
+        if ( source.getPrecision() == resultPrecision ) {
+            return source;
+        }
+        final AlgDataType result = typeFactory.createPolyType( PolyType.VARCHAR, resultPrecision );
+        return typeFactory.createTypeWithCharsetAndCollation( result, source.getCharset(), source.getCollation() );
+    }
+
 
     /**
      * Type-inference strategy whereby the result type of a call is the type of the operand #0 (0-based). If any of the other
@@ -476,12 +497,13 @@ public abstract class ReturnTypes {
     public static final PolyReturnTypeInference NULLABLE_SUM = new PolyReturnTypeInferenceChain( DECIMAL_SUM_NULLABLE, LEAST_RESTRICTIVE );
 
     /**
-     * Type-inference strategy whereby the result type of a call is
+     * Infers a result type for concatenation and OVERLAY from their first two operands:
      *
      * <ul>
      * <li>the same type as the input types but with the combined length of the two first types</li>
      * <li>if types are of char type the type with the highest coercibility will be used</li>
-     * <li>result is varying if either input is; otherwise fixed</li>
+     * <li>TEXT in either operand yields TEXT</li>
+     * <li>the result is varying if an operand is varying or their combined width exceeds the fixed type's limit</li>
      * </ul>
      *
      * Pre-requisites:
@@ -511,9 +533,11 @@ public abstract class ReturnTypes {
                     assert null != pickedCollation;
                 }
 
-                // Determine whether result is variable-length
+                // TEXT has no length bound, regardless of which operand supplies it.
                 PolyType typeName = argType0.getPolyType();
-                if ( PolyTypeUtil.isBoundedVariableWidth( argType1 ) ) {
+                if ( PolyTypeUtil.isLob( argType0 ) || PolyTypeUtil.isLob( argType1 ) ) {
+                    typeName = PolyType.TEXT;
+                } else if ( PolyTypeUtil.isBoundedVariableWidth( argType1 ) ) {
                     typeName = argType1.getPolyType();
                 }
 
@@ -526,6 +550,12 @@ public abstract class ReturnTypes {
                         || argType1.getPrecision() == AlgDataType.PRECISION_NOT_SPECIFIED
                         || x > typeSystem.getMaxPrecision( typeName ) ) {
                     typePrecision = AlgDataType.PRECISION_NOT_SPECIFIED;
+                    // Fixed-width types interpret an unspecified precision as one.
+                    typeName = switch ( typeName ) {
+                        case CHAR -> PolyType.VARCHAR;
+                        case BINARY -> PolyType.VARBINARY;
+                        default -> typeName;
+                    };
                 } else {
                     typePrecision = (int) x;
                 }

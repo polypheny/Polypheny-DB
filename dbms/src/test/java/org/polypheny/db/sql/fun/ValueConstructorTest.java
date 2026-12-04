@@ -45,6 +45,46 @@ public class ValueConstructorTest {
 
 
     @Test
+    public void binaryValuesCompareAndGroupByContent() throws SQLException {
+        try ( TestHelper.JdbcConnection jdbc = new TestHelper.JdbcConnection( true ); Statement statement = jdbc.getConnection().createStatement() ) {
+            TestHelper.checkResultSet(
+                    statement.executeQuery( "SELECT X'00' = X'68', X'00' <> X'68', X'00' < X'68', X'80' > X'7F'" ),
+                    ImmutableList.of( new Object[]{ false, true, true, true } ) );
+            TestHelper.checkResultSet(
+                    statement.executeQuery( "SELECT COUNT(*) FROM (VALUES (X'68'), (X'FF'), (X'00'), (X'00')) AS t(v) GROUP BY v ORDER BY v" ),
+                    ImmutableList.of( new Object[]{ 2L }, new Object[]{ 1L }, new Object[]{ 1L } ) );
+        }
+    }
+
+
+    @Test
+    public void equalDecimalsWithDifferentScalesGroupTogether() throws SQLException {
+        try ( TestHelper.JdbcConnection jdbc = new TestHelper.JdbcConnection( true ); Statement statement = jdbc.getConnection().createStatement() ) {
+            String decimals = "(SELECT CAST(s AS DECIMAL(19,5)) AS n FROM (VALUES ('1.0'), ('1.00'), ('1.10')) AS v(s)) AS t";
+            TestHelper.checkResultSet( statement.executeQuery( "SELECT COUNT(*) FROM " + decimals + " GROUP BY n ORDER BY n" ),
+                    ImmutableList.of( new Object[]{ 2L }, new Object[]{ 1L } ) );
+            TestHelper.checkResultSet( statement.executeQuery( "SELECT COUNT(*) FROM (SELECT DISTINCT n FROM " + decimals + ") AS d" ),
+                    ImmutableList.of( new Object[]{ 2L } ) );
+            TestHelper.checkResultSet( statement.executeQuery( "SELECT COUNT(*) FROM (SELECT 1.0 UNION SELECT 1.00) AS u" ),
+                    ImmutableList.of( new Object[]{ 1L } ) );
+        }
+    }
+
+
+    @Test
+    public void joinMatchesEquivalentBigintAndDecimalKeys() throws SQLException {
+        try ( TestHelper.JdbcConnection jdbc = new TestHelper.JdbcConnection( true ); Statement statement = jdbc.getConnection().createStatement() ) {
+            TestHelper.checkResultSet( statement.executeQuery( """
+                    SELECT l.id, r.id
+                    FROM (VALUES (1, CAST(10 AS BIGINT)), (2, CAST(NULL AS BIGINT)), (3, CAST(9007199254740993 AS BIGINT))) AS l(id, n)
+                    LEFT JOIN (VALUES (4, 10.00), (5, 10.02), (6, CAST(NULL AS DECIMAL(19,2))), (7, 9007199254740993.00)) AS r(id, d)
+                    ON l.n = r.d ORDER BY l.id, r.id
+                    """ ), ImmutableList.of( new Object[]{ 1, 4 }, new Object[]{ 2, null }, new Object[]{ 3, 7 } ) );
+        }
+    }
+
+
+    @Test
     public void testRowConstructor() throws SQLException {
         try ( TestHelper.JdbcConnection polyphenyDbConnection = new TestHelper.JdbcConnection( true ) ) {
             Connection connection = polyphenyDbConnection.getConnection();

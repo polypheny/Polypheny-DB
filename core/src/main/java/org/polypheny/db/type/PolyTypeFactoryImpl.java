@@ -473,6 +473,9 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                     resultType = ((IntervalPolyType) resultType).combine( this, (IntervalPolyType) type1 );
                 }
             } else if ( PolyTypeUtil.isDatetime( type ) ) {
+                if ( typeName == resultTypeName && type.getPrecision() > resultType.getPrecision() ) {
+                    resultType = type;
+                }
                 // TODO: come up with a cleaner way to support datetime +/- interval (or integer) = datetime
                 if ( types.size() > (i + 1) ) {
                     AlgDataType type1 = types.get( i + 1 );
@@ -482,7 +485,6 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                     }
                 }
             } else {
-                // TODO:  datetime precision details; for now we let leastRestrictiveByCast handle it
                 return null;
             }
         }

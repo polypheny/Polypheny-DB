@@ -1249,6 +1249,9 @@ public class Functions {
         if ( b0.isNull() || b1.isNull() ) {
             return PolyBoolean.FALSE;
         }
+        if ( b0 instanceof PolyNumber n0 && b1 instanceof PolyNumber n1 && PolyType.EXACT_TYPES.contains( n0.getType() ) && PolyType.EXACT_TYPES.contains( n1.getType() ) ) {
+            return PolyBoolean.of( PolyNumber.compareTo( n0, n1 ) != 0 );
+        }
         return PolyBoolean.of( b0.compareTo( b1 ) != 0 );
     }
 
@@ -1324,6 +1327,9 @@ public class Functions {
     public static PolyBoolean le( PolyNumber b0, PolyNumber b1 ) {
         if ( b0.isNull() || b1.isNull() ) {
             return PolyBoolean.FALSE;
+        }
+        if ( PolyType.EXACT_TYPES.contains( b0.getType() ) && PolyType.EXACT_TYPES.contains( b1.getType() ) ) {
+            return PolyBoolean.of( PolyNumber.compareTo( b0, b1 ) <= 0 );
         }
         return PolyBoolean.of( b0.compareTo( b1 ) <= 0 );
     }

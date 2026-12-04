@@ -44,12 +44,14 @@ import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
 import org.polypheny.db.rex.RexUtil;
+import org.polypheny.db.sql.language.SqlAbstractDateTimeLiteral;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
+import org.polypheny.db.sql.language.SqlTimeLiteral;
 import org.polypheny.db.sql.language.SqlWriter;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyBinary;
@@ -99,6 +101,22 @@ public class MonetdbSqlDialect extends SqlDialect {
     @Override
     public boolean supportsBinaryStream() {
         return false;
+    }
+
+
+    @Override
+    public boolean useTextForTime() {
+        return true;
+    }
+
+
+    @Override
+    public void unparseDateTimeLiteral( SqlWriter writer, SqlAbstractDateTimeLiteral literal, int leftPrec, int rightPrec ) {
+        if ( literal instanceof SqlTimeLiteral time && time.getPrec() > 0 ) {
+            writer.literal( "TIME(" + time.getPrec() + ") '" + time.toFormattedString() + "'" );
+            return;
+        }
+        super.unparseDateTimeLiteral( writer, literal, leftPrec, rightPrec );
     }
 
 

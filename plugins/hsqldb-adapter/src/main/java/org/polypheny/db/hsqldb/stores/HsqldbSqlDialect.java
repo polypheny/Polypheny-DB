@@ -24,6 +24,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.hsqldb.jdbc.JDBCClobClient;
+import org.hsqldb.types.BinaryType;
+import org.hsqldb.types.CharacterType;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
@@ -113,12 +115,13 @@ public class HsqldbSqlDialect extends SqlDialect {
                 castSpec = "_LONGVARCHAR";
                 break;
             case TEXT:
-                castSpec = "_VARCHAR(" + SUBSTITUTION_LENGTH + ")";
+                castSpec = "_VARCHAR(" + CharacterType.maxCharPrecision + ")";
                 break;
             case VARCHAR:
             case VARBINARY:
                 if ( type.getPrecision() == -1 ) {
-                    castSpec = "_" + type.getPolyType().getName() + "(" + SUBSTITUTION_LENGTH + ")";
+                    long maxPrecision = type.getPolyType() == PolyType.VARCHAR ? CharacterType.maxCharPrecision : BinaryType.maxBinaryPrecision;
+                    castSpec = "_" + type.getPolyType().getName() + "(" + maxPrecision + ")";
                     break;
                 } else {
                     return super.getCastSpec( type );

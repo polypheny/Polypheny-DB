@@ -1595,7 +1595,7 @@ public class SqlLanguagePlugin extends PolyPlugin {
                 new SqlFunction(
                         "UPPER",
                         Kind.OTHER_FUNCTION,
-                        ReturnTypes.ARG0_NULLABLE,
+                        ReturnTypes.STRING_CASE,
                         null,
                         OperandTypes.CHARACTER,
                         FunctionCategory.STRING ) );
@@ -1605,7 +1605,7 @@ public class SqlLanguagePlugin extends PolyPlugin {
                 new SqlFunction(
                         "LOWER",
                         Kind.OTHER_FUNCTION,
-                        ReturnTypes.ARG0_NULLABLE,
+                        ReturnTypes.STRING_CASE,
                         null,
                         OperandTypes.CHARACTER,
                         FunctionCategory.STRING ) );

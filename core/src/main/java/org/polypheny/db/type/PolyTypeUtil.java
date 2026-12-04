@@ -419,6 +419,20 @@ public abstract class PolyTypeUtil {
 
 
     /**
+     * Whether converting between two exact numeric types can round or overflow.
+     */
+    public static boolean losesExactNumericPrecision( AlgDataType source, AlgDataType target ) {
+        if ( !isExactNumeric( source ) || !isExactNumeric( target ) ) {
+            return false;
+        }
+        int sourceDigits = source.getPrecision() - source.getScale();
+        int targetDigits = target.getPrecision() - target.getScale();
+        return source.getScale() > target.getScale() || sourceDigits > targetDigits
+                || (sourceDigits == targetDigits && isDecimal( source ) && !isDecimal( target ));
+    }
+
+
+    /**
      * Returns whether a type's scale is set.
      */
     public static boolean hasScale( AlgDataType type ) {
