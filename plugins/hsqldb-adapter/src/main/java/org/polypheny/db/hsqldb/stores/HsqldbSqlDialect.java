@@ -87,9 +87,10 @@ public class HsqldbSqlDialect extends SqlDialect {
 
     @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
-        // Native CHAR/VARCHAR widths count UTF-16 units and can split a surrogate pair.
+        // Native character widths and offsets count UTF-16 units and can split a surrogate pair.
         OperatorName op = rexCall.getOperator().getOperatorName();
         return op != OperatorName.CHAR_LENGTH && op != OperatorName.CHARACTER_LENGTH
+                && !(op == OperatorName.SUBSTRING && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ))
                 && !RexUtil.changesCharacterWidth( rexCall ) && !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
     }
 
