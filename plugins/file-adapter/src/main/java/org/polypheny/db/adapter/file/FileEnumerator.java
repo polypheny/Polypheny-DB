@@ -49,7 +49,6 @@ import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Transaction.MultimediaFlavor;
 import org.polypheny.db.type.PolyTypeFamily;
-import org.polypheny.db.type.PolyTypeUtil;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyBlob;
@@ -384,30 +383,19 @@ public class FileEnumerator implements Enumerator<PolyValue[]> {
         for ( int i = readColumns.nextSetBit( 0 ); i >= 0; i = readColumns.nextSetBit( i + 1 ) ) {
             File colFolder = columnFolders.get( i );
             File f = new File( colFolder, currentFile.getName() );
-            String s;
-
-            if ( f.exists() ) {
-                s = Files.readString( f.toPath(), FileStore.CHARSET );
-                if ( s.isEmpty() ) {
-                    continue;
-                }
-            } else {
+            if ( !f.exists() || f.length() == 0 ) {
                 continue;
             }
             allNull = false;
-            if ( columnTypes.get( i ).getType().getPolyType().getFamily() == PolyTypeFamily.MULTIMEDIA ) {
-                if ( dataContext.getStatement().getTransaction().getFlavor() == MultimediaFlavor.DEFAULT ) {
-                    curr.set( i, PolyTypeUtil.stringToObject( s, columnTypes.get( i ) ) );
-                } else {
-                    File hardLink = new File( hardlinkFolder, colFolder.getName() + "_" + f.getName() );
-                    if ( !hardLink.exists() ) {
-                        Files.createLink( hardLink.toPath(), f.toPath() );
-                    }
-                    //curr[i] = f;
-                    curr.set( i, PolyBlob.of( hardLink ) );
+            if ( columnTypes.get( i ).getType().getPolyType().getFamily() == PolyTypeFamily.MULTIMEDIA
+                    && dataContext.getStatement().getTransaction().getFlavor() != MultimediaFlavor.DEFAULT ) {
+                File hardLink = new File( hardlinkFolder, colFolder.getName() + "_" + f.getName() );
+                if ( !hardLink.exists() ) {
+                    Files.createLink( hardLink.toPath(), f.toPath() );
                 }
+                curr.set( i, PolyBlob.of( hardLink ) );
             } else {
-                curr.set( i, PolyTypeUtil.stringToObject( s, columnTypes.get( i ) ) );
+                curr.set( i, FileStore.readCell( f ) );
             }
         }
         if ( allNull ) {

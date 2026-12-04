@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.polypheny.db.algebra.exceptions.UniqueConstraintViolationException;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
@@ -51,6 +52,17 @@ class FilePrimaryKeyTest {
     private String committedName;
     private String stagedName;
     private List<File> keyFolders;
+
+
+    @Test
+    void largeTextCellsAndKeysRoundTrip() throws IOException {
+        String text = "a".repeat( 21_000_000 ) + "😀";
+        File cell = root.resolve( "large-text" ).toFile();
+        Files.writeString( cell.toPath(), PolyString.of( text ).toTypedJson(), FileStore.CHARSET );
+        PolyValue stored = FileStore.readCell( cell );
+        assertEquals( text, stored.asString().value );
+        assertEquals( stored, FilePrimaryKey.readValue( root.toFile(), cell.getName() ) );
+    }
 
 
     @BeforeAll

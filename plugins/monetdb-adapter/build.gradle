@@ -7,7 +7,9 @@ dependencies {
     compileOnly project(":plugins:jdbc-adapter-framework")
 
     // JDBC Driver
-    implementation group: "monetdb", name: "monetdb-jdbc-new", version: monetdb_version
+    implementation group: "monetdb", name: "monetdb-jdbc", version: monetdb_version
+    // The optional embedded source needs this JDBC fork to connect to monetdb-java-lite.
+    runtimeOnly group: "monetdb", name: "monetdb-jdbc-new", version: "2.37"
 
 
     // --- Test Compile ---

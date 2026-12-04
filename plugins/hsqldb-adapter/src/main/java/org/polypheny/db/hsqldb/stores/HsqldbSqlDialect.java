@@ -61,6 +61,9 @@ import org.polypheny.db.type.PolyTypeUtil;
 @Slf4j
 public class HsqldbSqlDialect extends SqlDialect {
 
+    // VARCHAR remains indexable and uses HSQLDB's full character capacity for logical TEXT.
+    static final String TEXT_TYPE = "VARCHAR(" + CharacterType.maxCharPrecision + ")";
+
     private static final SqlFunction REGEXP_SUBSTRING = new SqlFunction(
             "REGEXP_SUBSTRING", Kind.OTHER_FUNCTION, null, null, null, FunctionCategory.SYSTEM );
 
@@ -158,7 +161,7 @@ public class HsqldbSqlDialect extends SqlDialect {
                 castSpec = "_LONGVARCHAR";
                 break;
             case TEXT:
-                castSpec = "_VARCHAR(" + CharacterType.maxCharPrecision + ")";
+                castSpec = "_" + TEXT_TYPE;
                 break;
             case VARCHAR:
             case VARBINARY:

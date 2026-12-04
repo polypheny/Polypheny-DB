@@ -167,7 +167,7 @@ public class MonetdbStore extends AbstractJdbcStore {
 
     private ConnectionFactory createConnectionFactory( boolean dockerProbe ) {
         BasicDataSource dataSource = new BasicDataSource();
-        dataSource.setDriverClassName( "nl.cwi.monetdb.jdbc.MonetDriver" );
+        dataSource.setDriverClassName( "org.monetdb.jdbc.MonetDriver" );
 
         final String connectionUrl = getConnectionUrl( host, port, database, dockerProbe );
         dataSource.setUrl( connectionUrl );

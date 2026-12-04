@@ -89,11 +89,6 @@ public class DocAdapterCatalog extends AdapterCatalog {
     }
 
 
-    public void addColumn( PhysicalColumn column ) {
-        fields.put( Pair.of( column.allocId, column.id ), column );
-    }
-
-
     public PhysicalColumn getColumn( long columnId, long allocId ) {
         return fields.get( Pair.of( allocId, columnId ) ).unwrapOrThrow( PhysicalColumn.class );
     }
