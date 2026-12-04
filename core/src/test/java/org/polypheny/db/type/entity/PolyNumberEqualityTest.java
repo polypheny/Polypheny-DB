@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -74,6 +75,21 @@ class PolyNumberEqualityTest {
         Set<PolyNumber> values = new HashSet<>( List.of( smaller, larger, floating ) );
         assertEquals( 2, values.size() );
         assertFalse( values.contains( PolyBigDecimal.of( "9007199254740992.1" ) ) );
+    }
+
+
+    @Test
+    void hashingPreservesEqualityAtFloatingPointRoundingBoundaries() {
+        double largeIntegral = Math.nextUp( 1E18 );
+        assertEquivalentKeys( List.of( PolyDouble.of( largeIntegral ), PolyBigDecimal.of( Double.toString( largeIntegral ) ),
+                PolyLong.of( BigDecimal.valueOf( largeIntegral ).longValueExact() ) ) );
+        assertEquivalentKeys( List.of( PolyDouble.of( Double.MIN_VALUE ), PolyBigDecimal.of( Double.toString( Double.MIN_VALUE ) ) ) );
+
+        PolyNumber almostOne = PolyBigDecimal.of( "0.99999999999999999" );
+        assertEquivalentKeys( List.of( almostOne, PolyBigDecimal.of( "0.9999999999999999900" ) ) );
+        assertEquals( 1D, almostOne.doubleValue() );
+        assertNotEquals( almostOne, PolyInteger.of( 1 ) );
+        assertEquals( 2, new HashSet<>( List.of( almostOne, PolyDouble.of( 1D ) ) ).size() );
     }
 
 
