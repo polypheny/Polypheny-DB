@@ -29,11 +29,9 @@ import io.activej.serializer.annotations.Serialize;
 import io.activej.serializer.def.SimpleSerializerDef;
 import java.math.BigDecimal;
 import java.math.MathContext;
-import java.util.Objects;
-import lombok.Value;
+import lombok.Getter;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
-import org.apache.commons.lang3.ObjectUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -43,13 +41,13 @@ import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
 
-@Value
-public class PolyLong extends PolyNumber {
+@Getter
+public final class PolyLong extends PolyNumber {
 
     @Serialize
     @JsonProperty
     @Nullable
-    public Long value;
+    public final Long value;
 
 
     /**
@@ -91,15 +89,6 @@ public class PolyLong extends PolyNumber {
 
 
     @Override
-    public int compareTo( @NotNull PolyValue o ) {
-        if ( !o.isNumber() ) {
-            return -1;
-        }
-        return ObjectUtils.compare( value, o.asNumber().LongValue() );
-    }
-
-
-    @Override
     public Expression asExpression() {
         return Expressions.new_( PolyLong.class, Expressions.constant( value ) );
     }
@@ -108,6 +97,12 @@ public class PolyLong extends PolyNumber {
     @Override
     public PolySerializable copy() {
         return PolySerializable.deserialize( serialize(), PolyLong.class );
+    }
+
+
+    @Override
+    public boolean isNull() {
+        return value == null;
     }
 
 
@@ -174,12 +169,6 @@ public class PolyLong extends PolyNumber {
     @Override
     public PolyNumber negate() {
         return PolyLong.of( -value );
-    }
-
-
-    @Override
-    public int hashCode() {
-        return Objects.hash( super.hashCode(), value );
     }
 
 
