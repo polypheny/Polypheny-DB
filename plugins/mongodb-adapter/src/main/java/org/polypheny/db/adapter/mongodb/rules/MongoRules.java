@@ -70,6 +70,7 @@ import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.rex.RexVisitorImpl;
 import org.polypheny.db.schema.document.DocumentRules;
 import org.polypheny.db.schema.types.ModifiableTable;
@@ -487,7 +488,7 @@ public class MongoRules {
         @Override
         public Void visitCall( RexCall call ) {
             Operator operator = call.getOperator();
-            if ( (relational && requiresSqlNumericEvaluation( call ))
+            if ( (relational && requiresSqlEvaluation( call ))
                     || operator.getOperatorName() == OperatorName.COALESCE
                     || operator.getKind() == Kind.GEO
                     || operator.getOperatorName() == OperatorName.EXTRACT
@@ -517,13 +518,15 @@ public class MongoRules {
         }
 
 
-        private static boolean requiresSqlNumericEvaluation( RexCall call ) {
+        private static boolean requiresSqlEvaluation( RexCall call ) {
             return switch ( call.getOperator().getOperatorName() ) {
                 // The Mongo translation of CAST passes through the original operand.
-                case CAST -> PolyType.CHAR_TYPES.contains( call.operands.get( 0 ).getType().getPolyType() )
+                case CAST -> RexUtil.changesCharacterWidth( call ) || PolyType.CHAR_TYPES.contains( call.operands.get( 0 ).getType().getPolyType() )
                         && PolyType.NUMERIC_TYPES.contains( call.getType().getPolyType() );
                 // MongoDB's division uses different numeric and error semantics.
                 case DIVIDE, DIVIDE_INTEGER -> true;
+                // The relational translator has no Unicode case mapping for these operators.
+                case UPPER, LOWER -> true;
                 default -> false;
             };
         }

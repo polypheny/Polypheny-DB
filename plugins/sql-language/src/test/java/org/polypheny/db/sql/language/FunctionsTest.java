@@ -80,6 +80,17 @@ public class FunctionsTest {
 
 
     @Test
+    public void testSubstringUsesCharacterLength() {
+        PolyString text = PolyString.of( "😀a😁" );
+        assertEquals( text, Functions.substring( text, PolyInteger.of( 1 ), charLength( text ) ) );
+        assertEquals( "a😁", Functions.substring( text, PolyInteger.of( -2 ) ).value );
+        assertEquals( "😀", Functions.substring( text, PolyInteger.of( 0 ), PolyInteger.of( 2 ) ).value );
+        assertEquals( "😁", Functions.substring( text, PolyInteger.of( 3 ), PolyInteger.of( Integer.MAX_VALUE ) ).value );
+        assertEquals( "", Functions.substring( text, PolyInteger.of( 4 ) ).value );
+    }
+
+
+    @Test
     public void testConcat() {
         assertEquals( PolyString.of( "a bcd" ), concat( PolyString.of( "a b" ), PolyString.of( "cd" ) ) );
         // The code generator will ensure that nulls are never passed in. If we pass in null, it is treated like the string "null", as the following tests show. Not the desired behavior for SQL.

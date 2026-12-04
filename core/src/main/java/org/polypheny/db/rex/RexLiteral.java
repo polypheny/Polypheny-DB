@@ -303,7 +303,7 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
                     && type.getCharset().name().equals( string.getCharset().name() ))
                     || (string.getCharset() == null
                     && Collation.IMPLICIT.getCharset().name().equals( type.getCharset().name() )))
-                    && string.value.length() == type.getPrecision() ) {
+                    && string.characterLength() == type.getPrecision() ) {
                 includeType = RexDigestIncludeType.NO_TYPE;
             } else {
                 includeType = RexDigestIncludeType.ALWAYS;

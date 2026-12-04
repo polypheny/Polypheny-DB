@@ -153,7 +153,7 @@ public class DataContextImpl implements DataContext {
                 }
             }
             case VARCHAR, CHAR -> {
-                if ( type.getPrecision() >= 0 && value.asString().value.length() > type.getPrecision() ) {
+                if ( type.getPrecision() >= 0 && value.asString().value.length() > type.getPrecision() && value.asString().characterLength() > type.getPrecision() ) {
                     throw new GenericRuntimeException( "Char value is too long" );
                 }
             }

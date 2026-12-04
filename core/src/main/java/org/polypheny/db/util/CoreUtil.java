@@ -239,7 +239,8 @@ public class CoreUtil {
         if ( null == collation ) {
             collation = Collation.COERCIBLE;
         }
-        AlgDataType type = typeFactory.createPolyType( PolyType.CHAR, str.getValue().length() );
+        String value = str.getValue();
+        AlgDataType type = typeFactory.createPolyType( PolyType.CHAR, value.codePointCount( 0, value.length() ) );
         type = typeFactory.createTypeWithCharsetAndCollation( type, charset, collation );
         return type;
     }

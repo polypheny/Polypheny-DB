@@ -49,6 +49,7 @@ import org.polypheny.db.sql.language.SqlWriter;
 import org.polypheny.db.sql.language.fun.SqlCase;
 import org.polypheny.db.sql.language.fun.SqlFloorFunction;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.PolyTypeUtil;
 
 
 /**
@@ -86,7 +87,10 @@ public class HsqldbSqlDialect extends SqlDialect {
 
     @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
-        return !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
+        // Native CHAR/VARCHAR widths count UTF-16 units and can split a surrogate pair.
+        OperatorName op = rexCall.getOperator().getOperatorName();
+        return op != OperatorName.CHAR_LENGTH && op != OperatorName.CHARACTER_LENGTH
+                && !RexUtil.changesCharacterWidth( rexCall ) && !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
     }
 
 
@@ -98,11 +102,24 @@ public class HsqldbSqlDialect extends SqlDialect {
 
     @Override
     public SqlNode getParameterCastSpec( AlgDataType type ) {
-        if ( type.getPrecision() == 0 && (type.getPolyType() == PolyType.CHAR || type.getPolyType() == PolyType.VARCHAR) ) {
-            // HSQLDB rejects length zero and CHAR(1) pads an empty string.
-            return new SqlDataTypeSpec( new SqlIdentifier( PolyType.VARCHAR.name(), ParserPos.ZERO ), 1, -1, null, null, ParserPos.ZERO );
+        if ( type.getPrecision() >= 0 && (type.getPolyType() == PolyType.CHAR || type.getPolyType() == PolyType.VARCHAR) ) {
+            // A parameter already has its logical value. Leave room for supplementary characters without adding padding.
+            int width = (int) Math.min( CharacterType.maxCharPrecision, Math.max( 1L, 2L * type.getPrecision() ) );
+            return new SqlDataTypeSpec( new SqlIdentifier( PolyType.VARCHAR.name(), ParserPos.ZERO ), width, -1, null, null, ParserPos.ZERO );
         }
         return super.getParameterCastSpec( type );
+    }
+
+
+    @Override
+    public SqlCall rewriteRexCall( RexCall rexCall, SqlCall sqlCall ) {
+        AlgDataType target = rexCall.getType();
+        if ( rexCall.isA( Kind.CAST ) && target.getPolyType() == PolyType.VARCHAR && target.getPrecision() >= 0
+                && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ) && !RexUtil.changesCharacterWidth( rexCall ) ) {
+            // Even a logically widening VARCHAR cast could truncate a supplementary character in HSQLDB.
+            sqlCall.setOperand( 1, getParameterCastSpec( target ) );
+        }
+        return sqlCall;
     }
 
 
