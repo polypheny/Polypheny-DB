@@ -1372,6 +1372,23 @@ public class RexUtil {
     }
 
 
+    /** Whether a character-to-character cast can truncate its input or append spaces. */
+    public static boolean changesCharacterWidth( RexCall call ) {
+        AlgDataType target = call.getType();
+        if ( !call.isA( Kind.CAST ) || !PolyTypeUtil.inCharFamily( target ) || target.getPrecision() < 0 ) {
+            return false;
+        }
+        AlgDataType source = call.getOperands().get( 0 ).getType();
+        if ( !PolyTypeUtil.inCharFamily( source ) ) {
+            return false;
+        }
+        if ( target.getPolyType() == PolyType.CHAR ) {
+            return source.getPolyType() != PolyType.CHAR || source.getPrecision() != target.getPrecision();
+        }
+        return PolyTypeUtil.comparePrecision( source.getPrecision(), target.getPrecision() ) > 0;
+    }
+
+
     public static boolean isTimeToTimestampCast( RexCall call ) {
         return call.isA( Kind.CAST ) && call.getType().getPolyType() == PolyType.TIMESTAMP
                 && call.getOperands().get( 0 ).getType().getPolyType() == PolyType.TIME;

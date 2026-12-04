@@ -62,6 +62,7 @@ import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.rex.RexVisitorImpl;
 import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.type.ArrayType;
@@ -747,7 +748,7 @@ public interface NeoUtil {
         private static boolean requiresRelationalEvaluation( RexCall call ) {
             return switch ( call.op.getOperatorName() ) {
                 // The Cypher translation elides these casts and the Neo4j reader expects a number.
-                case CAST -> PolyType.CHAR_TYPES.contains( call.operands.get( 0 ).getType().getPolyType() )
+                case CAST -> RexUtil.changesCharacterWidth( call ) || PolyType.CHAR_TYPES.contains( call.operands.get( 0 ).getType().getPolyType() )
                         && isSqlIntegerCastTarget( call.type.getPolyType() );
                 // Cypher division has different numeric and failure semantics from SQL division.
                 case DIVIDE, DIVIDE_INTEGER -> true;

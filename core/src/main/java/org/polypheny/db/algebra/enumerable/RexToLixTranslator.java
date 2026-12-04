@@ -355,8 +355,8 @@ public class RexToLixTranslator {
                             if ( PolyTypeUtil.comparePrecision( sourcePrecision, targetPrecision ) <= 0 ) {
                                 truncate = false;
                             }
-                            // If this is a widening cast, no need to pad.
-                            if ( PolyTypeUtil.comparePrecision( sourcePrecision, targetPrecision ) >= 0 ) {
+                            // Only a fixed-width source guarantees that the value is already padded.
+                            if ( sourceType.getPolyType() == targetType.getPolyType() && PolyTypeUtil.comparePrecision( sourcePrecision, targetPrecision ) >= 0 ) {
                                 pad = false;
                             }
                             // fall through

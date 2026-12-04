@@ -151,6 +151,11 @@ public class PolyString extends PolyValue {
     }
 
 
+    public int characterLength() {
+        return value.codePointCount( 0, value.length() );
+    }
+
+
     @Override
     public int compareTo( @NotNull PolyValue o ) {
         if ( !isSameType( o ) ) {

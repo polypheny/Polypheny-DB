@@ -84,6 +84,7 @@ import org.polypheny.db.rex.RexOver;
 import org.polypheny.db.rex.RexPatternFieldRef;
 import org.polypheny.db.rex.RexProgram;
 import org.polypheny.db.rex.RexSubQuery;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.rex.RexWindow;
 import org.polypheny.db.rex.RexWindowBound;
 import org.polypheny.db.sql.language.SqlAggFunction;
@@ -267,7 +268,7 @@ public abstract class SqlImplementor {
                 final RexCall call = (RexCall) node;
                 final RexNode o0 = call.operands.get( 0 );
                 final RexNode o1 = call.operands.get( 1 );
-                if ( o0.getKind() == Kind.CAST && o1.getKind() != Kind.CAST ) {
+                if ( o0.getKind() == Kind.CAST && o1.getKind() != Kind.CAST && !RexUtil.changesCharacterWidth( (RexCall) o0 ) ) {
                     final RexNode o0b = ((RexCall) o0).getOperands().get( 0 );
                     switch ( o0b.getType().getPolyType() ) {
                         case CHAR:
@@ -276,7 +277,7 @@ public abstract class SqlImplementor {
                             return call.clone( call.getType(), ImmutableList.of( o0b, o1 ) );
                     }
                 }
-                if ( o1.getKind() == Kind.CAST && o0.getKind() != Kind.CAST ) {
+                if ( o1.getKind() == Kind.CAST && o0.getKind() != Kind.CAST && !RexUtil.changesCharacterWidth( (RexCall) o1 ) ) {
                     final RexNode o1b = ((RexCall) o1).getOperands().get( 0 );
                     switch ( o1b.getType().getPolyType() ) {
                         case CHAR:

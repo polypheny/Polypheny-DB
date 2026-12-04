@@ -86,6 +86,17 @@ public class FunctionsTest {
 
 
     @Test
+    public void testSubstringUsesCharacterLength() {
+        PolyString text = PolyString.of( "😀a😁" );
+        assertEquals( text, Functions.substring( text, PolyInteger.of( 1 ), charLength( text ) ) );
+        assertEquals( "a😁", Functions.substring( text, PolyInteger.of( -2 ) ).value );
+        assertEquals( "😀", Functions.substring( text, PolyInteger.of( 0 ), PolyInteger.of( 2 ) ).value );
+        assertEquals( "😁", Functions.substring( text, PolyInteger.of( 3 ), PolyInteger.of( Integer.MAX_VALUE ) ).value );
+        assertEquals( "", Functions.substring( text, PolyInteger.of( 4 ) ).value );
+    }
+
+
+    @Test
     public void testProductRowsRemainIndependent() {
         var emptyFields = Linq4j.enumerator( List.of( new PolyList<PolyInteger>() ) );
         var left = Linq4j.enumerator( List.of( PolyList.of( PolyInteger.of( 10 ), (PolyInteger) null ) ) );

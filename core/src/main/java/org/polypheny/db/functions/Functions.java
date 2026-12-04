@@ -83,7 +83,6 @@ import org.apache.calcite.linq4j.function.NonDeterministic;
 import org.apache.calcite.linq4j.function.Predicate2;
 import org.apache.calcite.linq4j.tree.Primitive;
 import org.apache.calcite.linq4j.tree.Types;
-import org.apache.commons.lang3.StringUtils;
 import org.bson.BsonDocument;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.adapter.DataContext;
@@ -879,21 +878,28 @@ public class Functions {
      * SQL SUBSTRING(string FROM ... FOR ...) function.
      */
     public static PolyString substring( PolyString c, PolyNumber s, PolyNumber l ) {
-        int lc = c.value.length();
-        int start = s.intValue();
-        if ( start < 0 ) {
-            start += lc + 1;
-        }
-        int e = start + l.intValue();
-        if ( e < start ) {
+        return substring( c, s.intValue(), l.intValue(), c.characterLength() );
+    }
+
+
+    private static PolyString substring( PolyString c, int start, long length, int characterCount ) {
+        if ( length < 0 ) {
             throw Static.RESOURCE.illegalNegativeSubstringLength().ex();
         }
-        if ( start > lc || e < 1 ) {
-            return PolyString.of( "" );
+        if ( start < 0 ) {
+            start += characterCount + 1;
         }
-        int s1 = Math.max( start, 1 );
-        int e1 = Math.min( e, lc + 1 );
-        return PolyString.of( c.value.substring( s1 - 1, e1 - 1 ) );
+        int begin = Math.max( start, 1 ) - 1;
+        long end = Math.min( (long) start - 1 + length, characterCount );
+        if ( begin >= end ) {
+            return PolyString.of( "", c.charset );
+        }
+        if ( characterCount == c.value.length() ) {
+            return PolyString.of( c.value.substring( begin, (int) end ), c.charset );
+        }
+        int beginOffset = c.value.offsetByCodePoints( 0, begin );
+        int endOffset = c.value.offsetByCodePoints( beginOffset, (int) end - begin );
+        return PolyString.of( c.value.substring( beginOffset, endOffset ), c.charset );
     }
 
 
@@ -901,7 +907,8 @@ public class Functions {
      * SQL SUBSTRING(string FROM ...) function.
      */
     public static PolyString substring( PolyString c, PolyNumber s ) {
-        return substring( c, s, PolyInteger.of( c.value.length() + 1 ) );
+        int characterCount = c.characterLength();
+        return substring( c, s.intValue(), (long) characterCount + 1, characterCount );
     }
 
 
@@ -999,7 +1006,7 @@ public class Functions {
      * SQL CHARACTER_LENGTH(string) function.
      */
     public static PolyNumber charLength( PolyString s ) {
-        return PolyInteger.of( s.value.length() );
+        return PolyInteger.of( s.characterLength() );
     }
 
 
@@ -2222,11 +2229,8 @@ public class Functions {
     public static PolyString truncate( PolyString s, int maxLength ) {
         if ( s == null || s.value == null ) {
             return null;
-        } else if ( s.value.length() > maxLength ) {
-            return PolyString.of( s.value.substring( 0, maxLength ) );
-        } else {
-            return s;
         }
+        return s.value.length() <= maxLength ? s : fitCharacterWidth( s, maxLength, false );
     }
 
 
@@ -2246,16 +2250,22 @@ public class Functions {
      */
     @SuppressWarnings("unused")
     public static PolyString truncateOrPad( PolyString s, int maxLength ) {
-        if ( s == null || s.value == null ) {
-            return null;
-        } else {
-            final int length = s.value.length();
-            if ( length > maxLength ) {
-                return PolyString.of( s.value.substring( 0, maxLength ) );
-            } else {
-                return length < maxLength ? PolyString.of( StringUtils.rightPad( s.value, maxLength ) ) : s;
-            }
+        return s == null || s.value == null ? null : fitCharacterWidth( s, maxLength, true );
+    }
+
+
+    private static PolyString fitCharacterWidth( PolyString s, int width, boolean pad ) {
+        // Stop at the boundary even for a very long TEXT value cast to a short VARCHAR.
+        int end = 0;
+        int remaining = width;
+        while ( remaining > 0 && end < s.value.length() ) {
+            end += Character.charCount( s.value.codePointAt( end ) );
+            remaining--;
         }
+        if ( end < s.value.length() ) {
+            return PolyString.of( s.value.substring( 0, end ), s.charset );
+        }
+        return pad && remaining > 0 ? PolyString.of( s.value + " ".repeat( remaining ), s.charset ) : s;
     }
 
 
