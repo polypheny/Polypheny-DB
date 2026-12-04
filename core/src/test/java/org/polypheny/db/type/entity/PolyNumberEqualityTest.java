@@ -29,7 +29,14 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.algebra.type.AlgDataTypeFactory;
+import org.polypheny.db.algebra.type.DocumentType;
+import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexLiteral;
+import org.polypheny.db.rex.RexProgramBuilder;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.category.PolyNumber;
+import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyFloat;
@@ -56,6 +63,24 @@ class PolyNumberEqualityTest {
                 PolyDouble.of( 10D ), PolyBigDecimal.of( "10.000" ), PolyBigDecimal.of( "1E+1" ) ) );
         assertEquivalentKeys( List.of( PolyFloat.of( 0.1F ), PolyDouble.of( 0.1D ), PolyBigDecimal.of( "0.100" ) ) );
         assertEquivalentKeys( List.of( PolyInteger.ZERO, PolyFloat.of( -0F ), PolyDouble.of( -0D ), PolyBigDecimal.of( "0.00" ) ) );
+    }
+
+
+    @Test
+    void documentExpressionRegistersPreserveNumericTypes() {
+        DocumentType type = new DocumentType();
+        RexProgramBuilder program = new RexProgramBuilder( type, new RexBuilder( AlgDataTypeFactory.DEFAULT ) );
+        PolyInteger integer = PolyInteger.of( 3 );
+        PolyLong bigint = PolyLong.of( 3 );
+        assertNotEquals( program.registerInput( new RexLiteral( integer, type, PolyType.DOCUMENT ) ),
+                program.registerInput( new RexLiteral( bigint, type, PolyType.DOCUMENT ) ) );
+
+        PolyString field = PolyString.of( "items" );
+        RexLiteral nested = new RexLiteral( new PolyDocument( field, PolyList.of( integer ) ), type, PolyType.DOCUMENT );
+        assertNotEquals( program.registerInput( nested ),
+                program.registerInput( new RexLiteral( new PolyDocument( field, PolyList.of( bigint ) ), type, PolyType.DOCUMENT ) ) );
+        assertEquals( program.registerInput( nested ),
+                program.registerInput( new RexLiteral( new PolyDocument( field, PolyList.of( PolyInteger.of( 3 ) ) ), type, PolyType.DOCUMENT ) ) );
     }
 
 
