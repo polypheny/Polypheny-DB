@@ -95,6 +95,8 @@ import org.polypheny.db.plan.AlgPlanner;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.ConventionTraitDef;
 import org.polypheny.db.prepare.JavaTypeFactoryImpl;
+import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.runtime.Hook;
 import org.polypheny.db.schema.Schemas;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
@@ -574,12 +576,35 @@ public class JdbcToEnumerableConverter extends ConverterImpl implements Enumerab
     }
 
 
+    /** Preserve fractional TIME when JDBC reads the result of a store-side assignment. */
+    public static SqlNode assignmentResult( SqlDialect dialect, AlgDataType target, SqlNode column ) {
+        if ( dialect.useTextForTime() && target.getPolyType() == PolyType.TIME ) {
+            ParserPos pos = ParserPos.ZERO;
+            SqlNode varchar = new SqlDataTypeSpec( new SqlIdentifier( "VARCHAR", pos ), 12, -1, null, null, pos );
+            return (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( pos, column, varchar );
+        }
+        return column;
+    }
+
+
     private SqlString generateSql( SqlDialect dialect, JdbcSchema jdbcSchema ) {
         final JdbcImplementor jdbcImplementor = new JdbcImplementor( dialect, new JavaTypeFactoryImpl(), jdbcSchema );
-        final JdbcImplementor.Result result = jdbcImplementor.visitChild( 0, getInput() );
         if ( insertTargetFields.isEmpty() ) {
-            return result.asStatement().toSqlString( dialect );
+            AlgNode input = getInput();
+            if ( dialect.useTextForTime() && input.getTupleType().getFields().stream().anyMatch( field -> field.getType().getPolyType() == PolyType.TIME ) ) {
+                // Convert only the final projection; filters, joins and sorts still operate on the native TIME column.
+                RexBuilder builder = getCluster().getRexBuilder();
+                AlgDataType varchar = getCluster().getTypeFactory().createPolyType( PolyType.VARCHAR, 12 );
+                List<RexNode> projected = new ArrayList<>();
+                for ( AlgDataTypeField field : input.getTupleType().getFields() ) {
+                    RexNode column = builder.makeInputRef( input, field.getIndex() );
+                    projected.add( field.getType().getPolyType() == PolyType.TIME ? builder.makeCast( varchar, column ) : column );
+                }
+                input = JdbcProject.create( input, projected, input.getTupleType().getFieldNames() );
+            }
+            return jdbcImplementor.visitChild( 0, input ).asStatement().toSqlString( dialect );
         }
+        final JdbcImplementor.Result result = jdbcImplementor.visitChild( 0, getInput() );
 
         // Keep the complete source query below the assignment casts. In particular,
         // the store must resolve the common type of a UNION before the destination cast.
@@ -595,7 +620,8 @@ public class JdbcToEnumerableConverter extends ConverterImpl implements Enumerab
                 AlgDataTypeField target = insertTargetFields.get( i );
                 if ( DataStore.isInsertSourceAssignmentType( target.getType().getPolyType() ) ) {
                     SqlNode castType = assignmentCastType( dialect, target.getType(), nativeTemporalFields.contains( target.getId() ) );
-                    columns.add( (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( pos, column, castType ) );
+                    SqlNode cast = (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( pos, column, castType );
+                    columns.add( assignmentResult( dialect, target.getType(), cast ) );
                     continue;
                 }
             }

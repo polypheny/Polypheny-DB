@@ -26,9 +26,8 @@ apply plugin: "app.cash.licensee"
 
 group "org.polypheny"
 
-test {
-    useJUnitPlatform()
-    maxHeapSize = "2g" // Increase heap size (default is 512MB)
+tasks.withType(Test).configureEach {
+    maxHeapSize = "2g"
 }
 
 dependencies {

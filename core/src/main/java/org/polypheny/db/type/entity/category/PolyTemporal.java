@@ -25,8 +25,10 @@ import java.util.regex.Pattern;
 import lombok.experimental.NonFinal;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyLong;
 import org.polypheny.db.util.temporal.DateTimeUtils;
@@ -41,6 +43,17 @@ public abstract class PolyTemporal extends PolyNumber {
 
     public PolyTemporal( PolyType type ) {
         super( type );
+    }
+
+
+    public static @Nullable PolyTemporal convert( @Nullable PolyValue value ) {
+        return value == null || value.isNull() ? null : value.asTemporal();
+    }
+
+
+    @Override
+    public boolean isNull() {
+        return getMillisSinceEpoch() == null;
     }
 
 

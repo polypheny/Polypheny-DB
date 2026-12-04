@@ -407,7 +407,7 @@ public class RexImpTable {
         if ( !harmonize ) {
             return call;
         }
-        final List<RexNode> operands2 = harmonize( translator, call.getOperands() );
+        final List<RexNode> operands2 = harmonize( translator, call );
         if ( operands2.equals( call.getOperands() ) ) {
             return call;
         }
@@ -557,7 +557,8 @@ public class RexImpTable {
     /**
      * Ensures that operands have identical type.
      */
-    private static List<RexNode> harmonize( final RexToLixTranslator translator, final List<RexNode> operands ) {
+    private static List<RexNode> harmonize( final RexToLixTranslator translator, final RexCall call ) {
+        final List<RexNode> operands = call.getOperands();
         int nullCount = 0;
         final List<AlgDataType> types = new ArrayList<>();
         final AlgDataTypeFactory typeFactory = translator.builder.getTypeFactory();
@@ -571,13 +572,17 @@ public class RexImpTable {
             }
             types.add( type );
         }
-        if ( allSame( types ) ) {
+        final AlgDataType wideComparison = call.isA( Kind.COMPARISON ) ? PolyTypeUtil.wideCaseComparisonType( typeFactory, types ) : null;
+        if ( wideComparison == null && allSame( types ) ) {
             // Operands have the same nullability and type. Return them unchanged.
             return operands;
         }
-        final AlgDataType type = typeFactory.leastRestrictive( types );
+        final AlgDataType type = wideComparison != null ? wideComparison : typeFactory.leastRestrictive( types );
         if ( type == null ) {
             // There is no common type. Presumably this is a binary operator with asymmetric arguments (e.g. interval / integer) which is not intended to be harmonized.
+            return operands;
+        }
+        if ( call.isA( Kind.COMPARISON ) && types.stream().anyMatch( source -> PolyTypeUtil.losesExactNumericPrecision( source, type ) ) ) {
             return operands;
         }
         assert (nullCount > 0) == type.isNullable();

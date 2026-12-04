@@ -21,6 +21,8 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -74,6 +76,35 @@ public class ComparisonOperatorTest {
     }
 
     // --------------- Tests ---------------
+
+
+    @Test
+    public void exactNumericComparisonsPreserveFractionalDigits() throws SQLException {
+        try ( TestHelper.JdbcConnection jdbc = new TestHelper.JdbcConnection( true ); Statement statement = jdbc.getConnection().createStatement() ) {
+            TestHelper.checkResultSet( statement.executeQuery( """
+                    SELECT CAST(comparisonColumn AS BIGINT) = 10.02, 10.02 = CAST(comparisonColumn AS BIGINT),
+                           CAST(comparisonColumn AS DECIMAL(19,0)) <> 10.02, 10.02 <> CAST(comparisonColumn AS DECIMAL(19,0)),
+                           CAST(comparisonColumn AS BIGINT) = 10.00
+                    FROM ComparisonOperatorTestTable WHERE id IN (2, 7) ORDER BY id
+                    """ ), ImmutableList.of(
+                    new Object[]{ false, false, true, true, true },
+                    new Object[]{ null, null, null, null, null } ) );
+            TestHelper.checkResultSet( statement.executeQuery( """
+                    SELECT CAST(9007199254740992 AS BIGINT) < 9007199254740992.1,
+                           CAST(9007199254740993 AS BIGINT) <= 9007199254740992.1,
+                           CAST(9007199254740992 AS BIGINT) <> 9007199254740992.1
+                    """ ), ImmutableList.of( new Object[]{ true, false, true } ) );
+            String fractions = IntStream.rangeClosed( 11, 32 ).mapToObj( i -> "10." + i ).collect( Collectors.joining( ", " ) );
+            TestHelper.checkResultSet( statement.executeQuery( """
+                    SELECT comparisonColumn IN (10.02, 10.03), comparisonColumn IN (10.02, NULL),
+                           comparisonColumn NOT IN (%s), comparisonColumn IN (%s, 10.00)
+                    FROM ComparisonOperatorTestTable WHERE id IN (2, 7) ORDER BY id
+                    """.formatted( fractions, fractions ) ), ImmutableList.of(
+                    new Object[]{ false, null, true, true }, new Object[]{ null, null, null, null } ) );
+            TestHelper.checkResultSet( statement.executeQuery( "SELECT id IN (2.02, NULL) FROM ComparisonOperatorTestTable WHERE id = 2" ),
+                    ImmutableList.of( new Object[]{ null } ) );
+        }
+    }
 
 
     @Test

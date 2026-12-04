@@ -40,6 +40,7 @@ import org.polypheny.db.sql.language.SqlWriter;
 import org.polypheny.db.sql.language.validate.SqlValidatorImpl;
 import org.polypheny.db.type.OperandCountRange;
 import org.polypheny.db.type.PolyOperandCountRanges;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFamily;
 import org.polypheny.db.type.PolyTypeUtil;
 import org.polypheny.db.type.checker.OperandTypes;
@@ -102,7 +103,14 @@ public class SqlCastFunction extends SqlFunction {
             // dynamic parameters and null constants need their types assigned to them using the type they are casted to.
             if ( (operand0 instanceof SqlLiteral sqlLiteral && sqlLiteral.getValue() == null) || (operand0 instanceof SqlDynamicParam) ) {
                 final SqlValidatorImpl validator = (SqlValidatorImpl) callBinding.getValidator();
-                validator.setValidatedNodeType( operand0, ret );
+                if ( operand0 instanceof SqlDynamicParam && (ret.getPolyType() == PolyType.VARCHAR || ret.getPolyType() == PolyType.CHAR) && ret.getPrecision() >= 0 ) {
+                    // The parameter is the input to the cast and can be longer than its result.
+                    AlgDataType input = opBinding.getTypeFactory().createPolyType( PolyType.VARCHAR );
+                    validator.setValidatedNodeType( operand0, opBinding.getTypeFactory().createTypeWithNullability( input, true ) );
+                    ret = opBinding.getTypeFactory().createTypeWithNullability( ret, true );
+                } else {
+                    validator.setValidatedNodeType( operand0, ret );
+                }
             } else if ( operand0 instanceof SqlBasicCall sqlBasicCall && sqlBasicCall.getOperator() instanceof SqlArrayValueConstructor ) {
                 final SqlValidatorImpl validator = (SqlValidatorImpl) callBinding.getValidator();
                 validator.setValidatedNodeType( operand0, ret );

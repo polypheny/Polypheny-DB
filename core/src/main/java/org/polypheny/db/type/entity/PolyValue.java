@@ -29,6 +29,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.module.SimpleModule;
@@ -339,6 +340,14 @@ public abstract class PolyValue implements Expressible, Comparable<PolyValue>, P
         }
 
         return typeFactory.createPolyType( type );
+    }
+
+
+    /** Reader for typed JSON written by a store, where a string can be as long as a stored value. */
+    public static ObjectReader storedValueReader( Class<? extends PolyValue> valueClass ) {
+        var factory = JSON_WRAPPER.getFactory().copy();
+        factory.setStreamReadConstraints( factory.streamReadConstraints().rebuild().maxStringLength( Integer.MAX_VALUE ).build() );
+        return JSON_WRAPPER.readerFor( valueClass ).with( factory );
     }
 
 

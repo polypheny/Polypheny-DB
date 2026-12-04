@@ -31,12 +31,10 @@ import io.activej.serializer.def.SimpleSerializerDef;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
-import java.util.Objects;
-import lombok.Value;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
-import org.apache.commons.lang3.ObjectUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -48,15 +46,15 @@ import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
 
-@Value
+@Getter
 @Slf4j
-public class PolyBigDecimal extends PolyNumber {
+public final class PolyBigDecimal extends PolyNumber {
 
     @JsonProperty
     @Serialize
     @SerializeNullable
     @Nullable
-    public BigDecimal value;
+    public final BigDecimal value;
 
 
     @JsonCreator
@@ -217,16 +215,6 @@ public class PolyBigDecimal extends PolyNumber {
 
 
     @Override
-    public int compareTo( @NotNull PolyValue o ) {
-        if ( !o.isNumber() ) {
-            return -1;
-        }
-
-        return ObjectUtils.compare( value, o.asNumber().BigDecimalValue() );
-    }
-
-
-    @Override
     public Expression asExpression() {
         return Expressions.new_( PolyBigDecimal.class, Expressions.constant( value ) );
     }
@@ -247,37 +235,6 @@ public class PolyBigDecimal extends PolyNumber {
     @Override
     public boolean isNull() {
         return value == null;
-    }
-
-
-    @Override
-    public boolean equals( Object o ) {
-        if ( this == o ) {
-            return true;
-        }
-        if ( o == null ) {
-            return false;
-        }
-
-        if ( !(o instanceof PolyValue val) ) {
-            return false;
-        }
-
-        if ( val.isNull() ) {
-            return false;
-        }
-
-        if ( !val.isNumber() ) {
-            return false;
-        }
-        BigDecimal that = val.asNumber().bigDecimalValue();
-        return Objects.equals( value.stripTrailingZeros(), that.stripTrailingZeros() );
-    }
-
-
-    @Override
-    public int hashCode() {
-        return Objects.hash( super.hashCode(), value );
     }
 
 

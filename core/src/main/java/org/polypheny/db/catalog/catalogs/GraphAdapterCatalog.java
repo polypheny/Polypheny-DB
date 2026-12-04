@@ -127,11 +127,6 @@ public class GraphAdapterCatalog extends AdapterCatalog {
     }
 
 
-    public void addColumn( PhysicalColumn column ) {
-        fields.put( Pair.of( column.allocId, column.id ), column );
-    }
-
-
     public PhysicalField getField( long fieldId, long allocId ) {
         return fields.get( Pair.of( allocId, fieldId ) );
     }

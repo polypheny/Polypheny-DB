@@ -20,11 +20,18 @@ package org.polypheny.db.hsqldb.stores;
 import com.google.common.collect.ImmutableList;
 import java.io.File;
 import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.dbcp2.BasicDataSource;
+import org.hsqldb.persist.HsqlDatabaseProperties;
 import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.adapter.annotations.AdapterProperties;
 import org.polypheny.db.adapter.annotations.AdapterSettingInteger;
@@ -36,6 +43,7 @@ import org.polypheny.db.adapter.jdbc.stores.AbstractJdbcStore;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.logical.LogicalIndex;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
+import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.config.RuntimeConfig;
@@ -44,6 +52,7 @@ import org.polypheny.db.prepare.Context;
 import org.polypheny.db.transaction.PUID;
 import org.polypheny.db.transaction.PUID.Type;
 import org.polypheny.db.transaction.PolyXid;
+import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeFamily;
 import org.polypheny.db.type.entity.PolyString;
@@ -58,10 +67,14 @@ import org.polypheny.db.util.PolyphenyHomeDirManager;
         defaultMode = DeployMode.EMBEDDED)
 @AdapterSettingList(name = "tableType", options = { "Memory", "Cached" }, position = 1, defaultValue = "Memory")
 @AdapterSettingInteger(name = "maxConnections", defaultValue = 25)
+@AdapterSettingInteger(name = "cacheSizeKiB", subOf = "tableType_Cached", required = false, modifiable = true, defaultValue = 0,
+        description = "Data cache budget in KiB for file-based stores with cached tables. Zero keeps the native setting. Changes take effect after restart.")
 @AdapterSettingList(name = "trxControlMode", options = { "locks", "mvlocks", "mvcc" }, defaultValue = "mvcc")
 @AdapterSettingList(name = "trxIsolationLevel", options = { "read_committed", "serializable" }, defaultValue = "read_committed")
 @AdapterSettingList(name = "type", options = { "Memory", "File" }, defaultValue = "Memory")
 public class HsqldbStore extends AbstractJdbcStore {
+
+    private static final int LEGACY_TEXT_PRECISION = 200_000;
 
 
     public HsqldbStore( final long storeId, final String uniqueName, final Map<String, String> settings, final DeployMode mode ) {
@@ -72,6 +85,47 @@ public class HsqldbStore extends AbstractJdbcStore {
     @Override
     public PolyString normalizeVarcharAssignment( PolyString value, int precision ) {
         return trimVarcharAssignmentSpaces( value, precision );
+    }
+
+
+    @Override
+    public void restoreTable( AllocationTable alloc, List<PhysicalEntity> entities, Context context ) {
+        if ( isPersistent() ) {
+            for ( PhysicalEntity entity : entities ) {
+                PhysicalTable table = entity.unwrapOrThrow( PhysicalTable.class );
+                // Include arrays which the JDBC store represents as TEXT on HSQLDB.
+                List<String> textColumns = table.columns.stream()
+                        .filter( c -> c.type == PolyType.TEXT || c.dimension != null )
+                        .map( c -> dialect.quoteIdentifier( c.name ) ).toList();
+                if ( !textColumns.isEmpty() ) {
+                    String tableName = dialect.quoteIdentifier( table.namespaceName ) + "." + dialect.quoteIdentifier( table.name );
+                    Transaction transaction = context.getStatement().getTransaction();
+                    transaction.registerInvolvedAdapter( this );
+                    try ( Statement statement = connectionFactory.getOrCreateConnectionHandler( transaction.getXid() ).getStatement() ) {
+                        widenLegacyTextColumns( statement, tableName, textColumns );
+                    } catch ( SQLException | ConnectionHandlerException e ) {
+                        throw new GenericRuntimeException( "Could not restore TEXT columns of " + tableName, e );
+                    }
+                }
+            }
+        }
+        super.restoreTable( alloc, entities, context );
+    }
+
+
+    static void widenLegacyTextColumns( Statement statement, String quotedTable, List<String> quotedColumns ) throws SQLException {
+        List<String> legacy = new ArrayList<>();
+        try ( ResultSet result = statement.executeQuery( "SELECT " + String.join( ", ", quotedColumns ) + " FROM " + quotedTable + " WHERE FALSE" ) ) {
+            ResultSetMetaData metadata = result.getMetaData();
+            for ( int i = 1; i <= metadata.getColumnCount(); i++ ) {
+                if ( metadata.getColumnType( i ) == Types.VARCHAR && metadata.getPrecision( i ) == LEGACY_TEXT_PRECISION ) {
+                    legacy.add( quotedColumns.get( i - 1 ) );
+                }
+            }
+        }
+        for ( String column : legacy ) {
+            statement.executeUpdate( "ALTER TABLE " + quotedTable + " ALTER COLUMN " + column + " SET DATA TYPE " + HsqldbSqlDialect.TEXT_TYPE );
+        }
     }
 
 
@@ -93,6 +147,11 @@ public class HsqldbStore extends AbstractJdbcStore {
                 dataSource.setUrl( "jdbc:hsqldb:mem:" + getUniqueName() + trxSettings );
             } else {
                 File path = PolyphenyHomeDirManager.getInstance().registerNewFolder( "data/hsqldb/" + getAdapterId() );
+                int cacheSize = fileCacheSize( settings );
+                if ( cacheSize > 0 ) {
+                    // HSQLDB only takes this URL property into account when creating a database.
+                    trxSettings += ";" + HsqlDatabaseProperties.hsqldb_cache_size + "=" + cacheSize;
+                }
                 dataSource.setUrl( "jdbc:hsqldb:file:" + path + trxSettings );
             }
             dataSource.setUsername( "sa" );
@@ -187,8 +246,51 @@ public class HsqldbStore extends AbstractJdbcStore {
 
 
     @Override
+    public synchronized void updateSettings( Map<String, String> changes ) {
+        // The catalog stores the entire settings map, including the location of persistent data.
+        Map<String, String> updated = new HashMap<>( settings );
+        updated.putAll( changes );
+        super.updateSettings( updated );
+    }
+
+
+    @Override
+    protected List<String> applySettings( Map<String, String> updated ) {
+        applyCacheSizeChange( connectionFactory, fileCacheSize( settings ), fileCacheSize( updated ) );
+        return super.applySettings( updated );
+    }
+
+
+    static void applyCacheSizeChange( ConnectionFactory connections, int previousSize, int cacheSize ) {
+        if ( cacheSize > 0 && cacheSize != previousSize ) {
+            // Write the native setting before accepting the change. The file cache opens with it on restart.
+            try ( Connection connection = connections.getFreshConnection(); Statement sql = connection.createStatement() ) {
+                sql.executeUpdate( "SET FILES CACHE SIZE " + cacheSize );
+                // Recovery opens the file cache from the script before replaying the transaction log.
+                sql.executeUpdate( "CHECKPOINT" );
+            } catch ( SQLException e ) {
+                throw new GenericRuntimeException( "Could not set the HSQLDB data cache size", e );
+            }
+        }
+    }
+
+
+    static int fileCacheSize( Map<String, String> settings ) {
+        if ( !"File".equals( settings.get( "type" ) ) || !"Cached".equals( settings.get( "tableType" ) ) ) {
+            return 0;
+        }
+        int size = Integer.parseInt( settings.getOrDefault( "cacheSizeKiB", "0" ) );
+        if ( size != 0 && !HsqlDatabaseProperties.validateProperty( HsqlDatabaseProperties.hsqldb_cache_size, size ) ) {
+            var range = HsqlDatabaseProperties.getMeta( HsqlDatabaseProperties.hsqldb_cache_size );
+            throw new GenericRuntimeException( "cacheSizeKiB must be 0 or between %d and %d", range.propRangeLow, range.propRangeHigh );
+        }
+        return size;
+    }
+
+
+    @Override
     protected void reloadSettings( List<String> updatedSettings ) {
-        // There is no modifiable setting for this store
+        // Cache changes become active when HSQLDB reopens its data file.
     }
 
 
@@ -212,7 +314,7 @@ public class HsqldbStore extends AbstractJdbcStore {
             case TIME -> "TIME";
             case TIMESTAMP -> "TIMESTAMP";
             case ARRAY -> "LONGVARCHAR";
-            case TEXT -> "VARCHAR(200000)"; // clob can sadly not be used as pk which puts arbitrary limit on the value
+            case TEXT -> HsqldbSqlDialect.TEXT_TYPE;
             case JSON, NODE, EDGE, DOCUMENT, GEOMETRY -> "LONGVARCHAR";
             default -> throw new GenericRuntimeException( "Unknown type: " + type.name() );
         };

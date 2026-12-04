@@ -666,7 +666,7 @@ public class SqlLiteral extends SqlNode implements Literal {
                     charset = typeFactory.getDefaultCharset();
                 }
                 Collation collation = Collation.COERCIBLE;//string.getCollation();
-                AlgDataType type = typeFactory.createPolyType( PolyType.CHAR, string.getValue().length() );
+                AlgDataType type = typeFactory.createPolyType( PolyType.CHAR, string.characterLength() );
                 type = typeFactory.createTypeWithCharsetAndCollation( type, charset, collation );
                 return type;
 

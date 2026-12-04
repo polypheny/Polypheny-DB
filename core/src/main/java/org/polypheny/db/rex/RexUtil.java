@@ -1372,6 +1372,24 @@ public class RexUtil {
     }
 
 
+    /** Whether a character-to-character cast can truncate its input or append spaces. */
+    public static boolean changesCharacterWidth( RexCall call ) {
+        AlgDataType target = call.getType();
+        if ( !call.isA( Kind.CAST ) || !PolyTypeUtil.inCharFamily( target ) || target.getPrecision() < 0 ) {
+            return false;
+        }
+        AlgDataType source = call.getOperands().get( 0 ).getType();
+        if ( !PolyTypeUtil.inCharFamily( source ) ) {
+            return false;
+        }
+        if ( target.getPolyType() == PolyType.CHAR ) {
+            return source.getPolyType() != PolyType.CHAR || PolyTypeUtil.maxStringPrecision( source ) != target.getPrecision()
+                    || source.getPrecision() != target.getPrecision();
+        }
+        return PolyTypeUtil.comparePrecision( PolyTypeUtil.maxStringPrecision( source ), target.getPrecision() ) > 0;
+    }
+
+
     public static boolean isTimeToTimestampCast( RexCall call ) {
         return call.isA( Kind.CAST ) && call.getType().getPolyType() == PolyType.TIMESTAMP
                 && call.getOperands().get( 0 ).getType().getPolyType() == PolyType.TIME;
@@ -1400,7 +1418,7 @@ public class RexUtil {
         }
         // 2) Both CHARACTER types: it depends on the precision (length)
         if ( PolyTypeFamily.CHARACTER.getTypeNames().contains( sourcePolyType ) && PolyTypeFamily.CHARACTER.getTypeNames().contains( targetPolyType ) ) {
-            return targetPolyType.compareTo( sourcePolyType ) >= 0 && source.getPrecision() <= target.getPrecision();
+            return targetPolyType.compareTo( sourcePolyType ) >= 0 && PolyTypeUtil.comparePrecision( PolyTypeUtil.maxStringPrecision( source ), target.getPrecision() ) <= 0;
         }
         // 3) From NUMERIC family to CHARACTER family: it depends on the precision/scale
         if ( sourcePolyType.getFamily() == PolyTypeFamily.NUMERIC && targetPolyType.getFamily() == PolyTypeFamily.CHARACTER ) {

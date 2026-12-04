@@ -338,7 +338,7 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                 Collation collation2 = resultType.getCollation();
 
                 // TODO:  refine collation combination rules
-                final int precision = PolyTypeUtil.maxPrecision( resultType.getPrecision(), type.getPrecision() );
+                final int precision = PolyTypeUtil.maxPrecision( PolyTypeUtil.maxStringPrecision( resultType ), PolyTypeUtil.maxStringPrecision( type ) );
 
                 // If either type is LOB, then result is LOB with no precision.
                 // Otherwise, if either is variable width, result is variable width.  Otherwise, result is fixed width.
@@ -363,10 +363,7 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                         }
                     }
 
-                    if ( newTypeName != PolyType.TEXT ) {
-                        resultType = createPolyType( newTypeName, precision );
-                    }
-
+                    resultType = createPolyType( newTypeName, precision );
                 }
                 Charset charset = null;
                 Collation collation = null;
@@ -476,6 +473,9 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                     resultType = ((IntervalPolyType) resultType).combine( this, (IntervalPolyType) type1 );
                 }
             } else if ( PolyTypeUtil.isDatetime( type ) ) {
+                if ( typeName == resultTypeName && type.getPrecision() > resultType.getPrecision() ) {
+                    resultType = type;
+                }
                 // TODO: come up with a cleaner way to support datetime +/- interval (or integer) = datetime
                 if ( types.size() > (i + 1) ) {
                     AlgDataType type1 = types.get( i + 1 );
@@ -485,7 +485,6 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                     }
                 }
             } else {
-                // TODO:  datetime precision details; for now we let leastRestrictiveByCast handle it
                 return null;
             }
         }

@@ -28,12 +28,9 @@ import io.activej.serializer.annotations.Deserialize;
 import io.activej.serializer.annotations.Serialize;
 import io.activej.serializer.def.SimpleSerializerDef;
 import java.math.BigDecimal;
-import java.util.Objects;
-import lombok.EqualsAndHashCode;
-import lombok.Value;
+import lombok.Getter;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
-import org.apache.commons.lang3.ObjectUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -43,14 +40,13 @@ import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
 
-@Value
-public class PolyDouble extends PolyNumber {
+@Getter
+public final class PolyDouble extends PolyNumber {
 
     @Serialize
     @JsonProperty
     @Nullable
-    @EqualsAndHashCode.Include
-    public Double value;
+    public final Double value;
 
 
     @JsonCreator
@@ -78,16 +74,6 @@ public class PolyDouble extends PolyNumber {
     @Override
     public @Nullable String toJson() {
         return value == null ? JsonToken.VALUE_NULL.asString() : String.valueOf( value );
-    }
-
-
-    @Override
-    public int compareTo( @NotNull PolyValue o ) {
-        if ( !o.isNumber() ) {
-            return -1;
-        }
-
-        return ObjectUtils.compare( value, o.asNumber().DoubleValue() );
     }
 
 
@@ -123,6 +109,12 @@ public class PolyDouble extends PolyNumber {
     @Override
     public PolySerializable copy() {
         return PolySerializable.deserialize( serialize(), PolyDouble.class );
+    }
+
+
+    @Override
+    public boolean isNull() {
+        return value == null;
     }
 
 
@@ -201,12 +193,6 @@ public class PolyDouble extends PolyNumber {
     @Override
     public Object toJava() {
         return value;
-    }
-
-
-    @Override
-    public int hashCode() {
-        return Objects.hash( super.hashCode(), value );
     }
 
 
