@@ -22,11 +22,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.polypheny.db.algebra.mapping.DocumentMappingRulesValidator;
+import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.type.PolyType;
@@ -70,17 +73,14 @@ public record DocumentMappingUpdate( long adapterId, long mappingId, String expe
 
         public static Rules from( List<MappingRule> rules ) {
             return new Rules( SchemaMapping.hasRule( rules, DocumentCopyEntireMappingRule.class ) ? Mode.ENTIRE_DOCUMENT : Mode.SELECTED_FIELDS,
-                    rules.stream().filter( rule -> rule instanceof DocumentCopyFieldMappingRule || rule instanceof DocumentConvertFieldMappingRule
-                            || rule instanceof DocumentExcludeFieldMappingRule ).map( Field::from ).toList() );
+                    rules.stream().filter( DocumentFieldMappingRule.class::isInstance ).map( Field::from ).toList() );
         }
     }
 
-    public enum Action {
-        COPY, CONVERT, EXCLUDE
-    }
-
-
-    public record Field( @JsonProperty Action action, @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath,
+    /**
+     * handles the API conversion
+     */
+    public record Field( @JsonProperty String type, @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath,
                          @JsonProperty PolyType targetType, @JsonProperty Integer precision, @JsonProperty Integer scale ) {
 
         public Field {
@@ -92,35 +92,45 @@ public record DocumentMappingUpdate( long adapterId, long mappingId, String expe
         public MappingRule toMappingRule( int index ) {
             String key = "rules." + index;
             Map<String, String> errors = new LinkedHashMap<>();
-            if ( action == null ) {
-                errors.put( key + ".action", "Choose Copy, Convert or Exclude." );
-            } else if ( action == Action.COPY && (targetType != null || precision != null || scale != null) ) {
-                errors.put( key + ".targetType", "Copy preserves the source type. Choose Convert to change it." );
-            } else if ( action == Action.EXCLUDE && (!targetPath.isEmpty() || targetType != null || precision != null || scale != null) ) {
+            var definition = RuleRepository.definitionForId( type ).orElse( null );
+            boolean copy = DocumentCopyFieldMappingRule.DEFINITION.equals( definition );
+            boolean convert = DocumentConvertFieldMappingRule.DEFINITION.equals( definition );
+            boolean exclude = DocumentExcludeFieldMappingRule.DEFINITION.equals( definition );
+            boolean unwind = DocumentUnwindFieldMappingRule.DEFINITION.equals( definition );
+            if ( !copy && !convert && !exclude && !unwind ) {
+                errors.put( key + ".type", "Choose Copy, Convert, Exclude or Unwind." );
+            } else if ( (copy || unwind) && (targetType != null || precision != null || scale != null) ) {
+                errors.put( key + ".targetType", copy ? "Copy preserves the source type. Choose Convert to change it."
+                        : "Unwind preserves the element type. Choose Convert to change it." );
+            } else if ( exclude && (!targetPath.isEmpty() || targetType != null || precision != null || scale != null) ) {
                 errors.put( key, "Excluded fields cannot have a target path or conversion." );
             }
             if ( !errors.isEmpty() ) {
                 throw MappingError.Validation.fields( errors );
             }
-            return switch ( action ) {
-                case COPY -> new DocumentCopyFieldMappingRule( sourcePath, targetPath );
-                case CONVERT -> new DocumentConvertFieldMappingRule( sourcePath, targetPath, targetType, precision, scale );
-                case EXCLUDE -> new DocumentExcludeFieldMappingRule( sourcePath );
-            };
+            if ( copy ) {
+                return new DocumentCopyFieldMappingRule( sourcePath, targetPath );
+            }
+            if ( convert ) {
+                return new DocumentConvertFieldMappingRule( sourcePath, targetPath, targetType, precision, scale );
+            }
+            if ( unwind ) {
+                return new DocumentUnwindFieldMappingRule( sourcePath, targetPath );
+            }
+            return new DocumentExcludeFieldMappingRule( sourcePath );
         }
 
 
         public static Field from( MappingRule rule ) {
-            if ( rule instanceof DocumentCopyFieldMappingRule copy ) {
-                return new Field( Action.COPY, copy.sourcePath(), copy.targetPath(), null, null, null );
+            if ( !(rule instanceof DocumentFieldMappingRule field) ) {
+                throw MappingError.Validation.fields( Map.of( "rules", "Choose a supported document field rule." ) );
             }
+            var definition = RuleRepository.definitionFor( rule.getClass() )
+                    .orElseThrow( () -> MappingError.Validation.fields( Map.of( "rules", "Choose a supported document field rule." ) ) );
             if ( rule instanceof DocumentConvertFieldMappingRule conversion ) {
-                return new Field( Action.CONVERT, conversion.sourcePath(), conversion.targetPath(), conversion.targetType(), conversion.precision(), conversion.scale() );
+                return new Field( definition.id(), field.sourcePath(), field.targetPath(), conversion.targetType(), conversion.precision(), conversion.scale() );
             }
-            if ( rule instanceof DocumentExcludeFieldMappingRule exclude ) {
-                return new Field( Action.EXCLUDE, exclude.sourcePath(), List.of(), null, null, null );
-            }
-            throw MappingError.Validation.fields( Map.of( "rules", "Choose a supported document field rule." ) );
+            return new Field( definition.id(), field.sourcePath(), field.targetPath(), null, null, null );
         }
     }
 

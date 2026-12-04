@@ -20,15 +20,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import lombok.Getter;
-import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
-import org.polypheny.db.languages.OperatorRegistry;
-import org.polypheny.db.languages.QueryLanguage;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyType;
@@ -67,7 +63,7 @@ public final class DocumentMappingExpressionBuilder {
 
 
     public RexNode readSourceField( List<String> path ) {
-        return rexBuilder.makeCall( fieldType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.DOCUMENT_MAPPING_READ ),
+        return rexBuilder.makeCall( fieldType, DocumentMappingReadOperator.INSTANCE,
                 source, path( path ), rexBuilder.makeLiteral( mapping.name() ) );
     }
 
@@ -78,7 +74,7 @@ public final class DocumentMappingExpressionBuilder {
 
 
     public RexNode convert( DocumentConvertFieldMappingRule rule ) {
-        return rexBuilder.makeCall( fieldType, OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.DOCUMENT_MAPPING_CONVERT ),
+        return rexBuilder.makeCall( fieldType, DocumentMappingConvertOperator.INSTANCE,
                 readSourceField( rule.sourcePath() ), path( rule.sourcePath() ), rexBuilder.makeLiteral( rule.targetType().name() ),
                 rexBuilder.makeLiteral( PolyInteger.of( PolyTypeUtil.resolvePrecision( rule.targetType(), rule.precision() ) ) ),
                 rexBuilder.makeLiteral( PolyInteger.of( PolyTypeUtil.resolveScale( rule.targetType(), rule.scale() ) ) ),
@@ -94,22 +90,16 @@ public final class DocumentMappingExpressionBuilder {
         List<List<String>> sourcePaths = new ArrayList<>();
         List<List<String>> targetPaths = new ArrayList<>();
         for ( var rule : mapping.rules() ) {
-            if ( rule instanceof DocumentCopyFieldMappingRule copy ) {
-                sourcePaths.add( copy.sourcePath() );
-                targetPaths.add( copy.targetPath() );
-            } else if ( rule instanceof DocumentConvertFieldMappingRule conversion ) {
-                sourcePaths.add( conversion.sourcePath() );
-                targetPaths.add( conversion.targetPath() );
-            } else if ( rule instanceof DocumentExcludeFieldMappingRule exclude ) {
-                sourcePaths.add( exclude.sourcePath() );
-                targetPaths.add( List.of() );
+            if ( rule instanceof DocumentFieldMappingRule field ) {
+                sourcePaths.add( field.sourcePath() );
+                targetPaths.add( field.targetPath() );
             }
         }
         var configured = sourcePaths.stream().distinct().sorted( Comparator.comparingInt( List::size ) ).toList();
         List<RexNode> operands = new ArrayList<>( List.of( source, rexBuilder.makeLiteral( entire ),
                 paths( configured ), paths( targetPaths ), rexBuilder.makeLiteral( mapping.name() ) ) );
         operands.addAll( fields );
-        return rexBuilder.makeCall( source.getType(), OperatorRegistry.get( QueryLanguage.from( "mongo" ), OperatorName.DOCUMENT_MAPPING_PROJECT ), operands );
+        return rexBuilder.makeCall( source.getType(), DocumentMappingProjectOperator.INSTANCE, operands );
     }
 
 

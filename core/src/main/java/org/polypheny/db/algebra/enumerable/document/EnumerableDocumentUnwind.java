@@ -42,6 +42,11 @@ import org.polypheny.db.algebra.enumerable.EnumerableAlg;
 import org.polypheny.db.algebra.enumerable.EnumerableAlgImplementor;
 import org.polypheny.db.algebra.enumerable.PhysType;
 import org.polypheny.db.algebra.enumerable.PhysTypeImpl;
+import org.polypheny.db.algebra.enumerable.JavaTupleFormat;
+import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
+import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
+import org.polypheny.db.algebra.polyalg.arguments.StringArg;
+import org.polypheny.db.algebra.mapping.DocumentMappingRuntimeFunctions;
 import org.polypheny.db.functions.MqlFunctions;
 import org.polypheny.db.functions.RefactorFunctions;
 import org.polypheny.db.plan.AlgCluster;
@@ -62,14 +67,36 @@ public class EnumerableDocumentUnwind extends DocumentUnwind implements Enumerab
     }
 
 
+    public EnumerableDocumentUnwind( AlgCluster cluster, AlgTraitSet traits, AlgNode input, List<String> pathSegments, boolean preserveNullAndEmptyArrays ) {
+        super( cluster, traits, input, pathSegments, preserveNullAndEmptyArrays );
+    }
+
+
+    public static EnumerableDocumentUnwind create( PolyAlgArgs args, List<AlgNode> inputs, AlgCluster cluster ) {
+        if ( mode( args ) == Mode.QUERY ) {
+            return new EnumerableDocumentUnwind( cluster, inputs.get( 0 ).getTraitSet(), inputs.get( 0 ), args.getArg( "path", StringArg.class ).getArg() );
+        }
+        return new EnumerableDocumentUnwind( cluster, inputs.get( 0 ).getTraitSet(), inputs.get( 0 ), pathSegments( args ),
+                args.getArg( "preserveNullAndEmptyArrays", BooleanArg.class ).toBool() );
+    }
+
+
     @Override
     public EnumerableDocumentUnwind copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new EnumerableDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), path );
+        return mode == Mode.QUERY
+                ? new EnumerableDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), path )
+                : new EnumerableDocumentUnwind( inputs.get( 0 ).getCluster(), traitSet, inputs.get( 0 ), pathSegments, preserveNullAndEmptyArrays );
     }
 
 
     @Override
     public Result implement( EnumerableAlgImplementor implementor, Prefer pref ) {
+        // Query execution retains the original iterator, including its existing edge-case behavior.
+        return mode == Mode.QUERY ? implementQuery( implementor, pref ) : implementMapping( implementor, pref );
+    }
+
+
+    private Result implementQuery( EnumerableAlgImplementor implementor, Prefer pref ) {
         BlockBuilder builder = new BlockBuilder();
         Result res = implementor.visitChild( this, 0, (EnumerableAlg) input, pref );
 
@@ -195,6 +222,17 @@ public class EnumerableDocumentUnwind extends DocumentUnwind implements Enumerab
                                 //   Collections.singletonList(inputRowType),
                                 EnumUtils.NO_EXPRS,
                                 ImmutableList.<MemberDeclaration>of( Expressions.methodDecl( Modifier.PUBLIC, enumeratorType, BuiltInMethod.ENUMERABLE_ENUMERATOR.method.getName(), EnumUtils.NO_PARAMS, Blocks.toFunctionBlock( body ) ) ) ) ) );
+        return implementor.result( physType, builder.toBlock() );
+    }
+
+
+    private Result implementMapping( EnumerableAlgImplementor implementor, Prefer pref ) {
+        var child = implementor.visitChild( this, 0, (EnumerableAlg) input, Prefer.ARRAY );
+        var physType = PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), JavaTupleFormat.ARRAY, false );
+        var builder = new BlockBuilder();
+        var rows = child.physType().convertTo( builder.append( "input", child.block() ), physType );
+        builder.add( Expressions.return_( null, Expressions.call( DocumentMappingRuntimeFunctions.class, "unwind", rows,
+                PolyList.copyOf( pathSegments.stream().map( PolyString::of ).toList() ).asExpression(), Expressions.constant( preserveNullAndEmptyArrays ) ) ) );
         return implementor.result( physType, builder.toBlock() );
     }
 

@@ -46,7 +46,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
@@ -117,7 +117,7 @@ public record RelMappingState(
      * Checks whether a mapping rule includes the specified target column.
      */
     public boolean isIncluded( long columnId ) {
-        return mapping.rules().stream().anyMatch( rule -> rule instanceof ColumnMappingRule columnRule && columnRule.targetLogicalColumnId() == columnId );
+        return mapping.rules().stream().anyMatch( rule -> rule instanceof RelColumnMappingRule columnRule && columnRule.targetLogicalColumnId() == columnId );
     }
 
     /**
@@ -260,7 +260,7 @@ public record RelMappingState(
         if ( mapping.sourceModel() != DataModel.RELATIONAL || mapping.targetModel() != DataModel.RELATIONAL ) {
             return false;
         }
-        return rule instanceof ColumnMappingRule && RuleRepository.definitionFor( rule.getClass() ).isPresent();
+        return rule instanceof RelColumnMappingRule && RuleRepository.definitionFor( rule.getClass() ).isPresent();
     }
 
 

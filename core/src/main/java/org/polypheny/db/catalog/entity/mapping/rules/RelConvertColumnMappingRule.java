@@ -23,7 +23,7 @@ import org.polypheny.db.type.ScalarConversions;
 
 
 @SerializeRecord
-public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements ColumnMappingRule {
+public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements RelColumnMappingRule {
 
     public static final RuleDefinition<RelConvertColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_CONVERT_COLUMN", "Convert", RelConvertColumnMappingRule.class );

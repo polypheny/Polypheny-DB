@@ -30,7 +30,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -138,7 +138,7 @@ class MappingSnapshotTest {
 
     @Test
     void rejectsUnsupportedRuleImplementations() {
-        ColumnMappingRule unknownRule = () -> 302;
+        RelColumnMappingRule unknownRule = () -> 302;
         SchemaMapping mapping = new SchemaMapping( 101, "mapping_101", MappingKind.PHYSICAL_TO_LOGICAL, null, 201,
                 DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( unknownRule ), null );
 

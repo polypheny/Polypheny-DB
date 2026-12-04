@@ -35,7 +35,7 @@ import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
@@ -232,7 +232,7 @@ public final class MappingModel {
         public static Rule from( MappingRule rule ) {
             String type = RuleRepository.definitionFor( rule.getClass() ).map( RuleDefinition::id ).orElseGet( () -> rule.getClass().getSimpleName() );
             return new Rule( type,
-                    rule instanceof ColumnMappingRule columnRule ? columnRule.targetLogicalColumnId() : null );
+                    rule instanceof RelColumnMappingRule columnRule ? columnRule.targetLogicalColumnId() : null );
         }
 
     }
@@ -285,7 +285,7 @@ public final class MappingModel {
                     state.physicalTables().stream().map( p -> new PhysicalSource( p.allocationId, p.id, p.namespaceName, p.name ) ).toList(),
                     state.mapping().kind(), state.mapping().sourceEntityId(), state.mapping().targetEntityId(), state.mapping().sourceModel(), state.mapping().targetModel(),
                     state.mapping().rules().stream().map( Rule::from ).toList(), Validation.current(),
-                    RuleRepository.definitions().stream().filter( definition -> ColumnMappingRule.class.isAssignableFrom( definition.ruleClass() ) )
+                    RuleRepository.definitions().stream().filter( definition -> RelColumnMappingRule.class.isAssignableFrom( definition.ruleClass() ) )
                             .map( definition -> new RuleOption( definition.id(), definition.label() ) ).toList(),
                     state.removable(), state.removalBlockedReason(),
                     state.fixedTargetEntityId() == null, state.fixedTargetEntityId(),

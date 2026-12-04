@@ -31,12 +31,14 @@ import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMapping
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingExecutionException;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
-import org.polypheny.db.ddl.DocumentMappingUpdate.Action;
+import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.document.PolyDocument;
@@ -57,9 +59,9 @@ class DocumentMappingTest {
     void copiesConvertsAndExcludesWithoutChangingThePhysicalDocument() {
         var source = document( "{\"_id\":\"a1\",\"name\":\"Ada\",\"amount\":\"42.50\",\"internal\":true,\"extra\":[1,2]}" );
         String original = source.toJson();
-        List<MappingRule> rules = List.of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "name", "customer.name", null ),
-                field( Action.COPY, "name", "alias", null ), field( Action.CONVERT, "amount", "payment.total", PolyType.DECIMAL ),
-                field( Action.EXCLUDE, "internal", "", null ) );
+        List<MappingRule> rules = List.of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "name", "customer.name", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "name", "alias", null ), field( DocumentConvertFieldMappingRule.DEFINITION, "amount", "payment.total", PolyType.DECIMAL ),
+                field( DocumentExcludeFieldMappingRule.DEFINITION, "internal", "", null ) );
         var output = projection( rules ).transform( source, null );
         assertEquals( document( "{\"_id\":\"a1\",\"customer\":{\"name\":\"Ada\"},\"alias\":\"Ada\",\"payment\":{\"total\":42.50},\"extra\":[1,2]}" ), output );
         var reversed = new ArrayList<>( rules );
@@ -71,8 +73,8 @@ class DocumentMappingTest {
 
     @Test
     void selectedFieldsOmitUnselectedIdentityAndMissingFields() {
-        var rules = List.<MappingRule>of( field( Action.COPY, "customer.name", "buyer.name", null ),
-                field( Action.COPY, "optional", "optional", null ), field( Action.COPY, "missing", "missing", null ) );
+        var rules = List.<MappingRule>of( field( DocumentCopyFieldMappingRule.DEFINITION, "customer.name", "buyer.name", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "optional", "optional", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "missing", "missing", null ) );
         var output = projection( rules ).transform( document( "{\"_id\":\"a1\",\"customer\":{\"name\":\"Ada\",\"secret\":true},\"optional\":null,\"newField\":42}" ), null );
         assertEquals( document( "{\"buyer\":{\"name\":\"Ada\"},\"optional\":null}" ), output );
         assertEquals( document( "{}" ), projection( List.of() ).transform( document( "{\"_id\":\"a1\",\"other\":1}" ), null ) );
@@ -82,15 +84,15 @@ class DocumentMappingTest {
     @Test
     void selectedFieldsIncludeIdentityOnlyThroughExplicitRules() {
         var source = document( "{\"_id\":\"a1\",\"customerId\":42,\"name\":\"Ada\"}" );
-        assertEquals( document( "{\"_id\":\"a1\"}" ), projection( List.of( field( Action.COPY, "_id", "_id", null ) ) ).transform( source, null ) );
-        assertEquals( document( "{\"identifier\":\"a1\"}" ), projection( List.of( field( Action.COPY, "_id", "identifier", null ) ) ).transform( source, null ) );
-        assertEquals( document( "{\"_id\":42}" ), projection( List.of( field( Action.COPY, "customerId", "_id", null ) ) ).transform( source, null ) );
+        assertEquals( document( "{\"_id\":\"a1\"}" ), projection( List.of( field( DocumentCopyFieldMappingRule.DEFINITION, "_id", "_id", null ) ) ).transform( source, null ) );
+        assertEquals( document( "{\"identifier\":\"a1\"}" ), projection( List.of( field( DocumentCopyFieldMappingRule.DEFINITION, "_id", "identifier", null ) ) ).transform( source, null ) );
+        assertEquals( document( "{\"_id\":42}" ), projection( List.of( field( DocumentCopyFieldMappingRule.DEFINITION, "customerId", "_id", null ) ) ).transform( source, null ) );
     }
 
 
     @Test
     void entireDocumentAcceptsExplicitIdentityCopiesWithoutChangingTheDocument() {
-        var rules = List.<MappingRule>of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "_id", "_id", null ) );
+        var rules = List.<MappingRule>of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "_id", "_id", null ) );
         var projection = projection( rules );
         for ( String json : List.of( "{\"_id\":\"a1\",\"name\":\"Ada\"}", "{\"_id\":42,\"name\":\"Ada\"}",
                 "{\"_id\":{\"key\":1},\"name\":\"Ada\"}", "{\"_id\":null,\"name\":\"Ada\"}", "{\"name\":\"Ada\"}" ) ) {
@@ -107,15 +109,15 @@ class DocumentMappingTest {
         var source = document( "{\"_id\":\"42\",\"customerId\":7,\"name\":\"Ada\"}" );
         assertEquals( source, projection( List.of( new DocumentCopyEntireMappingRule() ) ).transform( source, null ) );
         assertEquals( document( "{\"identifier\":\"42\",\"customerId\":7,\"name\":\"Ada\"}" ),
-                projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "_id", "identifier", null ) ) ).transform( source, null ) );
+                projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "_id", "identifier", null ) ) ).transform( source, null ) );
         assertEquals( document( "{\"_id\":42,\"customerId\":7,\"name\":\"Ada\"}" ),
-                projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.CONVERT, "_id", "_id", PolyType.INTEGER ) ) ).transform( source, null ) );
+                projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentConvertFieldMappingRule.DEFINITION, "_id", "_id", PolyType.INTEGER ) ) ).transform( source, null ) );
         assertEquals( document( "{\"customerId\":7,\"name\":\"Ada\"}" ),
-                projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.EXCLUDE, "_id", "", null ) ) ).transform( source, null ) );
+                projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentExcludeFieldMappingRule.DEFINITION, "_id", "", null ) ) ).transform( source, null ) );
         assertEquals( document( "{\"_id\":7,\"name\":\"Ada\"}" ), projection( List.of( new DocumentCopyEntireMappingRule(),
-                field( Action.EXCLUDE, "_id", "", null ), field( Action.COPY, "customerId", "_id", null ) ) ).transform( source, null ) );
+                field( DocumentExcludeFieldMappingRule.DEFINITION, "_id", "", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "customerId", "_id", null ) ) ).transform( source, null ) );
         assertEquals( document( "{\"_id\":{\"other\":true},\"identifier\":\"a1\",\"name\":\"Ada\"}" ),
-                projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "_id.key", "identifier", null ) ) )
+                projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "_id.key", "identifier", null ) ) )
                         .transform( document( "{\"_id\":{\"key\":\"a1\",\"other\":true},\"name\":\"Ada\"}" ), null ) );
         assertEquals( document( "{\"_id\":\"42\",\"customerId\":7,\"name\":\"Ada\"}" ), source );
     }
@@ -123,7 +125,7 @@ class DocumentMappingTest {
 
     @Test
     void identityRulesStillRejectOverlappingTargets() {
-        var identityCopy = field( Action.COPY, "_id", "_id", null );
+        var identityCopy = field( DocumentCopyFieldMappingRule.DEFINITION, "_id", "_id", null );
         var error = assertThrows( MappingValidationException.class,
                 () -> DocumentMappingRulesValidator.validate( List.of( new DocumentCopyEntireMappingRule(), identityCopy, identityCopy ) ) );
         assertTrue( error.fieldErrors.containsKey( "rules.2.targetPath" ) );
@@ -132,38 +134,81 @@ class DocumentMappingTest {
 
     @Test
     void preservesNullsAndSkipsAbsentSourcesWithoutCreatingParentObjects() {
-        var projection = projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "missing", "new.parent", null ),
-                field( Action.CONVERT, "optional", "optional", PolyType.INTEGER ) ) );
+        var projection = projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "missing", "new.parent", null ),
+                field( DocumentConvertFieldMappingRule.DEFINITION, "optional", "optional", PolyType.INTEGER ) ) );
         assertEquals( document( "{\"optional\":null}" ), projection.transform( document( "{\"optional\":null}" ), null ) );
-        var values = projection( List.of( field( Action.COPY, "empty", "empty", null ), field( Action.COPY, "object", "object", null ) ) );
+        var values = projection( List.of( field( DocumentCopyFieldMappingRule.DEFINITION, "empty", "empty", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "object", "object", null ) ) );
         assertEquals( document( "{\"empty\":[],\"object\":{}}" ), values.transform( document( "{\"empty\":[],\"object\":{}}" ), null ) );
     }
 
 
     @Test
-    void reportsDestinationConflictsInvalidConversionsAndArrayTraversalWithContext() {
-        var copy = projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "name", "buyer.name", null ) ) );
+    void reportsDestinationConflictsAndInvalidConversionsWithContext() {
+        var copy = projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "name", "buyer.name", null ) ) );
         var conflict = assertThrows( MappingExecutionException.class,
                 () -> copy.transform( document( "{\"name\":\"Ada\",\"buyer\":{\"name\":\"Existing\"}}" ), null ) );
         assertTrue( conflict.getMessage().contains( "buyer.name" ) );
         assertThrows( MappingExecutionException.class, () -> copy.transform( document( "{\"name\":\"Ada\",\"buyer\":null}" ), null ) );
-        var conversion = projection( List.of( field( Action.CONVERT, "amount", "amount", PolyType.INTEGER ) ) );
+        var conversion = projection( List.of( field( DocumentConvertFieldMappingRule.DEFINITION, "amount", "amount", PolyType.INTEGER ) ) );
         assertTrue( assertThrows( MappingExecutionException.class, () -> conversion.transform( document( "{\"amount\":\"bad\"}" ), null ) )
                 .getMessage().contains( "amount" ) );
-        var array = projection( List.of( field( Action.COPY, "items.name", "name", null ) ) );
-        assertThrows( MappingExecutionException.class, () -> array.transform( document( "{\"items\":[{\"name\":\"Ada\"}]}" ), null ) );
+    }
+
+
+    @Test
+    void treatsNestedPathsThroughNonObjectsAsMissingInBothModes() {
+        var fields = List.<MappingRule>of( field( DocumentCopyFieldMappingRule.DEFINITION, "values.name", "extracted.name", null ),
+                field( DocumentConvertFieldMappingRule.DEFINITION, "values.age", "extracted.age", PolyType.INTEGER ) );
+        var selected = projection( fields );
+        var entireRules = new ArrayList<MappingRule>( fields );
+        entireRules.add( new DocumentCopyEntireMappingRule() );
+        var entire = projection( entireRules );
+        for ( String value : List.of( "\"red\"", "42", "true", "null", "[]", "[{\"name\":\"Alice\"}]" ) ) {
+            var source = document( "{\"values\":%s,\"other\":true}".formatted( value ) );
+            String original = source.toJson();
+            assertEquals( document( "{}" ), selected.transform( source, null ) );
+            assertEquals( document( original ), entire.transform( source, null ) );
+            assertEquals( original, source.toJson() );
+        }
+    }
+
+
+    @Test
+    void distinguishesMissingNestedFieldsFromExplicitNullValues() {
+        var selected = projection( List.of( field( DocumentCopyFieldMappingRule.DEFINITION, "values.name", "name", null ) ) );
+        assertEquals( document( "{}" ), selected.transform( document( "{\"values\":{}}" ), null ) );
+        assertEquals( document( "{\"name\":null}" ), selected.transform( document( "{\"values\":{\"name\":null}}" ), null ) );
+        assertEquals( document( "{\"name\":\"Alice\"}" ), selected.transform( document( "{\"values\":{\"name\":\"Alice\"}}" ), null ) );
     }
 
 
     @Test
     void rejectsOverlappingTargetsAndIncompatibleModes() {
         for ( var rules : List.<List<MappingRule>>of(
-                List.of( field( Action.COPY, "a", "buyer", null ), field( Action.COPY, "b", "buyer.name", null ) ),
-                List.of( field( Action.EXCLUDE, "a", "", null ) ),
-                List.of( field( Action.CONVERT, "a", "b", null ) ),
-                List.of( field( Action.CONVERT, "a", "b", PolyType.ARRAY ) ) ) ) {
+                List.of( field( DocumentCopyFieldMappingRule.DEFINITION, "a", "buyer", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "b", "buyer.name", null ) ),
+                List.of( field( DocumentExcludeFieldMappingRule.DEFINITION, "a", "", null ) ),
+                List.of( field( DocumentConvertFieldMappingRule.DEFINITION, "a", "b", null ) ),
+                List.of( field( DocumentConvertFieldMappingRule.DEFINITION, "a", "b", PolyType.ARRAY ) ) ) ) {
             assertFalse( assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( rules ) ).fieldErrors.isEmpty() );
         }
+    }
+
+
+    @Test
+    void requiresDestinationsForTargetSupportingRulesEvenWhenTheirTargetPathIsEmpty() {
+        for ( var field : List.<DocumentFieldMappingRule>of(
+                new DocumentCopyFieldMappingRule( List.of( "source" ), List.of() ),
+                new DocumentConvertFieldMappingRule( List.of( "source" ), List.of(), PolyType.INTEGER, null, null ),
+                new DocumentUnwindFieldMappingRule( List.of( "source" ), List.of() ) ) ) {
+            assertTrue( field.supportsTargetPath() );
+            var error = assertThrows( MappingValidationException.class,
+                    () -> DocumentMappingRulesValidator.validate( List.of( new DocumentCopyEntireMappingRule(), field ) ) );
+            assertTrue( error.fieldErrors.containsKey( "rules.1.targetPath" ) );
+        }
+        DocumentFieldMappingRule exclude = new DocumentExcludeFieldMappingRule( List.of( "internal" ) );
+        assertFalse( exclude.supportsTargetPath() );
+        assertTrue( exclude.targetPath().isEmpty() );
+        DocumentMappingRulesValidator.validate( List.of( new DocumentCopyEntireMappingRule(), exclude ) );
     }
 
 
@@ -183,9 +228,9 @@ class DocumentMappingTest {
     @Test
     void copiesAndConvertsInBothModesWithExplicitDuplicationAndSubtrees() {
         var source = document( "{\"_id\":\"one\",\"name\":\"Ada\",\"amount\":\"42.50\",\"address\":{\"city\":\"Basel\",\"postcode\":4051},\"items\":[{\"x\":1}],\"other\":true}" );
-        var configured = List.<MappingRule>of( field( Action.COPY, "name", "customer.name", null ), field( Action.COPY, "name", "displayName", null ),
-                field( Action.CONVERT, "amount", "payment.total", PolyType.DECIMAL ), field( Action.COPY, "address", "customer.address", null ),
-                field( Action.COPY, "items", "customer.items", null ) );
+        var configured = List.<MappingRule>of( field( DocumentCopyFieldMappingRule.DEFINITION, "name", "customer.name", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "name", "displayName", null ),
+                field( DocumentConvertFieldMappingRule.DEFINITION, "amount", "payment.total", PolyType.DECIMAL ), field( DocumentCopyFieldMappingRule.DEFINITION, "address", "customer.address", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "items", "customer.items", null ) );
         var expected = document( "{\"_id\":\"one\",\"customer\":{\"name\":\"Ada\",\"address\":{\"city\":\"Basel\",\"postcode\":4051},\"items\":[{\"x\":1}]},\"displayName\":\"Ada\",\"payment\":{\"total\":42.50}}" );
         var selected = document( expected.toJson() );
         selected.remove( PolyString.of( "_id" ) );
@@ -200,8 +245,8 @@ class DocumentMappingTest {
 
     @Test
     void nestedConfigurationPreservesUnconfiguredSiblingsAndSamePathCopies() {
-        var rules = List.<MappingRule>of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "address.city", "city", null ),
-                field( Action.COPY, "items", "items", null ) );
+        var rules = List.<MappingRule>of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "address.city", "city", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "items", "items", null ) );
         assertEquals( document( "{\"address\":{\"postcode\":4051},\"city\":\"Basel\",\"items\":[1,2]}" ),
                 projection( rules ).transform( document( "{\"address\":{\"city\":\"Basel\",\"postcode\":4051},\"items\":[1,2]}" ), null ) );
     }
@@ -210,23 +255,23 @@ class DocumentMappingTest {
     @Test
     void exclusionsOnlyAffectPassthroughAndOverlappingSourcesAreOrderIndependent() {
         var source = document( "{\"address\":{\"city\":\"Basel\",\"secret\":true},\"other\":1}" );
-        var rules = new ArrayList<MappingRule>( List.of( new DocumentCopyEntireMappingRule(), field( Action.EXCLUDE, "address", "", null ),
-                field( Action.EXCLUDE, "address.secret", "", null ), field( Action.COPY, "address", "profile", null ),
-                field( Action.COPY, "address.city", "city", null ) ) );
+        var rules = new ArrayList<MappingRule>( List.of( new DocumentCopyEntireMappingRule(), field( DocumentExcludeFieldMappingRule.DEFINITION, "address", "", null ),
+                field( DocumentExcludeFieldMappingRule.DEFINITION, "address.secret", "", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "address", "profile", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "address.city", "city", null ) ) );
         var expected = document( "{\"profile\":{\"city\":\"Basel\",\"secret\":true},\"city\":\"Basel\",\"other\":1}" );
         assertEquals( expected, projection( rules ).transform( source, null ) );
         Collections.reverse( rules );
         assertEquals( expected, projection( rules ).transform( source, null ) );
-        assertEquals( document( "{}" ), projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.EXCLUDE, "a.b", "", null ),
-                field( Action.EXCLUDE, "a", "", null ) ) ).transform( document( "{\"a\":1}" ), null ) );
+        assertEquals( document( "{}" ), projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentExcludeFieldMappingRule.DEFINITION, "a.b", "", null ),
+                field( DocumentExcludeFieldMappingRule.DEFINITION, "a", "", null ) ) ).transform( document( "{\"a\":1}" ), null ) );
     }
 
 
     @Test
     void explicitDestinationsCanReuseConfiguredSourcePathsWithoutChainingRules() {
-        var rules = List.<MappingRule>of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "a", "b", null ), field( Action.COPY, "b", "a", null ) );
+        var rules = List.<MappingRule>of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "a", "b", null ), field( DocumentCopyFieldMappingRule.DEFINITION, "b", "a", null ) );
         assertEquals( document( "{\"a\":2,\"b\":1}" ), projection( rules ).transform( document( "{\"a\":1,\"b\":2}" ), null ) );
-        assertEquals( document( "{\"a\":{\"nested\":1}}" ), projection( List.of( new DocumentCopyEntireMappingRule(), field( Action.COPY, "a", "a.nested", null ) ) )
+        assertEquals( document( "{\"a\":{\"nested\":1}}" ), projection( List.of( new DocumentCopyEntireMappingRule(), field( DocumentCopyFieldMappingRule.DEFINITION, "a", "a.nested", null ) ) )
                 .transform( document( "{\"a\":1}" ), null ) );
     }
 
@@ -237,15 +282,20 @@ class DocumentMappingTest {
     }
 
 
-    private static MappingRule field( Action action, String source, String target, PolyType type ) {
+    private static MappingRule field( RuleDefinition<?> definition, String source, String target, PolyType type ) {
         var sourcePath = List.of( source.split( "\\." ) );
         var targetPath = target.isEmpty() ? List.<String>of() : List.of( target.split( "\\." ) );
-        return switch ( action ) {
-            case COPY -> new DocumentCopyFieldMappingRule( sourcePath, targetPath );
-            case CONVERT -> new DocumentConvertFieldMappingRule( sourcePath, targetPath, type,
+        if ( definition.equals( DocumentCopyFieldMappingRule.DEFINITION ) ) {
+            return new DocumentCopyFieldMappingRule( sourcePath, targetPath );
+        }
+        if ( definition.equals( DocumentConvertFieldMappingRule.DEFINITION ) ) {
+            return new DocumentConvertFieldMappingRule( sourcePath, targetPath, type,
                     type == PolyType.DECIMAL ? 10 : null, type == PolyType.DECIMAL ? 2 : null );
-            case EXCLUDE -> new DocumentExcludeFieldMappingRule( sourcePath );
-        };
+        }
+        if ( definition.equals( DocumentUnwindFieldMappingRule.DEFINITION ) ) {
+            return new DocumentUnwindFieldMappingRule( sourcePath, targetPath );
+        }
+        return new DocumentExcludeFieldMappingRule( sourcePath );
     }
 
 

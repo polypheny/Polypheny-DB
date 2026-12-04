@@ -46,7 +46,7 @@ import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
@@ -469,7 +469,7 @@ class MappingTransformRuleTest {
     }
 
 
-    private record SourceColumnRule( long targetLogicalColumnId, long sourceColumnId ) implements ColumnMappingRule {
+    private record SourceColumnRule( long targetLogicalColumnId, long sourceColumnId ) implements RelColumnMappingRule {
     }
 
 

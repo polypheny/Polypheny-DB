@@ -88,7 +88,7 @@ import org.polypheny.db.algebra.fun.TrimFunction.Flag;
 import org.polypheny.db.algebra.fun.TrimFunction.TrimFlagHolder;
 import org.polypheny.db.algebra.fun.UserDefined;
 import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
-import org.polypheny.db.algebra.mapping.DocMappingFunctions;
+import org.polypheny.db.algebra.mapping.DocumentMappingRuntimeFunctions;
 import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -2420,11 +2420,11 @@ public class RexImpTable {
         public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
             var operands = translator.translateList( call.getOperands() );
             Expression expression = switch ( call.getOperator().getOperatorName() ) {
-                case DOCUMENT_MAPPING_READ -> Expressions.call( DocMappingFunctions.class, "read", operands );
+                case DOCUMENT_MAPPING_READ -> Expressions.call( DocumentMappingRuntimeFunctions.class, "read", operands );
                 case DOCUMENT_MAPPING_PROJECT -> {
                     List<Expression> arguments = new ArrayList<>( operands.subList( 0, 5 ) );
                     arguments.add( Expressions.newArrayInit( PolyValue.class, operands.subList( 5, operands.size() ) ) );
-                    yield Expressions.call( DocMappingFunctions.class, "project", arguments );
+                    yield Expressions.call( DocumentMappingRuntimeFunctions.class, "project", arguments );
                 }
                 default -> throw new IllegalArgumentException( "Unsupported document mapping expression: " + call );
             };

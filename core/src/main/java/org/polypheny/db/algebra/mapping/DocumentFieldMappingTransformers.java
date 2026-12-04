@@ -19,9 +19,7 @@ package org.polypheny.db.algebra.mapping;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.rex.RexNode;
@@ -70,9 +68,7 @@ public final class DocumentFieldMappingTransformers {
         requireSupported( rule );
         var projection = apply( transformers.get( rule.getClass() ), rule, context );
         if ( projection == null || !projection.getType().equals( context.getFieldType() ) ) {
-            var field = rule instanceof DocumentCopyFieldMappingRule copy ? String.join( ".", copy.sourcePath() )
-                    : rule instanceof DocumentConvertFieldMappingRule conversion ? String.join( ".", conversion.sourcePath() )
-                    : rule instanceof DocumentExcludeFieldMappingRule exclude ? String.join( ".", exclude.sourcePath() ) : rule.getClass().getName();
+            var field = rule instanceof DocumentFieldMappingRule documentField ? String.join( ".", documentField.sourcePath() ) : rule.getClass().getName();
             throw MappingError.Algebra.resultTypeMismatch( context.getMapping().id(), field );
         }
         return projection;

@@ -18,13 +18,16 @@ package org.polypheny.db.algebra.rules;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.logical.common.LogicalMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
@@ -34,6 +37,7 @@ import org.polypheny.db.algebra.mapping.RelColumnMappingTransformers;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
@@ -96,12 +100,24 @@ public final class MappingTransformRule extends AlgOptRule {
 
 
     private AlgNode applyDocument( LogicalDocumentMappingTransform transform ) {
+        // Build the field expressions
         var projections = projectFields( transform );
+        // Start with the source plan
+        AlgNode input = transform.getInput();
+        Set<List<String>> expanded = new HashSet<>();
+        for ( var rule : transform.getMapping().rules() ) {
+            // Insert an unwind node for each distinct unwind source path
+            if ( rule instanceof DocumentUnwindFieldMappingRule unwind && expanded.add( unwind.sourcePath() ) ) {
+                input = LogicalDocumentUnwind.createMapping( unwind.sourcePath(), input,
+                        transform.getMapping().hasRule( DocumentCopyEntireMappingRule.class ) );
+            }
+        }
+        // Put the projection above the updated input
         if ( isIdentity( projections ) ) {
-            return transform.getInput();
+            return input;
         }
         return new LogicalDocumentProject(
-                transform.getCluster(), transform.getTraitSet(), transform.getInput(),
+                transform.getCluster(), transform.getTraitSet(), input,
                 Collections.singletonMap( null, projections.get( 0 ) ),
                 List.of(),
                 Map.of() );

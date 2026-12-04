@@ -24,8 +24,8 @@ import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.type.PolyType;
@@ -54,31 +54,31 @@ public final class DocumentMappingRulesValidator {
             errors.put( "rules", "Choose the entire-document mode only once." );
         }
         List<List<String>> targets = new ArrayList<>();
+        List<List<String>> expansions = new ArrayList<>();
         for ( int i = 0; i < rules.size(); i++ ) {
             MappingRule rule = rules.get( i );
             String key = "rules." + i;
             if ( rule instanceof DocumentCopyEntireMappingRule ) {
                 continue;
             }
-            List<String> sourcePath;
-            List<String> targetPath;
-            if ( rule instanceof DocumentCopyFieldMappingRule copy ) {
-                sourcePath = copy.sourcePath();
-                targetPath = copy.targetPath();
-            } else if ( rule instanceof DocumentConvertFieldMappingRule conversion ) {
-                sourcePath = conversion.sourcePath();
-                targetPath = conversion.targetPath();
-            } else if ( rule instanceof DocumentExcludeFieldMappingRule exclude ) {
-                sourcePath = exclude.sourcePath();
-                targetPath = List.of();
-            } else {
+            if ( !(rule instanceof DocumentFieldMappingRule field) || RuleRepository.definitionFor( rule.getClass() ).isEmpty() ) {
                 errors.put( key, "Choose a supported document field rule." );
                 continue;
             }
+            List<String> sourcePath = field.sourcePath();
+            List<String> targetPath = field.targetPath();
+            if ( field instanceof DocumentUnwindFieldMappingRule ) {
+                for ( var other : expansions ) {
+                    if ( !sourcePath.equals( other ) && overlaps( sourcePath, other ) ) {
+                        errors.put( key + ".sourcePath", "Expansion paths must not overlap another expansion path." );
+                    }
+                }
+                expansions.add( sourcePath );
+            }
             validatePath( sourcePath, key + ".sourcePath", errors );
-            if ( rule instanceof DocumentExcludeFieldMappingRule ) {
+            if ( !field.supportsTargetPath() ) {
                 if ( !entire ) {
-                    errors.put( key + ".action", "Exclude is only available in entire-document mode." );
+                    errors.put( key + ".type", "Exclude is only available in entire-document mode." );
                 }
             } else {
                 validatePath( targetPath, key + ".targetPath", errors );

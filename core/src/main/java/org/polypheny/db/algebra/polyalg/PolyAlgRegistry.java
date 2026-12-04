@@ -46,6 +46,7 @@ import org.polypheny.db.algebra.enumerable.EnumerableValues;
 import org.polypheny.db.algebra.enumerable.common.EnumerableCollect;
 import org.polypheny.db.algebra.enumerable.common.EnumerableContextSwitcher;
 import org.polypheny.db.algebra.enumerable.common.EnumerableModifyCollect;
+import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentUnwind;
 import org.polypheny.db.algebra.enumerable.lpg.EnumerableLpgMatch;
 import org.polypheny.db.algebra.fun.AggFunction;
 import org.polypheny.db.algebra.logical.common.LogicalBatchIterator;
@@ -279,6 +280,9 @@ public class PolyAlgRegistry {
                 .creator( LogicalDocumentUnwind::create ).model( DataModel.DOCUMENT )
                 .opName( "DOC_UNWIND" ).numInputs( 1 ).opTags( logAllProTags )
                 .param( Parameter.builder().name( "path" ).type( ParamType.STRING ).build() )
+                .param( Parameter.builder().name( "mode" ).type( ParamType.STRING ).defaultValue( StringArg.NULL ).build() )
+                .param( Parameter.builder().name( "pathSegments" ).type( ParamType.STRING ).simpleType( SimpleType.HIDDEN ).multiValued( 1 ).defaultValue( ListArg.EMPTY ).build() )
+                .param( Parameter.builder().name( "preserveNullAndEmptyArrays" ).type( ParamType.BOOLEAN ).defaultValue( BooleanArg.FALSE ).build() )
                 .build() );
         declarations.put( LogicalDocumentProject.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentProject::create ).model( DataModel.DOCUMENT )
@@ -416,6 +420,11 @@ public class PolyAlgRegistry {
                 .creator( EnumerableCalc::create ).model( null )
                 .opName( "E_CALC" ).convention( c ).numInputs( 1 ).opTags( physTags )
                 .params( getParams( LogicalCalc.class ) )
+                .build() );
+        declarations.put( EnumerableDocumentUnwind.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableDocumentUnwind::create ).model( DataModel.DOCUMENT )
+                .opName( "E_DOC_UNWIND" ).convention( c ).numInputs( 1 ).opTags( physTags )
+                .params( getParams( LogicalDocumentUnwind.class ) )
                 .build() );
         declarations.put( EnumerableMappingConvert.class, PolyAlgDeclaration.builder()
                 .creator( EnumerableMappingConvert::create ).model( DataModel.RELATIONAL )

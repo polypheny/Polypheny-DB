@@ -45,7 +45,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.logical.LogicalView;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
@@ -239,15 +239,15 @@ public final class SchemaMappingManager {
 
     public static SchemaMapping updateColumnRules( Catalog catalog, SchemaMapping mapping, List<ColumnName> updates,
             Map<Long, LogicalColumn> targetColumns, List<PhysicalTable> physicalTables ) {
-        Map<Long, ColumnMappingRule> previousRules = mapping.rules().stream()
-                .filter( ColumnMappingRule.class::isInstance ).map( ColumnMappingRule.class::cast )
-                .collect( Collectors.toMap( ColumnMappingRule::targetLogicalColumnId, rule -> rule ) );
+        Map<Long, RelColumnMappingRule> previousRules = mapping.rules().stream()
+                .filter( RelColumnMappingRule.class::isInstance ).map( RelColumnMappingRule.class::cast )
+                .collect( Collectors.toMap( RelColumnMappingRule::targetLogicalColumnId, rule -> rule ) );
         Map<Long, String> excluded = new HashMap<>( mapping.excludedColumnRules() );
         Set<Long> retained = new HashSet<>();
         List<ColumnName> toRebuild = new ArrayList<>();
         for ( ColumnName update : updates ) {
             long columnId = update.logicalColumnId();
-            ColumnMappingRule previous = previousRules.get( columnId );
+            RelColumnMappingRule previous = previousRules.get( columnId );
             if ( !update.included() ) {
                 if ( previous != null ) {
                     RuleRepository.definitionFor( previous.getClass() ).ifPresent( rule -> excluded.put( columnId, rule.id() ) );
@@ -283,7 +283,7 @@ public final class SchemaMappingManager {
 
 
     private static boolean retainRuleForColumns( MappingRule rule, Set<Long> columnIds ) {
-        return !(rule instanceof ColumnMappingRule columnRule) || columnIds.contains( columnRule.targetLogicalColumnId() );
+        return !(rule instanceof RelColumnMappingRule columnRule) || columnIds.contains( columnRule.targetLogicalColumnId() );
     }
 
 
@@ -369,7 +369,7 @@ public final class SchemaMappingManager {
             Map<Long, PhysicalColumn> previousColumns, Map<String, ExportedColumn> exportedByName,
             BiPredicate<LogicalColumn, ExportedColumn> matchesSourceType ) {
         for ( MappingRule rule : mapping.rules() ) {
-            if ( !(rule instanceof ColumnMappingRule columnRule) ) {
+            if ( !(rule instanceof RelColumnMappingRule columnRule) ) {
                 throw MappingError.Unsupported.refreshRule( mapping.name() );
             }
             long targetId = columnRule.targetLogicalColumnId();
@@ -388,7 +388,7 @@ public final class SchemaMappingManager {
     }
 
 
-    private static boolean isCompatibleRefreshedSourceColumn( ColumnMappingRule rule, LogicalColumn target, ExportedColumn exported,
+    private static boolean isCompatibleRefreshedSourceColumn( RelColumnMappingRule rule, LogicalColumn target, ExportedColumn exported,
             BiPredicate<LogicalColumn, ExportedColumn> matchesSourceType ) {
         if ( rule instanceof RelConvertColumnMappingRule ) {
             AlgDataTypeFactory factory = AlgDataTypeFactory.DEFAULT;
@@ -514,7 +514,7 @@ public final class SchemaMappingManager {
         LogicalTable logicalTable = validateTargetTable( mapping, rels );
         List<AllocationEntity> allocations = validateAllocationPresence( mapping, alloc );
         Map<Long, LogicalColumn> logicalColumns = rels.getColumns( mapping.targetEntityId() ).stream().collect( Collectors.toMap( column -> column.id, column -> column ) );
-        Map<Long, ColumnMappingRule> columnRules = validateLogicalColumnRules( mapping, logicalColumns );
+        Map<Long, RelColumnMappingRule> columnRules = validateLogicalColumnRules( mapping, logicalColumns );
         validateLogicalColumnCoverage( mapping, logicalTable, logicalColumns, columnRules.keySet() );
         Map<Long, Set<Long>> physicalColumnsByPartition = validatePhysicalAllocations( mapping, logicalTable, logicalColumns, columnRules, allocations, alloc, catalog );
         validatePartitionCoverage( mapping, allocations, physicalColumnsByPartition );
@@ -562,8 +562,8 @@ public final class SchemaMappingManager {
 
 
     private static Set<Long> mappedColumnIds( SchemaMapping mapping ) {
-        return mapping.rules().stream().filter( ColumnMappingRule.class::isInstance ).map( ColumnMappingRule.class::cast )
-                .map( ColumnMappingRule::targetLogicalColumnId ).collect( Collectors.toSet() );
+        return mapping.rules().stream().filter( RelColumnMappingRule.class::isInstance ).map( RelColumnMappingRule.class::cast )
+                .map( RelColumnMappingRule::targetLogicalColumnId ).collect( Collectors.toSet() );
     }
 
 
@@ -589,11 +589,11 @@ public final class SchemaMappingManager {
     }
 
 
-    private static Map<Long, ColumnMappingRule> validateLogicalColumnRules( SchemaMapping mapping, Map<Long, LogicalColumn> logicalColumns ) {
-        Map<Long, ColumnMappingRule> mappedColumns = new HashMap<>();
+    private static Map<Long, RelColumnMappingRule> validateLogicalColumnRules( SchemaMapping mapping, Map<Long, LogicalColumn> logicalColumns ) {
+        Map<Long, RelColumnMappingRule> mappedColumns = new HashMap<>();
         Set<Integer> mappedPositions = new HashSet<>();
         for ( var rule : mapping.rules() ) {
-            if ( rule instanceof ColumnMappingRule columnRule ) {
+            if ( rule instanceof RelColumnMappingRule columnRule ) {
                 long columnId = columnRule.targetLogicalColumnId();
                 LogicalColumn logicalColumn = logicalColumns.get( columnId );
                 if ( logicalColumn == null ) {
@@ -622,7 +622,7 @@ public final class SchemaMappingManager {
 
 
     private static Map<Long, Set<Long>> validatePhysicalAllocations( SchemaMapping mapping, LogicalTable logicalTable, Map<Long, LogicalColumn> logicalColumns,
-            Map<Long, ColumnMappingRule> columnRules, List<AllocationEntity> allocations, AllocSnapshot alloc, Catalog catalog ) {
+            Map<Long, RelColumnMappingRule> columnRules, List<AllocationEntity> allocations, AllocSnapshot alloc, Catalog catalog ) {
         Map<Long, Set<Long>> physicalColumnsByPartition = new HashMap<>();
         for ( AllocationEntity allocation : allocations ) {
             AdapterCatalog adapter = validateAdapterAllocation( mapping, allocation, catalog );
@@ -690,7 +690,7 @@ public final class SchemaMappingManager {
     }
 
 
-    private static Set<Long> validateAllocationColumns( SchemaMapping mapping, Map<Long, LogicalColumn> logicalColumns, Map<Long, ColumnMappingRule> columnRules,
+    private static Set<Long> validateAllocationColumns( SchemaMapping mapping, Map<Long, LogicalColumn> logicalColumns, Map<Long, RelColumnMappingRule> columnRules,
             AllocationEntity allocation, AllocSnapshot alloc, AdapterCatalog adapter, Map<Long, PhysicalColumn> tableColumns ) {
         Set<Long> allocatedColumns = new HashSet<>();
         for ( AllocationColumn allocatedColumn : alloc.getColumns( allocation.placementId ) ) {
@@ -709,7 +709,7 @@ public final class SchemaMappingManager {
     }
 
 
-    private static void validatePhysicalColumn( SchemaMapping mapping, LogicalColumn logicalColumn, ColumnMappingRule rule,
+    private static void validatePhysicalColumn( SchemaMapping mapping, LogicalColumn logicalColumn, RelColumnMappingRule rule,
             AllocationEntity allocation, AdapterCatalog adapter, PhysicalColumn tableColumn ) {
         long columnId = logicalColumn.id;
         var registered = adapter.fields.get( Pair.of( allocation.id, columnId ) );
@@ -738,7 +738,7 @@ public final class SchemaMappingManager {
         for ( AllocationEntity allocation : allocations ) {
             Set<Long> availableColumns = physicalColumnsByPartition.getOrDefault( allocation.partitionId, Set.of() );
             for ( var rule : mapping.rules() ) {
-                if ( rule instanceof ColumnMappingRule columnRule && !availableColumns.contains( columnRule.targetLogicalColumnId() ) ) {
+                if ( rule instanceof RelColumnMappingRule columnRule && !availableColumns.contains( columnRule.targetLogicalColumnId() ) ) {
                     throw MappingError.Missing.partitionColumn( mapping.id(), columnRule.targetLogicalColumnId(), allocation.partitionId );
                 }
             }

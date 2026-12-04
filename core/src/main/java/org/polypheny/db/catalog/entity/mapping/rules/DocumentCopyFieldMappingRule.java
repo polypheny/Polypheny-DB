@@ -25,7 +25,7 @@ import java.util.List;
  * specifies source and target path for copy
  */
 @SerializeRecord
-public record DocumentCopyFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath ) implements MappingRule {
+public record DocumentCopyFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentCopyFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_COPY_FIELD", "Copy", DocumentCopyFieldMappingRule.class );

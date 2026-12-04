@@ -18,6 +18,10 @@ package org.polypheny.db.algebra.mapping;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import org.apache.calcite.linq4j.AbstractEnumerable;
+import org.apache.calcite.linq4j.Enumerable;
+import org.apache.calcite.linq4j.Enumerator;
+import org.apache.calcite.linq4j.Linq4j;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.type.ScalarConversions;
 import org.polypheny.db.type.entity.PolyBoolean;
@@ -27,15 +31,22 @@ import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
 
 
-/** Runtime functions used by document mapping projection expressions. */
-public final class DocMappingFunctions {
+/**
+ Contains the runtime operations that apply document mappings to actual documents when a query runs.
+ */
+public final class DocumentMappingRuntimeFunctions {
 
-    private DocMappingFunctions() {
+    private DocumentMappingRuntimeFunctions() {
     }
 
 
     // A zero-element list means missing; a one-element list preserves null and any document/array value.
     public static PolyList<PolyValue> read( PolyValue source, PolyList<PolyString> path, PolyString mappingName ) {
+        return read( source, path );
+    }
+
+
+    private static PolyList<PolyValue> read( PolyValue source, PolyList<PolyString> path ) {
         PolyValue current = source;
         List<String> segments = segments( path );
         for ( String segment : segments ) {
@@ -43,7 +54,7 @@ public final class DocMappingFunctions {
                 return PolyList.of();
             }
             if ( !current.isDocument() ) {
-                throw MappingError.Execution.documentPath( mappingName.value, segments, "Cannot traverse a scalar or array value." );
+                return PolyList.of();
             }
             PolyString key = PolyString.of( segment );
             if ( !current.asDocument().containsKey( key ) ) {
@@ -74,6 +85,85 @@ public final class DocMappingFunctions {
     }
 
 
+    public static Enumerable<PolyValue[]> unwind( Enumerable<PolyValue[]> input, PolyList<PolyString> path, boolean preserveNullAndEmptyArrays ) {
+        var segments = segments( path );
+        return input.selectMany( row -> {
+            var value = read( row[0], path );
+            boolean missingOrNull = value.isEmpty() || ScalarConversions.isNull( value.get( 0 ) );
+            var values = missingOrNull ? PolyList.of()
+                    : value.get( 0 ).isList() ? value.get( 0 ).asList() : PolyList.of( value.get( 0 ) );
+            if ( values.isEmpty() ) {
+                if ( !preserveNullAndEmptyArrays ) {
+                    return Linq4j.emptyEnumerable();
+                }
+                var document = copy( row[0] ).asDocument();
+                if ( !missingOrNull ) {
+                    setUnwindValue( document, segments, null, true );
+                }
+                var preserved = row.clone();
+                preserved[0] = document;
+                return Linq4j.singletonEnumerable( preserved );
+            }
+            return new AbstractEnumerable<PolyValue[]>() {
+                @Override
+                public Enumerator<PolyValue[]> enumerator() {
+                    return new Enumerator<>() {
+                        private int index = -1;
+                        private PolyValue[] current;
+
+
+                        @Override
+                        public PolyValue[] current() {
+                            return current;
+                        }
+
+
+                        @Override
+                        public boolean moveNext() {
+                            if ( ++index >= values.size() ) {
+                                current = null;
+                                return false;
+                            }
+                            var document = copy( row[0] ).asDocument();
+                            setUnwindValue( document, segments, copy( values.get( index ) ), false );
+                            current = row.clone();
+                            current[0] = document;
+                            return true;
+                        }
+
+
+                        @Override
+                        public void reset() {
+                            index = -1;
+                            current = null;
+                        }
+
+
+                        @Override
+                        public void close() {
+                            current = null;
+                        }
+                    };
+                }
+            };
+        } );
+    }
+
+
+    private static void setUnwindValue( PolyDocument document, List<String> path, PolyValue value, boolean remove ) {
+        PolyDocument parent = document;
+        for ( int i = 0; i < path.size() - 1; i++ ) {
+            parent = parent.get( PolyString.of( path.get( i ) ) ).asDocument();
+        }
+        var key = PolyString.of( path.get( path.size() - 1 ) );
+        if ( remove ) {
+            parent.remove( key );
+        } else {
+            parent.put( key, value );
+        }
+    }
+
+
     private static void remove( PolyDocument document, List<String> path, String mappingName ) {
         PolyDocument current = document;
         for ( int i = 0; i < path.size() - 1; i++ ) {
@@ -82,7 +172,7 @@ public final class DocMappingFunctions {
                 return;
             }
             if ( !child.isDocument() ) {
-                throw MappingError.Execution.documentPath( mappingName, path, "Cannot traverse a scalar or array value." );
+                return;
             }
             current = child.asDocument();
         }
@@ -126,7 +216,7 @@ public final class DocMappingFunctions {
             return result;
         }
         if ( value.isList() ) {
-            return PolyList.copyOf( value.asList().stream().map( DocMappingFunctions::copy ).toList() );
+            return PolyList.copyOf( value.asList().stream().map( DocumentMappingRuntimeFunctions::copy ).toList() );
         }
         return value;
     }

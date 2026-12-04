@@ -26,7 +26,7 @@ import lombok.Getter;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.snapshot.Snapshot;
@@ -53,7 +53,7 @@ public final class RelMappingExpressionBuilder {
     private final AlgDataType targetType;
     private final Map<Long, AlgDataTypeField> targetFields;
     @Getter
-    private final List<ColumnMappingRule> fieldRules;
+    private final List<RelColumnMappingRule> fieldRules;
 
 
     public RelMappingExpressionBuilder( SchemaMapping mapping, RelMappingBinding binding, AlgDataType inputType, RexBuilder rexBuilder, Snapshot snapshot ) {
@@ -91,9 +91,9 @@ public final class RelMappingExpressionBuilder {
             }
         }
         targetFields = Map.copyOf( targets );
-        Map<Long, ColumnMappingRule> rules = new LinkedHashMap<>();
+        Map<Long, RelColumnMappingRule> rules = new LinkedHashMap<>();
         for ( var rule : mapping.rules() ) {
-            if ( !(rule instanceof ColumnMappingRule columnRule) ) {
+            if ( !(rule instanceof RelColumnMappingRule columnRule) ) {
                 throw MappingError.Unsupported.rule( mapping.id(), rule.getClass().getName() );
             }
             if ( rules.putIfAbsent( columnRule.targetLogicalColumnId(), columnRule ) != null ) {

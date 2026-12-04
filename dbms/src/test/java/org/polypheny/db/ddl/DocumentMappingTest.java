@@ -57,9 +57,15 @@ import org.polypheny.db.adapter.DocumentDataSource;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.constant.Kind;
+import org.polypheny.db.algebra.core.document.DocumentUnwind.Mode;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
+import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
+import org.polypheny.db.algebra.polyalg.arguments.StringArg;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.enumerable.EnumerableAlg;
 import org.polypheny.db.algebra.enumerable.EnumerableCalc;
+import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentUnwind;
+import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentUnwindRule;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableInterpretable;
 import org.polypheny.db.algebra.enumerable.EnumerableRules;
@@ -69,6 +75,7 @@ import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentValues;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnion;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
 import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformer;
@@ -85,6 +92,9 @@ import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalCollection;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.exceptions.MappingConflictException;
@@ -112,6 +122,7 @@ import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
@@ -265,8 +276,8 @@ class DocumentMappingTest {
     @Test
     void savesAndExecutesFieldRulesAndInvalidatesPlansWhenOnlyRulesChange() throws Exception {
         var draft = DocumentMappingState.draft( catalog, adapterId, source.id, physical.allocationId );
-        var field = new DocumentMappingUpdate.Field( DocumentMappingUpdate.Action.CONVERT, List.of( "amount" ), List.of( "payment", "total" ), PolyType.DECIMAL, 12, 2 );
-        var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, List.of( field ) );
+        var field = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "payment", "total" ), PolyType.DECIMAL, 12, 2 );
+        var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, List.of( DocumentMappingUpdate.Field.from( field ) ) );
         var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), "Payments", "payments",
                 targetNamespaceId, null, physical.allocationId, rules ), statement );
         assertEquals( rules, MappingModel.DocumentDetail.from( created ).documentRules() );
@@ -323,17 +334,213 @@ class DocumentMappingTest {
         assertTrue( plan.buildPolyAlgebra( "" ).contains( "E_CALC" ) );
 
         var selected = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
-                List.of( new DocumentMappingUpdate.Field( DocumentMappingUpdate.Action.CONVERT, field.sourcePath(), field.targetPath(), field.targetType(), 12, 2 ) ) );
+                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), field.targetType(), 12, 2 ) ) ) );
         var updated = ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, created.mapping().id(), created.revision(), created.mapping().name(),
                 created.collection().name, null, null, null, selected ), statement );
         assertNotEquals( created.revision(), updated.revision() );
         assertEquals( selected, MappingModel.DocumentDetail.from( updated ).documentRules() );
         verify( statement.getQueryProcessor(), atLeastOnce() ).resetCaches();
         var invalid = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
-                List.of( new DocumentMappingUpdate.Field( DocumentMappingUpdate.Action.COPY, field.sourcePath(), field.targetPath(), field.targetType(), 12, 2 ) ) );
+                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), null, 12, 2 ) ) ) );
         assertThrows( MappingValidationException.class, () -> ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, updated.mapping().id(), updated.revision(),
                 updated.mapping().name(), updated.collection().name, null, null, null, invalid ), statement ) );
         assertEquals( updated.mapping(), catalog.getSnapshot().mappings().getMapping( updated.mapping().id() ).orElseThrow() );
+    }
+
+
+    @Test
+    void savesPlansAndExecutesExpansionBeforeProjectionInBothModes() throws Exception {
+        for ( var mode : DocumentMappingUpdate.Mode.values() ) {
+            var draft = DocumentMappingState.draft( catalog, adapterId, source.id, physical.allocationId );
+            String target = mode == DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT ? "items" : "colors";
+            var fields = List.<MappingRule>of(
+                    new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( target ) ),
+                    new DocumentCopyFieldMappingRule( List.of( "items", "name" ), List.of( "extracted", "name" ) ),
+                    new DocumentCopyFieldMappingRule( List.of( "order_id" ), List.of( "order_id" ) ),
+                    new DocumentConvertFieldMappingRule( List.of( "quantity" ), List.of( "total" ), PolyType.INTEGER, null, null ) );
+            var rules = new DocumentMappingUpdate.Rules( mode, fields.stream().map( DocumentMappingUpdate.Field::from ).toList() );
+            String name = "expanded_" + mode.name().toLowerCase( java.util.Locale.ROOT );
+            var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), name, name,
+                    targetNamespaceId, null, physical.allocationId, rules ), statement );
+            assertEquals( rules, MappingModel.DocumentDetail.from( created ).documentRules() );
+            var planner = new VolcanoPlanner();
+            planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+            planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+            planner.addRule( MappingTransformRule.DOC_INSTANCE );
+            planner.addRule( DocumentProjectToCalcRule.INSTANCE );
+            planner.addRule( new EnumerableDocumentUnwindRule() );
+            var cluster = AlgCluster.createDocument( planner, new RexBuilder( new JavaTypeFactoryImpl() ), catalog.getSnapshot() );
+            var documents = List.of(
+                    PolyDocument.fromJson( "{\"_id\":\"one\",\"order_id\":1,\"items\":[\"red\",\"blue\"],\"quantity\":\"42\"}" ).asDocument(),
+                    PolyDocument.fromJson( "{\"_id\":\"two\",\"order_id\":2,\"items\":\"green\",\"quantity\":\"7\"}" ).asDocument(),
+                    PolyDocument.fromJson( "{\"_id\":\"three\",\"order_id\":3,\"items\":[],\"quantity\":\"1\"}" ).asDocument(),
+                    PolyDocument.fromJson( "{\"_id\":\"four\",\"order_id\":4,\"name\":\"Alice\"}" ).asDocument(),
+                    PolyDocument.fromJson( "{\"_id\":\"five\",\"order_id\":5,\"items\":null,\"quantity\":\"5\"}" ).asDocument(),
+                    PolyDocument.fromJson( "{\"_id\":\"six\",\"order_id\":6,\"items\":{\"color\":\"cyan\",\"name\":\"Bob\"},\"quantity\":\"6\"}" ).asDocument(),
+                    PolyDocument.fromJson( "{\"_id\":\"seven\",\"order_id\":7,\"items\":[null],\"quantity\":\"7\"}" ).asDocument() );
+            when( adapter.getDocumentScan( anyLong(), any() ) ).thenReturn( new EnumerableDocumentValues( cluster, cluster.traitSet(), documents, List.of() ) );
+            var snapshot = catalog.getSnapshot();
+            var allocation = snapshot.alloc().getFromLogical( created.collection().id ).get( 0 );
+            var scan = new MappingScanBuilder( snapshot, () -> AlgFactories.LOGICAL_BUILDER.create( cluster, snapshot ) ).build( allocation );
+            planner.setRoot( planner.changeTraits( scan, scan.getTraitSet().replace( EnumerableConvention.INSTANCE ) ) );
+            var plan = assertInstanceOf( EnumerableCalc.class, planner.findBestExp() );
+            var expansion = assertInstanceOf( EnumerableDocumentUnwind.class, plan.getInput() );
+            assertEquals( Mode.MAPPING, expansion.mode );
+            assertTrue( plan.buildPolyAlgebra( "" ).contains( "mode=MAPPING" ) );
+            assertTrue( org.polypheny.db.plan.AlgOptUtil.toString( plan ).contains( "mode=[MAPPING]" ) );
+            var literal = new EnumerableDocumentUnwind( cluster, expansion.getTraitSet(), expansion.getInput(), List.of( "a.b" ), expansion.preserveNullAndEmptyArrays );
+            var nested = new EnumerableDocumentUnwind( cluster, expansion.getTraitSet(), expansion.getInput(), List.of( "a", "b" ), expansion.preserveNullAndEmptyArrays );
+            assertNotEquals( literal.algCompareString(), nested.algCompareString() );
+            assertEquals( literal.pathSegments, EnumerableDocumentUnwind.create( literal.bindArguments(), literal.getInputs(), cluster ).pathSegments );
+            assertEquals( mode == DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, expansion.preserveNullAndEmptyArrays );
+            var copied = expansion.copy( expansion.getTraitSet(), expansion.getInputs() );
+            var rebound = EnumerableDocumentUnwind.create( expansion.bindArguments(), expansion.getInputs(), cluster );
+            assertEquals( Mode.MAPPING, copied.mode );
+            assertEquals( Mode.MAPPING, rebound.mode );
+            assertEquals( expansion.preserveNullAndEmptyArrays, copied.preserveNullAndEmptyArrays );
+            assertEquals( expansion.preserveNullAndEmptyArrays, rebound.preserveNullAndEmptyArrays );
+            var differentMode = new EnumerableDocumentUnwind( cluster, expansion.getTraitSet(), expansion.getInput(), expansion.pathSegments, !expansion.preserveNullAndEmptyArrays );
+            assertNotEquals( expansion.algCompareString(), differentMode.algCompareString() );
+            assertTrue( plan.buildPolyAlgebra( "" ).contains( "E_DOC_UNWIND" ) );
+            var typeFactory = new JavaTypeFactoryImpl();
+            when( transaction.isActive() ).thenReturn( true );
+            var context = new DataContextImpl( null, Map.of(), snapshot, typeFactory, statement );
+            when( statement.getDataContext() ).thenReturn( context );
+            var prepareContext = mock( org.polypheny.db.prepare.Context.class );
+            when( prepareContext.getDataContext() ).thenReturn( context );
+            when( statement.getPrepareContext() ).thenReturn( prepareContext );
+            var processor = new VolcanoQueryProcessor( statement );
+            var implement = AbstractQueryProcessor.class.getDeclaredMethod( "implement", AlgRoot.class, AlgDataType.class );
+            implement.setAccessible( true );
+            var prepared = (PreparedResult<PolyValue>) implement.invoke( processor, AlgRoot.of( plan, Kind.SELECT ), typeFactory.builder().build() );
+            var expected = new java.util.ArrayList<PolyValue>( List.of(
+                    PolyDocument.fromJson( "{\"order_id\":1,\"%s\":\"red\",\"total\":42}".formatted( target ) ),
+                    PolyDocument.fromJson( "{\"order_id\":1,\"%s\":\"blue\",\"total\":42}".formatted( target ) ),
+                    PolyDocument.fromJson( "{\"order_id\":2,\"%s\":\"green\",\"total\":7}".formatted( target ) ) ) );
+            if ( mode == DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT ) {
+                expected.add( PolyDocument.fromJson( "{\"order_id\":3,\"total\":1}" ) );
+                expected.add( PolyDocument.fromJson( "{\"order_id\":4,\"name\":\"Alice\"}" ) );
+                expected.add( PolyDocument.fromJson( "{\"order_id\":5,\"%s\":null,\"total\":5}".formatted( target ) ) );
+            }
+            expected.add( PolyDocument.fromJson( "{\"order_id\":6,\"%s\":{\"color\":\"cyan\",\"name\":\"Bob\"},\"extracted\":{\"name\":\"Bob\"},\"total\":6}".formatted( target ) ) );
+            expected.add( PolyDocument.fromJson( "{\"order_id\":7,\"%s\":null,\"total\":7}".formatted( target ) ) );
+            if ( mode == DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT ) {
+                var identifiers = List.of( "one", "one", "two", "three", "four", "five", "six", "seven" );
+                for ( int i = 0; i < expected.size(); i++ ) {
+                    expected.get( i ).asDocument().put( PolyString.of( "_id" ), PolyString.of( identifiers.get( i ) ) );
+                }
+            }
+            for ( int execution = 0; execution < 2; execution++ ) {
+                List<?> result = prepared.getBindable().bind( context ).toList();
+                var actual = result.stream().map( row -> row instanceof Object[] values ? values[0] : row ).toList();
+                assertEquals( expected, actual );
+            }
+            assertEquals( PolyDocument.fromJson( "{\"_id\":\"one\",\"order_id\":1,\"items\":[\"red\",\"blue\"],\"quantity\":\"42\"}" ), documents.get( 0 ) );
+        }
+    }
+
+
+    @Test
+    void preservesQueryUnwindArrayScalarAndMissingFieldBehavior() {
+        var documents = List.of(
+                PolyDocument.fromJson( "{\"_id\":\"array\",\"items\":[1,2]}" ).asDocument(),
+                PolyDocument.fromJson( "{\"_id\":\"scalar\",\"items\":3}" ).asDocument(),
+                PolyDocument.fromJson( "{\"_id\":\"missing\"}" ).asDocument(),
+                PolyDocument.fromJson( "{\"_id\":\"nullElement\",\"items\":[null]}" ).asDocument() );
+        var missing = PolyDocument.fromJson( "{\"_id\":\"missing\"}" ).asDocument();
+        missing.put( PolyString.of( "items" ), PolyDocument.ofUnset() );
+        var expected = List.of( PolyDocument.fromJson( "{\"_id\":\"array\",\"items\":1}" ), PolyDocument.fromJson( "{\"_id\":\"array\",\"items\":2}" ),
+                PolyDocument.fromJson( "{\"_id\":\"scalar\",\"items\":3}" ), missing,
+                PolyDocument.fromJson( "{\"_id\":\"nullElement\",\"items\":null}" ) );
+        var plan = queryUnwindPlan( "items", documents );
+        assertEquals( expected, executeUnwind( plan ) );
+        assertEquals( expected, executeUnwind( plan ) );
+    }
+
+
+    @Test
+    void preservesQueryUnwindDottedFieldOutputNullAndEmptyInputBehavior() {
+        var source = PolyDocument.fromJson( "{\"_id\":\"nested\",\"parent\":{\"items\":[1,2]}}" ).asDocument();
+        var plan = queryUnwindPlan( "parent.items", List.of( source ) );
+        assertEquals( List.of(
+                PolyDocument.fromJson( "{\"_id\":\"nested\",\"parent\":{\"items\":[1,2]},\"parent.items\":1}" ),
+                PolyDocument.fromJson( "{\"_id\":\"nested\",\"parent\":{\"items\":[1,2]},\"parent.items\":2}" ) ), executeUnwind( plan ) );
+        assertThrows( RuntimeException.class, () -> executeUnwind( queryUnwindPlan( "items", List.of() ) ) );
+        var empty = PolyDocument.fromJson( "{\"_id\":\"empty\",\"items\":[]}" ).asDocument();
+        assertTrue( executeUnwind( queryUnwindPlan( "items", List.of( empty ) ) ).isEmpty() );
+        var nonempty = PolyDocument.fromJson( "{\"_id\":\"nonempty\",\"items\":[1]}" ).asDocument();
+        assertThrows( RuntimeException.class, () -> executeUnwind( queryUnwindPlan( "items", List.of( nonempty, empty ) ) ) );
+        var nullValue = PolyDocument.fromJson( "{\"_id\":\"null\",\"items\":null}" ).asDocument();
+        assertTrue( executeUnwind( queryUnwindPlan( "items", List.of( nullValue ) ) ).isEmpty() );
+        assertThrows( RuntimeException.class, () -> executeUnwind( queryUnwindPlan( "items", List.of( nonempty, nullValue ) ) ) );
+    }
+
+
+    @Test
+    void keepsQueryAndMappingModesDistinctThroughPlanningCopyingAndSerialization() {
+        var planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+        var cluster = AlgCluster.createDocument( planner, new RexBuilder( new JavaTypeFactoryImpl() ), catalog.getSnapshot() );
+        var values = LogicalDocumentValues.create( cluster, List.of( PolyDocument.fromJson( "{\"_id\":\"one\",\"items\":[1,2]}" ).asDocument() ) );
+        var query = LogicalDocumentUnwind.create( "items", values );
+        var mapping = LogicalDocumentUnwind.createMapping( List.of( "items" ), values, false );
+        assertEquals( Mode.QUERY, query.mode );
+        assertEquals( values.getTraitSet(), query.getTraitSet() );
+        assertEquals( Mode.MAPPING, mapping.mode );
+        assertNotEquals( query.algCompareString(), mapping.algCompareString() );
+        var metadata = org.polypheny.db.algebra.metadata.AlgMetadataQuery.instance();
+        assertEquals( metadata.getTupleCount( values ).orElseThrow(), query.estimateTupleCount( metadata ) );
+        assertEquals( query.estimateTupleCount( metadata ) * 2, mapping.estimateTupleCount( metadata ) );
+        var withoutMode = new PolyAlgArgs( query.getPolyAlgDeclaration() ).put( "path", new StringArg( "items." ) );
+        var originalFactory = LogicalDocumentUnwind.create( withoutMode, query.getInputs(), cluster );
+        assertEquals( Mode.QUERY, originalFactory.mode );
+        assertEquals( "items.", originalFactory.path );
+        for ( var node : List.of( query, mapping ) ) {
+            assertEquals( node.mode, node.copy( node.getTraitSet(), node.getInputs() ).mode );
+            var rebound = LogicalDocumentUnwind.create( node.bindArguments(), node.getInputs(), cluster );
+            assertEquals( node.mode, rebound.mode );
+            assertEquals( node.pathSegments, rebound.pathSegments );
+            assertTrue( node.buildPolyAlgebra( "" ).contains( "mode=" + node.mode ) );
+            var json = node.bindArguments().serialize( node, List.of(), new com.fasterxml.jackson.databind.ObjectMapper() );
+            assertEquals( node.mode.name(), json.get( "mode" ).get( "value" ).get( "arg" ).asText() );
+        }
+        var physicalValues = new EnumerableDocumentValues( cluster, values.getTraitSet(), ((LogicalDocumentValues) values).documents, List.of() );
+        var queryPhysical = new EnumerableDocumentUnwind( cluster, physicalValues.getTraitSet(), physicalValues, "items" );
+        var mappingPhysical = new EnumerableDocumentUnwind( cluster, physicalValues.getTraitSet(), physicalValues, List.of( "items" ), false );
+        for ( var node : List.of( queryPhysical, mappingPhysical ) ) {
+            assertEquals( node.mode, node.copy( node.getTraitSet(), node.getInputs() ).mode );
+            assertEquals( node.mode, EnumerableDocumentUnwind.create( node.bindArguments(), node.getInputs(), cluster ).mode );
+            assertTrue( node.buildPolyAlgebra( "" ).contains( "mode=" + node.mode ) );
+        }
+        assertNotEquals( queryPhysical.algCompareString(), mappingPhysical.algCompareString() );
+    }
+
+
+    private EnumerableDocumentUnwind queryUnwindPlan( String path, List<PolyDocument> documents ) {
+        var planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+        planner.addRule( EnumerableRules.ENUMERABLE_DOCUMENT_UNWIND_RULE );
+        planner.addRule( EnumerableRules.ENUMERABLE_DOCUMENT_VALUES_RULE );
+        var cluster = AlgCluster.createDocument( planner, new RexBuilder( new JavaTypeFactoryImpl() ), catalog.getSnapshot() );
+        var values = LogicalDocumentValues.create( cluster, documents );
+        var unwind = LogicalDocumentUnwind.create( path, values );
+        planner.setRoot( planner.changeTraits( unwind, unwind.getTraitSet().replace( EnumerableConvention.INSTANCE ) ) );
+        var plan = assertInstanceOf( EnumerableDocumentUnwind.class, planner.findBestExp() );
+        assertEquals( Mode.QUERY, plan.mode );
+        assertFalse( plan.preserveNullAndEmptyArrays );
+        assertTrue( plan.buildPolyAlgebra( "" ).contains( "mode=QUERY" ) );
+        assertTrue( org.polypheny.db.plan.AlgOptUtil.toString( plan ).contains( "mode=[QUERY]" ) );
+        return plan;
+    }
+
+
+    private List<PolyValue> executeUnwind( EnumerableDocumentUnwind plan ) {
+        var context = new DataContextImpl( null, Map.of(), catalog.getSnapshot(), new JavaTypeFactoryImpl(), statement );
+        when( statement.getDataContext() ).thenReturn( context );
+        var bindable = EnumerableInterpretable.<PolyValue[]>toBindable( new java.util.HashMap<>(), plan, EnumerableAlg.Prefer.ARRAY, statement ).left;
+        return bindable.bind( context ).toList().stream().map( row -> row[0] ).toList();
     }
 
 

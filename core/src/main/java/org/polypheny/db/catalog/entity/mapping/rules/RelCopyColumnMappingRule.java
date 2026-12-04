@@ -24,7 +24,7 @@ import io.activej.serializer.annotations.SerializeRecord;
  * Maps a physical column to logical column.
  */
 @SerializeRecord
-public record RelCopyColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements ColumnMappingRule {
+public record RelCopyColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements RelColumnMappingRule {
 
     public static final RuleDefinition<RelCopyColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_COPY_COLUMN", "Copy", RelCopyColumnMappingRule.class );

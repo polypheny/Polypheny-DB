@@ -24,6 +24,7 @@ import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMapping
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
@@ -41,7 +42,8 @@ public final class RuleRepository {
             new Registration<>( DocumentCopyEntireMappingRule.DEFINITION, null, null ),
             new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, new DocumentCopyFieldTransformer() ),
             new Registration<>( DocumentConvertFieldMappingRule.DEFINITION, null, new DocumentConvertFieldTransformer() ),
-            new Registration<>( DocumentExcludeFieldMappingRule.DEFINITION, null, new DocumentExcludeFieldTransformer() ) );
+            new Registration<>( DocumentExcludeFieldMappingRule.DEFINITION, null, new DocumentExcludeFieldTransformer() ),
+            new Registration<>( DocumentUnwindFieldMappingRule.DEFINITION, null, new DocumentUnwindFieldTransformer() ) );
 
     private static final List<RuleDefinition<?>> DEFINITIONS = RULES.stream().<RuleDefinition<?>>map( Registration::definition ).toList();
 

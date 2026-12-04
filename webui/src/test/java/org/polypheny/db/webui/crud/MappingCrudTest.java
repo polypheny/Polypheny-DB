@@ -40,8 +40,11 @@ import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
@@ -81,8 +84,8 @@ class MappingCrudTest {
                 {"adapterId":1,"sourceEntityId":2,"expectedRevision":"revision","mappingName":"Customers",
                  "logicalCollectionName":"customers","targetNamespaceId":3,
                  "documentRules":{"mode":"ENTIRE_DOCUMENT","fields":[
-                   {"action":"CONVERT","sourcePath":["customer","amount"],"targetPath":["payment","total"],"targetType":"DECIMAL","precision":12,"scale":2},
-                   {"action":"EXCLUDE","sourcePath":["internal"]}]}}
+                   {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["customer","amount"],"targetPath":["payment","total"],"targetType":"DECIMAL","precision":12,"scale":2},
+                   {"type":"DOCUMENT_EXCLUDE_FIELD","sourcePath":["internal"]}]}}
                 """, DocumentCreateRequest.class );
         var rules = create.toCommand().documentRules().toMappingRules();
         assertEquals( 3, rules.size() );
@@ -95,39 +98,60 @@ class MappingCrudTest {
         assertTrue( rules.get( 2 ) instanceof DocumentExcludeFieldMappingRule );
         var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( create.documentRules() ) );
         assertEquals( "ENTIRE_DOCUMENT", json.get( "mode" ).asText() );
-        assertEquals( "CONVERT", json.get( "fields" ).get( 0 ).get( "action" ).asText() );
+        assertEquals( "DOCUMENT_CONVERT_FIELD", json.get( "fields" ).get( 0 ).get( "type" ).asText() );
+        assertFalse( json.get( "fields" ).get( 0 ).has( "action" ) );
 
         var update = MappingCrud.parseRequest( """
                 {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
-                 "documentRules":{"mode":"SELECTED_FIELDS","fields":[{"action":"COPY","sourcePath":["name"],"targetPath":["displayName"]},
-                  {"action":"CONVERT","sourcePath":["amount"],"targetPath":["total"],"targetType":"INTEGER"}]}}
+                 "documentRules":{"mode":"SELECTED_FIELDS","fields":[{"type":"DOCUMENT_COPY_FIELD","sourcePath":["name"],"targetPath":["displayName"]},
+                  {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["amount"],"targetPath":["total"],"targetType":"INTEGER"}]}}
                 """, DocumentUpdateRequest.class );
         var selectedRules = update.toCommand().documentRules().toMappingRules();
         assertEquals( 2, selectedRules.size() );
         assertEquals( update.documentRules(), DocumentMappingUpdate.Rules.from( selectedRules ) );
         var savedJson = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( DocumentMappingUpdate.Rules.from( selectedRules ) ) );
-        assertEquals( "COPY", savedJson.get( "fields" ).get( 0 ).get( "action" ).asText() );
-        assertEquals( "CONVERT", savedJson.get( "fields" ).get( 1 ).get( "action" ).asText() );
+        assertEquals( "DOCUMENT_COPY_FIELD", savedJson.get( "fields" ).get( 0 ).get( "type" ).asText() );
+        assertEquals( "DOCUMENT_CONVERT_FIELD", savedJson.get( "fields" ).get( 1 ).get( "type" ).asText() );
     }
 
 
     @Test
-    void rejectsRemovedActionsAndRequiresExplicitConversionSettings() {
+    void rejectsUnsupportedRuleIdentifiersAndRequiresExplicitConversionSettings() {
         String request = """
                 {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                  "documentRules":{"mode":"SELECTED_FIELDS","fields":[%s]}}
                 """;
-        for ( String action : List.of( "MOVE", "TRANSFORM" ) ) {
-            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( request.formatted(
-                    "{\"action\":\"" + action + "\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}" ), DocumentUpdateRequest.class ) );
+        for ( String type : List.of( "COPY", "MOVE", "TRANSFORM", "UNKNOWN_RULE", "REL_COPY_COLUMN", "DOCUMENT_COPY_ENTIRE" ) ) {
+            var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( request.formatted(
+                    "{\"type\":\"" + type + "\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}" ), DocumentUpdateRequest.class )
+                    .toCommand().documentRules().toMappingRules() );
+            assertTrue( error.fieldErrors.containsKey( "rules.0.type" ) );
         }
-        for ( String field : List.of( "{\"action\":\"COPY\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"targetType\":\"INTEGER\"}",
-                "{\"action\":\"CONVERT\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}",
-                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"]}" ) ) {
-            var update = MappingCrud.parseRequest( request.formatted( field ), DocumentUpdateRequest.class );
-            assertThrows( MappingValidationException.class, () -> update.toCommand().documentRules().toMappingRules() );
+        for ( String field : List.of( "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"targetType\":\"INTEGER\"}",
+                "{\"type\":\"DOCUMENT_CONVERT_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}",
+                "{\"type\":\"DOCUMENT_EXCLUDE_FIELD\",\"sourcePath\":[\"a\"]}" ) ) {
+            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( request.formatted( field ), DocumentUpdateRequest.class )
+                    .toCommand().documentRules().toMappingRules() );
         }
     }
+
+    @Test
+    void roundTripsUnwindRulesInBothModesAndRejectsConversionParameters() throws Exception {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            var update = MappingCrud.parseRequest( """
+                    {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Orders","logicalCollectionName":"orders",
+                     "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["items"],"targetPath":["colors"]}]}}
+                    """.formatted( mode ), DocumentUpdateRequest.class );
+            var rules = update.documentRules().toMappingRules();
+            assertEquals( update.documentRules(), DocumentMappingUpdate.Rules.from( rules ) );
+            var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( DocumentMappingUpdate.Rules.from( rules ) ) );
+            assertEquals( "DOCUMENT_UNWIND_FIELD", json.get( "fields" ).get( 0 ).get( "type" ).asText() );
+            ((com.fasterxml.jackson.databind.node.ObjectNode) json.get( "fields" ).get( 0 )).put( "targetType", "INTEGER" );
+            assertThrows( MappingValidationException.class,
+                    () -> HttpServer.mapper.readValue( json.toString(), DocumentMappingUpdate.Rules.class ).toMappingRules() );
+        }
+    }
+
 
     @Test
     void rejectsIrrelevantFieldSettingsBeforeCreatingCatalogRules() {
@@ -136,14 +160,58 @@ class MappingCrudTest {
                  "documentRules":{"mode":"ENTIRE_DOCUMENT","fields":[%s]}}
                 """;
         for ( String field : List.of(
-                "{\"action\":\"COPY\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"precision\":12}",
-                "{\"action\":\"COPY\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"scale\":2}",
-                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}",
-                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"],\"targetType\":\"INTEGER\"}",
-                "{\"action\":\"EXCLUDE\",\"sourcePath\":[\"a\"],\"precision\":12}",
+                "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"precision\":12}",
+                "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"scale\":2}",
+                "{\"type\":\"DOCUMENT_EXCLUDE_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}",
+                "{\"type\":\"DOCUMENT_EXCLUDE_FIELD\",\"sourcePath\":[\"a\"],\"targetType\":\"INTEGER\"}",
+                "{\"type\":\"DOCUMENT_EXCLUDE_FIELD\",\"sourcePath\":[\"a\"],\"precision\":12}",
                 "{\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}" ) ) {
-            var update = MappingCrud.parseRequest( request.formatted( field ), DocumentUpdateRequest.class );
-            assertThrows( MappingValidationException.class, () -> update.toCommand().documentRules().toMappingRules() );
+            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( request.formatted( field ), DocumentUpdateRequest.class )
+                    .toCommand().documentRules().toMappingRules() );
+        }
+    }
+
+
+    @Test
+    void usesOrdinaryJsonForDocumentDtosAndPreservesCatalogBytes() throws Exception {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+        var fields = List.<org.polypheny.db.catalog.entity.mapping.rules.MappingRule>of(
+                new DocumentCopyEntireMappingRule(),
+                new DocumentCopyFieldMappingRule( List.of( "name" ), List.of( "displayName" ) ),
+                new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "total" ), PolyType.INTEGER, null, null ),
+                new DocumentExcludeFieldMappingRule( List.of( "internal" ) ),
+                new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "item" ) ) );
+        var editable = DocumentMappingUpdate.Rules.from( fields );
+        assertEquals( DocumentCopyFieldMappingRule.DEFINITION.id(), editable.fields().get( 0 ).type() );
+        var json = HttpServer.mapper.valueToTree( editable );
+        assertEquals( "DOCUMENT_COPY_FIELD", json.get( "fields" ).get( 0 ).get( "type" ).asText() );
+        assertFalse( json.get( "fields" ).get( 0 ).has( "targetType" ) );
+        assertFalse( json.get( "fields" ).get( 0 ).has( "precision" ) );
+        assertFalse( json.get( "fields" ).get( 0 ).has( "scale" ) );
+        assertEquals( 3, json.get( "fields" ).get( 2 ).size() );
+        assertTrue( json.get( "fields" ).get( 2 ).get( "targetPath" ).isEmpty() );
+        assertFalse( json.get( "fields" ).get( 3 ).has( "targetType" ) );
+        var restored = HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules();
+        assertEquals( fields, restored );
+        var plain = new com.fasterxml.jackson.databind.ObjectMapper();
+        assertEquals( editable, plain.readValue( plain.writeValueAsString( editable ), DocumentMappingUpdate.Rules.class ) );
+        var first = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L );
+        var second = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, restored, 3L );
+        var serializer = org.polypheny.db.type.PolySerializable.buildSerializer( SchemaMapping.class );
+        assertEquals( org.polypheny.db.type.PolySerializable.serialize( serializer, first ), org.polypheny.db.type.PolySerializable.serialize( serializer, second ) );
+    }
+
+
+    @Test
+    void rejectsNonFieldIdentifiersPassedDirectlyToTheCommandDto() {
+        for ( var rule : List.<org.polypheny.db.catalog.entity.mapping.rules.MappingRule>of( new DocumentCopyEntireMappingRule(), new RelCopyColumnMappingRule( 1 ) ) ) {
+            var type = org.polypheny.db.algebra.mapping.RuleRepository.definitionFor( rule.getClass() ).orElseThrow().id();
+            var field = new DocumentMappingUpdate.Field( type, List.of( "a" ), List.of( "b" ), null, null, null );
+            var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS, List.of( field ) );
+            var error = assertThrows( MappingValidationException.class, rules::toMappingRules );
+            assertTrue( error.fieldErrors.containsKey( "rules.0.type" ) );
         }
     }
 
@@ -524,7 +592,7 @@ class MappingCrudTest {
 
     @Test
     void doesNotDescribeAnUnknownRuleAsADirectCopy() {
-        record OtherColumnRule( long targetLogicalColumnId ) implements ColumnMappingRule {
+        record OtherColumnRule( long targetLogicalColumnId ) implements RelColumnMappingRule {
         }
         var rule = MappingModel.Rule.from( new OtherColumnRule( 103 ) );
         assertEquals( "OtherColumnRule", rule.type() );

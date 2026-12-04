@@ -29,7 +29,7 @@ import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
 import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
-import org.polypheny.db.catalog.entity.mapping.rules.ColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
@@ -96,7 +96,7 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
             if ( RuleRepository.definitionFor( rule.getClass() ).isEmpty() ) {
                 throw MappingError.Unsupported.rule( mapping.id(), rule.getClass().getName() );
             }
-            if ( rule instanceof ColumnMappingRule columnRule ) {
+            if ( rule instanceof RelColumnMappingRule columnRule ) {
                 long columnId = columnRule.targetLogicalColumnId();
                 if ( !ruleColumnIds.add( columnId ) ) {
                     throw MappingError.Duplicate.logicalColumn( mapping.id(), columnId );

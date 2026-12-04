@@ -25,7 +25,7 @@ import java.util.List;
  * specifies the source document field to exclude from the mapped document.
  */
 @SerializeRecord
-public record DocumentExcludeFieldMappingRule( @JsonProperty List<String> sourcePath ) implements MappingRule {
+public record DocumentExcludeFieldMappingRule( @JsonProperty List<String> sourcePath ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentExcludeFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_EXCLUDE_FIELD", "Exclude", DocumentExcludeFieldMappingRule.class );
@@ -33,6 +33,18 @@ public record DocumentExcludeFieldMappingRule( @JsonProperty List<String> source
 
     public DocumentExcludeFieldMappingRule {
         sourcePath = sourcePath == null ? List.of() : List.copyOf( sourcePath );
+    }
+
+
+    @Override
+    public List<String> targetPath() {
+        return List.of();
+    }
+
+
+    @Override
+    public boolean supportsTargetPath() {
+        return false;
     }
 
 }

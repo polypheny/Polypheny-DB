@@ -20,7 +20,7 @@ package org.polypheny.db.catalog.entity.mapping.rules;
 /**
  * A mapping rule producing one single value for a logical target column per input row.
  */
-public interface ColumnMappingRule extends MappingRule {
+public interface RelColumnMappingRule extends MappingRule {
 
     long targetLogicalColumnId();
 

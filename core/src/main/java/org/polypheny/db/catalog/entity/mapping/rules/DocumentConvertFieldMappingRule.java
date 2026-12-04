@@ -29,7 +29,7 @@ import org.polypheny.db.type.PolyType;
 @SerializeRecord
 public record DocumentConvertFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath,
                                             @JsonProperty @SerializeNullable PolyType targetType, @JsonProperty @SerializeNullable Integer precision,
-                                            @JsonProperty @SerializeNullable Integer scale ) implements MappingRule {
+                                            @JsonProperty @SerializeNullable Integer scale ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentConvertFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_CONVERT_FIELD", "Convert", DocumentConvertFieldMappingRule.class );
