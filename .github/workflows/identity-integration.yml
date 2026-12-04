@@ -26,6 +26,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - uses: actions/setup-node@v4
         with:
           node-version: '20.11.0'
@@ -39,6 +40,12 @@ jobs:
           npm ci --legacy-peer-deps
           npm run test -- --watch=false --browsers=ChromeHeadless \
             --include='**/identity-options/*.spec.ts' --include='**/data-view.model.spec.ts'
+
+      - name: Resolve Gradle build dependencies
+        working-directory: db
+        shell: bash
+        timeout-minutes: 10
+        run: bash .github/scripts/gradle-bootstrap.sh
 
       - name: Build DB and run identity integration tests
         working-directory: db
