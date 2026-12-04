@@ -931,7 +931,7 @@ public class Functions {
      * SQL UPPER(string) function.
      */
     public static PolyString upper( PolyString s ) {
-        return PolyString.of( s.value.toUpperCase( Locale.ROOT ) );
+        return s == null || s.value == null ? null : PolyString.of( s.value.toUpperCase( Locale.ROOT ) );
     }
 
 
@@ -939,7 +939,7 @@ public class Functions {
      * SQL LOWER(string) function.
      */
     public static PolyString lower( PolyString s ) {
-        return PolyString.of( s.value.toLowerCase( Locale.ROOT ) );
+        return s == null || s.value == null ? null : PolyString.of( s.value.toLowerCase( Locale.ROOT ) );
     }
 
 
