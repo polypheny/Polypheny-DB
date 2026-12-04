@@ -104,6 +104,9 @@ public class CastTest {
                 TestHelper.checkResultSet( sql.executeQuery( "SELECT id FROM unicode_cast WHERE CAST(label AS VARCHAR(1)) = '😀'" ),
                         List.<Object[]>of( new Object[]{ 1 } ) );
                 TestHelper.checkResultSet( sql.executeQuery( """
+                        SELECT SUBSTRING(label FROM 2 FOR 1), SUBSTRING(label FROM 2) FROM unicode_cast WHERE id = 3
+                        """ ), List.<Object[]>of( new Object[]{ "😀", "😀z" } ) );
+                TestHelper.checkResultSet( sql.executeQuery( """
                         SELECT CAST(CASE WHEN id = 1 THEN '😀' ELSE '😁' END AS VARCHAR(1))
                         FROM unicode_cast WHERE id IN (1, 2) ORDER BY id
                         """ ), List.of( new Object[]{ "😀" }, new Object[]{ "😁" } ) );
