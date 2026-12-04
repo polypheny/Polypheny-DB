@@ -338,7 +338,7 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                 Collation collation2 = resultType.getCollation();
 
                 // TODO:  refine collation combination rules
-                final int precision = PolyTypeUtil.maxPrecision( resultType.getPrecision(), type.getPrecision() );
+                final int precision = PolyTypeUtil.maxPrecision( PolyTypeUtil.maxStringPrecision( resultType ), PolyTypeUtil.maxStringPrecision( type ) );
 
                 // If either type is LOB, then result is LOB with no precision.
                 // Otherwise, if either is variable width, result is variable width.  Otherwise, result is fixed width.

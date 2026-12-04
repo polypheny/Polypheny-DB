@@ -352,12 +352,12 @@ public class RexToLixTranslator {
                         case VARBINARY:
                             // If this is a widening cast, no need to truncate.
                             final int sourcePrecision = sourceType.getPrecision();
-                            if ( PolyTypeUtil.comparePrecision( sourcePrecision, targetPrecision ) <= 0 ) {
+                            if ( PolyTypeUtil.comparePrecision( PolyTypeUtil.maxStringPrecision( sourceType ), targetPrecision ) <= 0 ) {
                                 truncate = false;
                             }
-                            // Only a fixed-width source guarantees that the value is already padded.
-                            if ( sourceType.getPolyType() == targetType.getPolyType() && PolyTypeUtil.comparePrecision( sourcePrecision, targetPrecision ) >= 0 ) {
-                                pad = false;
+                            if ( PolyTypeUtil.comparePrecision( sourcePrecision, targetPrecision ) >= 0 ) {
+                                // A VARCHAR maximum does not guarantee that the value fills the target CHAR width.
+                                pad = targetType.getPolyType() == PolyType.CHAR && sourceType.getPolyType() != PolyType.CHAR;
                             }
                             // fall through
                         default:

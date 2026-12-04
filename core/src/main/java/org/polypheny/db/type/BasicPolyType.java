@@ -53,6 +53,7 @@ public class BasicPolyType extends AbstractPolyType {
 
     private final int precision;
     private final int scale;
+    private final boolean caseMappedChar;
     private final AlgDataTypeSystem typeSystem;
     @Getter
     private final Collation collation;
@@ -119,10 +120,17 @@ public class BasicPolyType extends AbstractPolyType {
             int scale,
             Collation collation,
             SerializableCharset wrappedCharset ) {
+        this( typeSystem, typeName, nullable, precision, scale, collation, wrappedCharset, false );
+    }
+
+
+    private BasicPolyType( AlgDataTypeSystem typeSystem, PolyType typeName, boolean nullable, int precision, int scale,
+            Collation collation, SerializableCharset wrappedCharset, boolean caseMappedChar ) {
         super( typeName, nullable, null );
         this.typeSystem = Objects.requireNonNull( typeSystem );
         this.precision = precision;
         this.scale = scale;
+        this.caseMappedChar = caseMappedChar;
 
         switch ( typeName ) {
             case JSON, TEXT -> {
@@ -153,7 +161,8 @@ public class BasicPolyType extends AbstractPolyType {
                 this.precision,
                 this.scale,
                 this.collation,
-                this.wrappedCharset );
+                this.wrappedCharset,
+                this.caseMappedChar );
     }
 
 
@@ -171,7 +180,20 @@ public class BasicPolyType extends AbstractPolyType {
                 this.precision,
                 this.scale,
                 collation,
-                SerializableCharset.forCharset( charset ) );
+                SerializableCharset.forCharset( charset ),
+                this.caseMappedChar );
+    }
+
+
+    /** A full Unicode case mapping retains CHAR comparison semantics but may produce a longer value. */
+    public BasicPolyType withCaseMapping() {
+        Preconditions.checkState( typeName == PolyType.CHAR );
+        return caseMappedChar ? this : new BasicPolyType( typeSystem, typeName, isNullable, precision, scale, collation, wrappedCharset, true );
+    }
+
+
+    public boolean isCaseMappedChar() {
+        return caseMappedChar;
     }
 
 
@@ -245,6 +267,9 @@ public class BasicPolyType extends AbstractPolyType {
         }
         if ( !withDetail ) {
             return;
+        }
+        if ( caseMappedChar ) {
+            sb.append( " CASE MAPPED" );
         }
         if ( wrappedCharset != null && !Collation.IMPLICIT.getCharset().equals( wrappedCharset.getCharset() ) ) {
             sb.append( " CHARACTER SET \"" );
