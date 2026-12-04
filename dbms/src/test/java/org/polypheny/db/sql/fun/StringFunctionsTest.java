@@ -250,6 +250,32 @@ public class StringFunctionsTest {
 
 
     @Test
+    public void wideCaseMappingComparisons() throws SQLException {
+        try ( JdbcConnection connection = new JdbcConnection( true );
+                PreparedStatement statement = connection.getConnection().prepareStatement( """
+                        SELECT a = b, a < b, a >= b
+                        FROM (SELECT UPPER(CAST(? AS CHAR(24000))) AS a, UPPER(CAST(? AS CHAR(24001))) AS b) AS mapped
+                        """ ) ) {
+            // Each ligature maps to FFI. The differing character follows a 72,000-character common prefix.
+            String prefix = "ﬃ".repeat( 24000 );
+            statement.setString( 1, prefix );
+            statement.setString( 2, prefix + "x" );
+            try ( ResultSet result = statement.executeQuery() ) {
+                TestHelper.checkResultSet( result, ImmutableList.of( new Object[]{ false, true, false } ) );
+            }
+            statement.setString( 2, prefix );
+            try ( ResultSet result = statement.executeQuery() ) {
+                TestHelper.checkResultSet( result, ImmutableList.of( new Object[]{ true, false, true } ) );
+            }
+            statement.setNull( 2, Types.VARCHAR );
+            try ( ResultSet result = statement.executeQuery() ) {
+                TestHelper.checkResultSet( result, ImmutableList.of( new Object[]{ null, null, null } ) );
+            }
+        }
+    }
+
+
+    @Test
     public void stringReplaceLiterals() throws SQLException {
         try ( JdbcConnection connection = new JdbcConnection( true );
                 Statement statement = connection.getConnection().createStatement();

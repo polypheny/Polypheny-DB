@@ -435,7 +435,8 @@ public class StandardConvertletTable extends ReflectiveConvertletTable {
         }
         if ( exprs.size() > 1 ) {
             final List<AlgDataType> operandTypes = RexUtil.types( exprs );
-            final AlgDataType type = consistentType( cx, consistency, operandTypes );
+            final AlgDataType wideComparison = comparison ? PolyTypeUtil.wideCaseComparisonType( cx.getTypeFactory(), operandTypes ) : null;
+            final AlgDataType type = wideComparison != null ? wideComparison : consistentType( cx, consistency, operandTypes );
             if ( type != null && !(comparison && operandTypes.stream().anyMatch( source -> PolyTypeUtil.losesExactNumericPrecision( source, type ) )) ) {
                 final List<RexNode> oldExprs = Lists.newArrayList( exprs );
                 exprs.clear();

@@ -572,11 +572,12 @@ public class RexImpTable {
             }
             types.add( type );
         }
-        if ( allSame( types ) ) {
+        final AlgDataType wideComparison = call.isA( Kind.COMPARISON ) ? PolyTypeUtil.wideCaseComparisonType( typeFactory, types ) : null;
+        if ( wideComparison == null && allSame( types ) ) {
             // Operands have the same nullability and type. Return them unchanged.
             return operands;
         }
-        final AlgDataType type = typeFactory.leastRestrictive( types );
+        final AlgDataType type = wideComparison != null ? wideComparison : typeFactory.leastRestrictive( types );
         if ( type == null ) {
             // There is no common type. Presumably this is a binary operator with asymmetric arguments (e.g. interval / integer) which is not intended to be harmonized.
             return operands;
