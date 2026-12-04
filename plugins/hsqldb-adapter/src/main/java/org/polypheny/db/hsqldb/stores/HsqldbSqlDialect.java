@@ -26,7 +26,9 @@ import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.hsqldb.jdbc.JDBCClobClient;
 import org.hsqldb.types.BinaryType;
 import org.hsqldb.types.CharacterType;
+import org.hsqldb.types.Type;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.FunctionCategory;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
 import org.polypheny.db.algebra.operators.OperatorName;
@@ -41,6 +43,7 @@ import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
+import org.polypheny.db.sql.language.SqlFunction;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
@@ -57,6 +60,9 @@ import org.polypheny.db.type.PolyTypeUtil;
  */
 @Slf4j
 public class HsqldbSqlDialect extends SqlDialect {
+
+    private static final SqlFunction REGEXP_SUBSTRING = new SqlFunction(
+            "REGEXP_SUBSTRING", Kind.OTHER_FUNCTION, null, null, null, FunctionCategory.SYSTEM );
 
     public static final SqlDialect DEFAULT = new HsqldbSqlDialect(
             EMPTY_CONTEXT
@@ -91,7 +97,14 @@ public class HsqldbSqlDialect extends SqlDialect {
         OperatorName op = rexCall.getOperator().getOperatorName();
         return op != OperatorName.CHAR_LENGTH && op != OperatorName.CHARACTER_LENGTH
                 && !(op == OperatorName.SUBSTRING && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ))
-                && !RexUtil.changesCharacterWidth( rexCall ) && !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
+                && (!RexUtil.changesCharacterWidth( rexCall ) || canTruncateVarcharNatively( rexCall.getType() ))
+                && !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
+    }
+
+
+    private static boolean canTruncateVarcharNatively( AlgDataType target ) {
+        // REGEXP_SUBSTRING returns HSQLDB's default VARCHAR, whose precision is in UTF-16 units.
+        return target.getPolyType() == PolyType.VARCHAR && 2L * target.getPrecision() <= Type.SQL_VARCHAR_DEFAULT.precision;
     }
 
 
@@ -123,7 +136,12 @@ public class HsqldbSqlDialect extends SqlDialect {
     public SqlCall rewriteRexCall( RexCall rexCall, SqlCall sqlCall ) {
         AlgDataType target = rexCall.getType();
         if ( rexCall.isA( Kind.CAST ) && target.getPolyType() == PolyType.VARCHAR && target.getPrecision() >= 0
-                && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ) && !RexUtil.changesCharacterWidth( rexCall ) ) {
+                && PolyTypeUtil.inCharFamily( rexCall.getOperands().get( 0 ).getType() ) ) {
+            if ( RexUtil.changesCharacterWidth( rexCall ) ) {
+                // HSQLDB's regex dot matches a whole Unicode code point. DOTALL includes all line terminators.
+                String prefix = "(?s)^.{0," + target.getPrecision() + "}";
+                return (SqlCall) REGEXP_SUBSTRING.createCall( sqlCall.getPos(), sqlCall.operand( 0 ), SqlLiteral.createCharString( prefix, sqlCall.getPos() ) );
+            }
             // Even a logically widening VARCHAR cast could truncate a supplementary character in HSQLDB.
             sqlCall.setOperand( 1, getParameterCastSpec( target ) );
         }
