@@ -66,6 +66,19 @@ public class SqlTypeFactoryTest {
 
 
     @Test
+    public void testLeastRestrictiveWithTemporalPrecision() {
+        PolyTypeFactoryImpl factory = new SqlTypeFixture().typeFactory;
+        for ( PolyType name : List.of( PolyType.TIME, PolyType.TIMESTAMP ) ) {
+            AlgDataType seconds = factory.createTypeWithNullability( factory.createPolyType( name, 0 ), true );
+            AlgDataType milliseconds = factory.createPolyType( name, 3 );
+            AlgDataType expected = factory.createTypeWithNullability( milliseconds, true );
+            assertThat( factory.leastRestrictive( List.of( seconds, milliseconds ) ), is( expected ) );
+            assertThat( factory.leastRestrictive( List.of( milliseconds, seconds ) ), is( expected ) );
+        }
+    }
+
+
+    @Test
     public void testLeastRestrictiveWithTextAndBoundedStrings() {
         PolyTypeFactoryImpl factory = new SqlTypeFixture().typeFactory;
         AlgDataType text = factory.createPolyType( PolyType.TEXT );

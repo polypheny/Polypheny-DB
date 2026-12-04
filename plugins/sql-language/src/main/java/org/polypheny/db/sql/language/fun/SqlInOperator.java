@@ -44,6 +44,7 @@ import org.polypheny.db.type.checker.ComparableOperandTypeChecker;
 import org.polypheny.db.type.checker.OperandTypes;
 import org.polypheny.db.type.inference.InferTypes;
 import org.polypheny.db.type.inference.ReturnTypes;
+import org.polypheny.db.util.CoreUtil;
 import org.polypheny.db.util.Litmus;
 import org.polypheny.db.util.Static;
 
@@ -103,6 +104,10 @@ public class SqlInOperator extends SqlBinaryOperator {
             for ( int i = 0; i < nodeList.size(); i++ ) {
                 SqlNode node = nodeList.getSqlList().get( i );
                 AlgDataType nodeType = validator.deriveType( scope, node );
+                if ( CoreUtil.isNullLiteral( node, false ) ) {
+                    nodeType = typeFactory.createTypeWithNullability( nodeType, true );
+                    ((SqlValidatorImpl) validator).setValidatedNodeType( node, nodeType );
+                }
                 rightTypeList.add( nodeType );
             }
             rightType = typeFactory.leastRestrictive( rightTypeList );

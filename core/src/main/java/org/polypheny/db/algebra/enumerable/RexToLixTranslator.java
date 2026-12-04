@@ -835,6 +835,8 @@ public class RexToLixTranslator {
                 return Expressions.call( PolyTimestamp.class, "convert", operand );
             } else if ( toType == PolyTime.class ) {
                 return Expressions.call( PolyTime.class, "convert", operand );
+            } else if ( toType == PolyTemporal.class ) {
+                return Expressions.call( PolyTemporal.class, "convert", operand );
             }
             log.debug( "Converter missing " + toType );
         }

@@ -49,12 +49,15 @@ public abstract class PolyNumber extends PolyValue {
         if ( b0.isApprox() || b1.isApprox() ) {
             return b0.DoubleValue().compareTo( b1.DoubleValue() );
         }
+        if ( b0.getType() == PolyType.DECIMAL || b1.getType() == PolyType.DECIMAL ) {
+            return b0.bigDecimalValue().compareTo( b1.bigDecimalValue() );
+        }
         return Objects.compare( b0.LongValue(), b1.LongValue(), Long::compareTo );
     }
 
 
     private boolean isApprox() {
-        return PolyType.APPROX_TYPES.contains( getType() ) || getType() == PolyType.DECIMAL;
+        return PolyType.APPROX_TYPES.contains( getType() );
     }
 
 

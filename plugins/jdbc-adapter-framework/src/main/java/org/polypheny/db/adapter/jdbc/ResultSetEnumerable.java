@@ -274,8 +274,8 @@ public class ResultSetEnumerable extends AbstractEnumerable<PolyValue[]> {
                 }
                 break;
             case TIME:
-                if ( value.asTime().getOfDay() == DateTimeUtils.MILLIS_PER_DAY ) {
-                    // java.sql.Time would bind the start of the day instead.
+                if ( dialect.useTextForTime() || value.asTime().getOfDay() == DateTimeUtils.MILLIS_PER_DAY ) {
+                    // java.sql.Time also wraps the end of day to midnight.
                     preparedStatement.setString( i, value.asTime().toString() );
                 } else {
                     preparedStatement.setTime( i, value.asTime().asSqlTime(), Calendar.getInstance( TimeZone.getTimeZone( "UTC" ) ) );

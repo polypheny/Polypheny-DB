@@ -17,10 +17,15 @@
 package org.polypheny.db.type.entity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.activej.serializer.BinaryInput;
 import io.activej.serializer.BinaryOutput;
 import io.activej.serializer.BinarySerializer;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,6 +33,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.type.PolySerializable;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyFloat;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
@@ -44,6 +50,54 @@ class PolyValueBinaryEncodingTest {
         if ( PolyphenyHomeDirManager.getMode() == null ) {
             PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
         }
+    }
+
+
+    @Test
+    void comparesAndHashesBinaryValuesByTheirBytes() {
+        PolyBinary zero = PolyBinary.of( new byte[]{ 0 } );
+        PolyBinary otherZero = PolyBinary.of( new byte[]{ 0 }, 2 );
+        PolyBinary different = PolyBinary.of( new byte[]{ 0x68 } );
+        HashSet<PolyBinary> values = new HashSet<>( List.of( zero, different ) );
+
+        zero.getByteSize();
+        assertEquals( zero, otherZero );
+        assertEquals( zero.hashCode(), otherZero.hashCode() );
+        assertTrue( values.contains( otherZero ) );
+        assertNotEquals( zero, different );
+        assertEquals( 0, zero.compareTo( otherZero ) );
+        assertTrue( zero.compareTo( PolyBinary.of( new byte[]{ 0, 0 } ) ) < 0 );
+        assertTrue( PolyBinary.of( new byte[]{ (byte) 0x80 } ).compareTo( PolyBinary.of( new byte[]{ 0x7f } ) ) > 0 );
+    }
+
+
+    @Test
+    void equalTextHasTheSameHashAcrossEncodings() {
+        PolyString utf8 = PolyString.of( "bronx", StandardCharsets.UTF_8 );
+        PolyString utf16 = PolyString.of( "bronx", StandardCharsets.UTF_16LE );
+
+        assertEquals( utf8, utf16 );
+        assertEquals( utf8.hashCode(), utf16.hashCode() );
+        assertTrue( new HashSet<>( List.of( utf8 ) ).contains( utf16 ) );
+    }
+
+
+    @Test
+    void equalDecimalsHaveTheSameHashAcrossScales() {
+        PolyBigDecimal first = PolyBigDecimal.of( "10.0" );
+        PolyBigDecimal second = PolyBigDecimal.of( "10.00" );
+        PolyBigDecimal exponent = PolyBigDecimal.of( "1E+1" );
+        HashSet<PolyBigDecimal> values = new HashSet<>( List.of( first, PolyBigDecimal.of( "10.01" ) ) );
+        first.getByteSize();
+        assertEquals( first, second );
+        assertEquals( first, exponent );
+        assertEquals( first.hashCode(), second.hashCode() );
+        assertTrue( values.contains( first ) );
+        assertTrue( values.contains( second ) );
+        assertTrue( values.contains( exponent ) );
+        values.addAll( List.of( second, exponent ) );
+        assertEquals( 2, values.size() );
+        assertNotEquals( PolyBigDecimal.of( (BigDecimal) null ), first );
     }
 
 

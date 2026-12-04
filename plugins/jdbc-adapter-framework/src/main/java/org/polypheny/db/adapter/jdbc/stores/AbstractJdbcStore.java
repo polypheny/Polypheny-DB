@@ -532,6 +532,7 @@ public abstract class AbstractJdbcStore extends DataStore<RelAdapterCatalog> imp
                 List<SqlNode> castColumns = names.stream()
                         .map( name -> (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall(
                                 ParserPos.ZERO, new SqlIdentifier( name, ParserPos.ZERO ), castType ) )
+                        .map( column -> JdbcToEnumerableConverter.assignmentResult( dialect, target, column ) )
                         .toList();
                 destination.setSelectList( new SqlNodeList( castColumns, ParserPos.ZERO ) );
                 SqlString sql = destination.toSqlString( dialect );

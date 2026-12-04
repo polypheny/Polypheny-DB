@@ -1574,6 +1574,8 @@ public abstract class SqlOperatorBaseTest extends SqlLanguageDependent {
                 " cast('fe' as char(2)) || cast('df' as varchar(33333))",
                 "fedf",
                 "VARCHAR(33335) NOT NULL" );
+        tester.checkType( "cast('a' as char(40000)) || cast('b' as char(30000))", "VARCHAR NOT NULL" );
+        tester.checkType( "cast(x'aa' as binary(40000)) || cast(x'bb' as binary(30000))", "VARBINARY NOT NULL" );
         tester.checkNull( "x'ff' || cast(null as varbinary)" );
         tester.checkNull( " cast(null as ANY) || cast(null as ANY) " );
     }
@@ -3403,6 +3405,8 @@ public abstract class SqlOperatorBaseTest extends SqlLanguageDependent {
         tester.checkString( "upper('A')", "A", "CHAR(1) NOT NULL" );
         tester.checkString( "upper('1')", "1", "CHAR(1) NOT NULL" );
         tester.checkString( "upper('aa')", "AA", "CHAR(2) NOT NULL" );
+        tester.checkType( "upper(cast(null as varchar(2)))", "VARCHAR(6)" );
+        tester.checkType( "upper(cast(null as varchar(30000)))", "VARCHAR" );
         tester.checkNull( "upper(cast(null as varchar(1)))" );
     }
 
@@ -3848,6 +3852,8 @@ public abstract class SqlOperatorBaseTest extends SqlLanguageDependent {
         tester.checkString( "lower('a')", "a", "CHAR(1) NOT NULL" );
         tester.checkString( "lower('1')", "1", "CHAR(1) NOT NULL" );
         tester.checkString( "lower('AA')", "aa", "CHAR(2) NOT NULL" );
+        tester.checkType( "lower(cast(null as varchar(2)))", "VARCHAR(6)" );
+        tester.checkType( "lower(cast(null as varchar))", "VARCHAR" );
         tester.checkNull( "lower(cast(null as varchar(1)))" );
     }
 

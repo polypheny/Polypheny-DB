@@ -28,7 +28,6 @@ import com.fasterxml.jackson.databind.ser.std.StdSerializer;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.HexFormat;
-import java.util.Objects;
 import lombok.Value;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
@@ -95,7 +94,10 @@ public class PolyBinary extends PolyValue {
 
     @Override
     public int compareTo( @NotNull PolyValue o ) {
-        return 0;
+        if ( o instanceof PolyBinary that ) {
+            return Arrays.compareUnsigned( value, that.value );
+        }
+        return -1;
     }
 
 
@@ -170,31 +172,13 @@ public class PolyBinary extends PolyValue {
 
     @Override
     public boolean equals( Object o ) {
-        if ( this == o ) {
-            return true;
-        }
-        if ( o == null || getClass() != o.getClass() ) {
-            return false;
-        }
-        if ( !super.equals( o ) ) {
-            return false;
-        }
-
-        PolyBinary that = (PolyBinary) o;
-
-        if ( Arrays.equals( value, that.value ) ) {
-            return true;
-        }
-
-        return Objects.equals( new ByteString( value ).toBase64String().toUpperCase(), new ByteString( that.value ).toBase64String().toUpperCase() );
+        return o instanceof PolyBinary that && Arrays.equals( value, that.value );
     }
 
 
     @Override
     public int hashCode() {
-        int result = super.hashCode();
-        result = 31 * result + (value != null ? value.hashCode() : 0);
-        return result;
+        return Arrays.hashCode( value );
     }
 
 

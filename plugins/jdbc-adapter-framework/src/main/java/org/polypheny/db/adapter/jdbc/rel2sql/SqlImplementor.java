@@ -91,6 +91,7 @@ import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlBinaryOperator;
 import org.polypheny.db.sql.language.SqlBinaryStringLiteral;
 import org.polypheny.db.sql.language.SqlCall;
+import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDateLiteral;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.SqlDialect.IntervalParameterStrategy;
@@ -631,7 +632,12 @@ public abstract class SqlImplementor {
                             throw new GenericRuntimeException( "Unknown IntervalParameterStrategy: " + dialect.getIntervalParameterStrategy().name() );
                         }
                     } else {
-                        return (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( POS, sqlDynamicParam, dialect.getParameterCastSpec( caseParam.getType() ) );
+                        SqlNode parameter = sqlDynamicParam;
+                        if ( caseParam.getType().getPolyType() == PolyType.TIME && dialect.useTextForTime() ) {
+                            SqlNode stringType = new SqlDataTypeSpec( new SqlIdentifier( "VARCHAR", POS ), 12, -1, null, null, POS );
+                            parameter = (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( POS, parameter, stringType );
+                        }
+                        return (SqlNode) OperatorRegistry.get( OperatorName.CAST ).createCall( POS, parameter, dialect.getParameterCastSpec( caseParam.getType() ) );
                     }
                 case IN:
                     if ( rex instanceof RexSubQuery ) {

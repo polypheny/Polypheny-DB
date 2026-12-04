@@ -103,6 +103,86 @@ public class StringFunctionsTest {
 
 
     @Test
+    public void textWidthInConcatenationAndOverlay() throws SQLException {
+        try ( JdbcConnection connection = new JdbcConnection( true ); Statement statement = connection.getConnection().createStatement() ) {
+            statement.executeUpdate( "CREATE TABLE TextExpression (id INTEGER PRIMARY KEY, label TEXT)" );
+            try {
+                statement.executeUpdate( "INSERT INTO TextExpression VALUES (1, 'bronx'), (2, NULL)" );
+                try ( ResultSet result = statement.executeQuery( """
+                        SELECT CASE WHEN id = 1 THEN 'p' || label ELSE CAST('q' AS VARCHAR(2)) END,
+                               CASE WHEN id = 1 THEN label || 'p' ELSE CAST('q' AS VARCHAR(2)) END,
+                               CASE WHEN id = 1 THEN OVERLAY('p' PLACING label FROM 1 FOR 0) ELSE CAST('q' AS VARCHAR(2)) END,
+                               CASE WHEN id = 1 THEN OVERLAY(label PLACING 'p' FROM 1 FOR 0) ELSE CAST('q' AS VARCHAR(2)) END
+                        FROM TextExpression ORDER BY id
+                        """ ) ) {
+                    for ( int i = 1; i <= 4; i++ ) {
+                        assertEquals( "TEXT", result.getMetaData().getColumnTypeName( i ) );
+                    }
+                    TestHelper.checkResultSet( result, List.of( new Object[]{ "pbronx", "bronxp", "bronxp", "pbronx" },
+                            new Object[]{ "q", "q", "q", "q" } ) );
+                }
+            } finally {
+                statement.executeUpdate( "DROP TABLE TextExpression" );
+            }
+        }
+    }
+
+
+    @Test
+    public void unicodeCaseExpansionInCaseExpression() throws SQLException {
+        try ( JdbcConnection connection = new JdbcConnection( true ); Statement statement = connection.getConnection().createStatement() ) {
+            statement.executeUpdate( "CREATE TABLE CaseExpression (id INTEGER PRIMARY KEY, label VARCHAR(2))" );
+            try {
+                try ( PreparedStatement insert = connection.getConnection().prepareStatement( "INSERT INTO CaseExpression VALUES (?, ?)" ) ) {
+                    insert.setInt( 1, 1 );
+                    insert.setString( 2, "ßß" );
+                    insert.executeUpdate();
+                    insert.setInt( 1, 2 );
+                    insert.setString( 2, "İİ" );
+                    insert.executeUpdate();
+                }
+                try ( ResultSet result = statement.executeQuery( """
+                        SELECT UPPER(label), CASE WHEN id = 1 THEN UPPER(label) ELSE CAST('q' AS VARCHAR(3)) END,
+                               LOWER(label), CASE WHEN id = 2 THEN LOWER(label) ELSE CAST('q' AS VARCHAR(3)) END
+                        FROM CaseExpression ORDER BY id
+                        """ ) ) {
+                    assertTrue( result.next() );
+                    assertEquals( result.getString( 1 ), result.getString( 2 ) );
+                    assertEquals( "q", result.getString( 4 ) );
+                    assertTrue( result.next() );
+                    assertEquals( "q", result.getString( 2 ) );
+                    assertEquals( result.getString( 3 ), result.getString( 4 ) );
+                    for ( int i = 1; i <= 4; i++ ) {
+                        assertEquals( Types.VARCHAR, result.getMetaData().getColumnType( i ) );
+                        assertEquals( 6, result.getMetaData().getPrecision( i ) );
+                    }
+                }
+            } finally {
+                statement.executeUpdate( "DROP TABLE CaseExpression" );
+            }
+        }
+    }
+
+
+    @Test
+    public void fixedWidthCaseMappingComparisons() throws SQLException {
+        try ( JdbcConnection connection = new JdbcConnection( true );
+                PreparedStatement statement = connection.getConnection().prepareStatement( """
+                        SELECT UPPER(CAST(? AS CHAR(1))) = CAST('A ' AS CHAR(2)),
+                               LOWER(CAST(? AS CHAR(1))) = CAST('a ' AS CHAR(2)),
+                               UPPER(CAST(? AS CHAR(1))) = 'A'
+                        """ ) ) {
+            statement.setString( 1, "a" );
+            statement.setString( 2, "A" );
+            statement.setString( 3, "a" );
+            try ( ResultSet result = statement.executeQuery() ) {
+                TestHelper.checkResultSet( result, ImmutableList.of( new Object[]{ true, true, true } ) );
+            }
+        }
+    }
+
+
+    @Test
     public void stringReplaceLiterals() throws SQLException {
         try ( JdbcConnection connection = new JdbcConnection( true );
                 Statement statement = connection.getConnection().createStatement();

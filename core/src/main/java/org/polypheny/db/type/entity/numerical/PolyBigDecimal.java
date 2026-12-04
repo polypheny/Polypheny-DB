@@ -263,7 +263,7 @@ public class PolyBigDecimal extends PolyNumber {
             return false;
         }
 
-        if ( val.isNull() ) {
+        if ( value == null || val.isNull() ) {
             return false;
         }
 
@@ -277,7 +277,7 @@ public class PolyBigDecimal extends PolyNumber {
 
     @Override
     public int hashCode() {
-        return Objects.hash( super.hashCode(), value );
+        return value == null ? 0 : value.stripTrailingZeros().hashCode();
     }
 
 

@@ -910,19 +910,17 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
                 }
                 final SqlNode leftKeyNode = call.operand( 0 );
 
-                final List<RexNode> leftKeys;
+                final List<RexNode> leftKeys = new ArrayList<>();
                 if ( Objects.requireNonNull( leftKeyNode.getKind() ) == Kind.ROW ) {
-                    leftKeys = new ArrayList<>();
                     for ( Node sqlExpr : ((SqlBasicCall) leftKeyNode).getOperandList() ) {
                         leftKeys.add( bb.convertExpression( sqlExpr ) );
                     }
                 } else {
-                    leftKeys = ImmutableList.of( bb.convertExpression( leftKeyNode ) );
+                    leftKeys.add( bb.convertExpression( leftKeyNode ) );
                 }
 
                 if ( query instanceof SqlNodeList valueList ) {
                     if ( !containsNullLiteral( valueList ) && valueList.size() < config.inSubQueryThreshold() ) {
-                        // We're under the threshold, so convert to OR.
                         subQuery.expr = convertInToOr( bb, leftKeys, valueList, (SqlInOperator) call.getOperator() );
                         return;
                     }
@@ -952,11 +950,25 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
                 //   where emp.deptno <> null
                 //         and q.indicator <> TRUE"
                 //
-                final AlgDataType targetRowType =
+                AlgDataType targetRowType =
                         PolyTypeUtil.promoteToRowType(
                                 typeFactory,
                                 validator.getValidatedNodeType( leftKeyNode ),
                                 null );
+                if ( query instanceof SqlNodeList valueList ) {
+                    AlgDataType listType = inListTargetType( targetRowType, valueList );
+                    if ( listType == null ) {
+                        // No single exact key type fits both sides. Compare each value at its original precision.
+                        subQuery.expr = convertInToOr( bb, leftKeys, valueList, (SqlInOperator) call.getOperator() );
+                        return;
+                    }
+                    if ( listType != targetRowType ) {
+                        for ( int i = 0; i < leftKeys.size(); i++ ) {
+                            leftKeys.set( i, rexBuilder.ensureType( listType.getFields().get( i ).getType(), leftKeys.get( i ), true ) );
+                        }
+                        targetRowType = listType;
+                    }
+                }
                 final boolean notIn = call.getOperator().getKind() == Kind.NOT_IN;
                 converted = convertExists(
                         query,
@@ -1299,12 +1311,44 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
     }
 
 
+    private AlgDataType inListTargetType( AlgDataType leftRowType, SqlNodeList values ) {
+        List<AlgDataType> keyTypes = new ArrayList<>( leftRowType.getFields().stream().map( AlgDataTypeField::getType ).toList() );
+        if ( keyTypes.stream().noneMatch( PolyTypeUtil::isExactNumeric ) ) {
+            return leftRowType;
+        }
+        boolean widened = false;
+        for ( SqlNode value : values.getSqlList() ) {
+            AlgDataType rightType = validator.getValidatedNodeType( value );
+            for ( int i = 0; i < keyTypes.size(); i++ ) {
+                AlgDataType fieldType = rightType.isStruct() ? rightType.getFields().get( i ).getType() : rightType;
+                AlgDataType keyType = keyTypes.get( i );
+                SqlNode field = value.getKind() == Kind.ROW ? ((SqlCall) value).operand( i ) : value;
+                if ( PolyTypeUtil.isExactNumeric( keyType ) && !keyType.isNullable() && (fieldType.isNullable() || field instanceof SqlLiteral literal && literal.getValue() == null) ) {
+                    keyType = typeFactory.createTypeWithNullability( keyType, true );
+                    keyTypes.set( i, keyType );
+                    widened = true;
+                }
+                if ( PolyTypeUtil.losesExactNumericPrecision( fieldType, keyType ) ) {
+                    AlgDataType common = typeFactory.leastRestrictive( List.of( fieldType, keyType ) );
+                    if ( common == null || PolyTypeUtil.losesExactNumericPrecision( fieldType, common ) || PolyTypeUtil.losesExactNumericPrecision( keyType, common ) ) {
+                        return null;
+                    }
+                    keyTypes.set( i, common );
+                    widened = true;
+                }
+            }
+        }
+        return widened ? typeFactory.createStructType( leftRowType.getFieldIds(), keyTypes, leftRowType.getFieldNames() ) : leftRowType;
+    }
+
+
     /**
      * Ensures that an expression has a given {@link PolyType}, applying a cast if necessary. If the expression already has the right type family, returns the expression unchanged.
      */
     private RexNode ensureSqlType( AlgDataType type, RexNode node ) {
         if ( type.getPolyType() == node.getType().getPolyType()
-                || (type.getPolyType() == PolyType.VARCHAR && node.getType().getPolyType() == PolyType.CHAR) ) {
+                || (type.getPolyType() == PolyType.VARCHAR && node.getType().getPolyType() == PolyType.CHAR)
+                || PolyTypeUtil.losesExactNumericPrecision( node.getType(), type ) ) {
             return node;
         }
         return rexBuilder.ensureType( type, node, true );
