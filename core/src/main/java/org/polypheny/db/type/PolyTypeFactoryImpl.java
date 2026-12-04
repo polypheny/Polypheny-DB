@@ -363,10 +363,7 @@ public class PolyTypeFactoryImpl extends AlgDataTypeFactoryImpl {
                         }
                     }
 
-                    if ( newTypeName != PolyType.TEXT ) {
-                        resultType = createPolyType( newTypeName, precision );
-                    }
-
+                    resultType = createPolyType( newTypeName, precision );
                 }
                 Charset charset = null;
                 Collation collation = null;

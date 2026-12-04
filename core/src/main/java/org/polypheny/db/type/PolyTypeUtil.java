@@ -355,8 +355,7 @@ public abstract class PolyTypeUtil {
      * @return true if type is a LOB of some kind
      */
     public static boolean isLob( AlgDataType type ) {
-        // TODO jvs 9-Dec-2004:  once we support LOB types
-        return false;
+        return type.getPolyType() == PolyType.TEXT;
     }
 
 

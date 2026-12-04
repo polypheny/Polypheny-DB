@@ -39,6 +39,7 @@ import static org.hamcrest.core.Is.is;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import com.google.common.collect.Lists;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.type.AlgDataType;
 
@@ -61,6 +62,21 @@ public class SqlTypeFactoryTest {
         SqlTypeFixture f = new SqlTypeFixture();
         AlgDataType leastRestrictive = f.typeFactory.leastRestrictive( Lists.newArrayList( f.sqlBigInt, f.sqlInt ) );
         assertThat( leastRestrictive.getPolyType(), is( PolyType.BIGINT ) );
+    }
+
+
+    @Test
+    public void testLeastRestrictiveWithTextAndBoundedStrings() {
+        PolyTypeFactoryImpl factory = new SqlTypeFixture().typeFactory;
+        AlgDataType text = factory.createPolyType( PolyType.TEXT );
+        AlgDataType literal = factory.createPolyType( PolyType.CHAR, 5 );
+        AlgDataType nullableVarchar = factory.createTypeWithNullability( factory.createPolyType( PolyType.VARCHAR, 5 ), true );
+        AlgDataType nullableText = factory.createTypeWithNullability( text, true );
+
+        assertThat( factory.leastRestrictive( List.of( text, literal ) ), is( text ) );
+        assertThat( factory.leastRestrictive( List.of( literal, text ) ), is( text ) );
+        assertThat( factory.leastRestrictive( List.of( text, nullableVarchar ) ), is( nullableText ) );
+        assertThat( factory.leastRestrictive( List.of( nullableVarchar, text ) ), is( nullableText ) );
     }
 
 

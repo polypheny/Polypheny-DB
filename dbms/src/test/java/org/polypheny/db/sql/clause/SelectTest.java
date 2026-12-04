@@ -229,6 +229,24 @@ public class SelectTest {
 
 
     @Test
+    public void textEqualityPreservesFullValues() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement statement = jdbc.getConnection().createStatement() ) {
+            statement.executeUpdate( "CREATE TABLE text_equality (id INTEGER PRIMARY KEY, name TEXT NOT NULL)" );
+            try {
+                statement.executeUpdate( "INSERT INTO text_equality VALUES (1, 'beat'), (2, 'bronx'), (3, 'bern'), (4, 'julia')" );
+                String select = "SELECT * FROM text_equality WHERE ";
+                List<Object[]> expected = List.<Object[]>of( new Object[]{ 2, "bronx" } );
+                TestHelper.checkResultSet( statement.executeQuery( select + "name = 'bronx'" ), expected );
+                TestHelper.checkResultSet( statement.executeQuery( select + "'bronx' = name" ), expected );
+                TestHelper.checkResultSet( statement.executeQuery( select + "'bro' = name" ), List.of() );
+            } finally {
+                statement.executeUpdate( "DROP TABLE text_equality" );
+            }
+        }
+    }
+
+
+    @Test
     public void nestedSelect() throws SQLException {
         try ( TestHelper.JdbcConnection polyphenyDbConnection = new TestHelper.JdbcConnection( true ) ) {
             Connection connection = polyphenyDbConnection.getConnection();
