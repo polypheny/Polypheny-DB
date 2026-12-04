@@ -43,9 +43,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Value;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.PlanKey;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -164,6 +166,9 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
      */
     public PolyType polyType;
 
+    @Getter(AccessLevel.NONE)
+    private final Object valueKey;
+
 
     /**
      * Creates a <code>RexLiteral</code>.
@@ -181,6 +186,7 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
         }
         Preconditions.checkArgument( (value != null) || type.isNullable() );
         Preconditions.checkArgument( polyType != PolyType.ANY );
+        this.valueKey = valueKey( value, type );
         this.digest = computeDigest( RexDigestIncludeType.OPTIONAL );
     }
 
@@ -189,6 +195,7 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
         this.value = value;
         this.type = Objects.requireNonNull( type );
         this.polyType = Objects.requireNonNull( polyType );
+        this.valueKey = valueKey( value, type );
         this.digest = computeDigest( RexDigestIncludeType.OPTIONAL );
     }
 
@@ -517,8 +524,14 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
     }
 
 
-    private static boolean equals( Object o1, Object o2 ) {
-        return Objects.equals( o1, o2 );
+    private static Object valueKey( PolyValue value, AlgDataType type ) {
+        if ( type.getPolyType() != PolyType.DOCUMENT || value == null || !(value.isNumber() || value.isList() || value.isDocument()) ) {
+            return value;
+        }
+        // BSON operators can observe the numeric type, including inside arrays and documents.
+        // An unsupported representation must keep its own expression register.
+        PlanKey key = PlanKey.of( value ).orElse( null );
+        return key != null ? key : new Object();
     }
 
 
@@ -613,14 +626,12 @@ public class RexLiteral extends RexNode implements Comparable<RexLiteral> {
 
 
     public boolean equals( Object obj ) {
-        return (obj instanceof RexLiteral)
-                && equals( ((RexLiteral) obj).value, value )
-                && equals( ((RexLiteral) obj).type, type );
+        return obj instanceof RexLiteral other && type.equals( other.type ) && Objects.equals( valueKey, other.valueKey );
     }
 
 
     public int hashCode() {
-        return Objects.hash( value, type );
+        return Objects.hash( valueKey, type );
     }
 
 
