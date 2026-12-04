@@ -110,6 +110,9 @@ public class CastTest {
                         SELECT CAST(CASE WHEN id = 1 THEN '😀' ELSE '😁' END AS VARCHAR(1))
                         FROM unicode_cast WHERE id IN (1, 2) ORDER BY id
                         """ ), List.of( new Object[]{ "😀" }, new Object[]{ "😁" } ) );
+                sql.executeUpdate( "INSERT INTO unicode_cast VALUES (6, '\n😀x'), (7, '')" );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT CAST(label AS VARCHAR(2)) FROM unicode_cast WHERE id >= 5 ORDER BY id" ),
+                        List.of( new Object[]{ null }, new Object[]{ "\n😀" }, new Object[]{ "" } ) );
             } finally {
                 sql.executeUpdate( "DROP TABLE unicode_cast" );
             }
@@ -147,6 +150,13 @@ public class CastTest {
                         assertFalse( rows.next(), "Different final characters must not compare equal" );
                     }
                 }
+                String prefix = "😀".repeat( 16385 );
+                try ( PreparedStatement insert = jdbc.getConnection().prepareStatement( "INSERT INTO wide_cast (id, s) VALUES (2, ?)" ) ) {
+                    insert.setString( 1, prefix + "x" );
+                    insert.executeUpdate();
+                }
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT CAST(s AS VARCHAR(16385)) FROM wide_cast WHERE id = 2" ),
+                        List.<Object[]>of( new Object[]{ prefix } ) );
             } finally {
                 sql.executeUpdate( "DROP TABLE wide_cast" );
             }
