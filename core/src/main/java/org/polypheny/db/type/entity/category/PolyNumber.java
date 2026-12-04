@@ -122,10 +122,24 @@ public abstract class PolyNumber extends PolyValue {
         if ( isIntegral() ) {
             return Long.hashCode( longValue() );
         }
-        if ( nonFiniteRank() != 0 ) {
-            return Double.hashCode( doubleValue() );
+        if ( isApprox() ) {
+            double value = doubleValue();
+            if ( !Double.isFinite( value ) || (type == PolyType.DOUBLE && value != Math.rint( value )) ) {
+                return Double.hashCode( value );
+            }
+            if ( type == PolyType.DOUBLE && Math.abs( value ) <= 0x1.0p53 ) {
+                // In this range each integral double has an exact long representation.
+                return Long.hashCode( (long) value );
+            }
         }
-        BigDecimal value = bigDecimalValue().stripTrailingZeros();
+        BigDecimal decimal = bigDecimalValue();
+        double rounded = decimal.doubleValue();
+        if ( rounded != Math.rint( rounded ) ) {
+            // Equal finite fractions must share the fast DOUBLE hash, including FLOAT's decimal conversion.
+            return Double.hashCode( rounded );
+        }
+        // A decimal fraction can round to an integral double. Use its exact value for the integer test.
+        BigDecimal value = decimal.stripTrailingZeros();
         // Up to 19 integer digits may also occur as BIGINT keys.
         if ( value.scale() <= 0 && (long) value.precision() - value.scale() <= 19 ) {
             return Long.hashCode( value.longValue() );
