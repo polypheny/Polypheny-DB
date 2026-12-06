@@ -71,6 +71,7 @@ import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.config.RuntimeConfig;
+import org.polypheny.db.partition.HashPartitionPruning;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.routing.ColumnDistribution;
 import org.polypheny.db.routing.ColumnDistribution.FullPartition;
@@ -83,6 +84,7 @@ import org.polypheny.db.tools.RoutedAlgBuilder;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.graph.PolyNode;
 import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.mapping.Mappings;
 
@@ -337,6 +339,11 @@ public abstract class BaseRouter implements Router {
 
 
     protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties ) {
+        return handleGraphScan( alg, statement, targetAlloc, excludedPlacements, properties, null );
+    }
+
+
+    protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties, @Nullable PolyNode partitionPattern ) {
         Snapshot snapshot = statement.getTransaction().getSnapshot();
 
         LogicalNamespace namespace = snapshot.getNamespace( alg.entity.namespaceId ).orElseThrow();
@@ -365,7 +372,7 @@ public abstract class BaseRouter implements Router {
 
         // cross-modal?
         if ( namespace.dataModel == DataModel.DOCUMENT || namespace.dataModel == DataModel.RELATIONAL ) {
-            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties );
+            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties, partitionPattern );
         }
 
         throw new GenericRuntimeException( "Error while routing graph query." );
@@ -375,7 +382,7 @@ public abstract class BaseRouter implements Router {
 
 
     @NotNull
-    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties ) {
+    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties, @Nullable PolyNode partitionPattern ) {
         if ( graph.unwrap( SubstitutionGraph.class ).isEmpty() ) {
             throw new GenericRuntimeException( "Error while routing cross-model graph query." );
         }
@@ -398,7 +405,9 @@ public abstract class BaseRouter implements Router {
             } else if ( namespace.dataModel == DataModel.RELATIONAL ) {
                 snapshot.rel().getTable( graph.namespaceId, name.value ).ifPresent( table -> {
                     List<Long> columnIds = graphTableColumns( table, properties, snapshot );
-                    List<Long> partitionIds = snapshot.alloc().getPartitionsFromLogical( table.id ).stream().map( partition -> partition.id ).toList();
+                    List<Long> partitionIds = HashPartitionPruning.matchingPartition( table, name, partitionPattern, columnIds.size(), statement )
+                            .map( List::of )
+                            .orElseGet( () -> snapshot.alloc().getPartitionsFromLogical( table.id ).stream().map( partition -> partition.id ).toList() );
                     ColumnDistribution distribution = new ColumnDistribution( table.id, columnIds, partitionIds, partitionIds, List.of(), snapshot );
                     AlgNode scan = buildJoinedScan( distribution, new RoutingContext( alg.getCluster(), statement, null ) );
                     scans.add( Pair.of( name.value, scan ) );

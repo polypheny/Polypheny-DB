@@ -37,7 +37,7 @@ public class HashPartitionManager extends AbstractPartitionManager {
 
     @Override
     public long getTargetPartitionId( LogicalTable table, PartitionProperty property, String columnValue ) {
-        long hashValue = Math.abs( columnValue.hashCode() );
+        long hashValue = Math.abs( (long) columnValue.hashCode() );
 
         // Get designated HASH partition based on number of internal partitions
         int partitionIndex = (int) (hashValue % property.partitionIds.size());

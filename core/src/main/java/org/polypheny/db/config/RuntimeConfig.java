@@ -159,6 +159,13 @@ public enum RuntimeConfig {
             ConfigType.BOOLEAN,
             "planningGroup" ),
 
+    CROSS_MODEL_PRUNE_TABLE_PARTITIONS(
+            "runtime/crossModelPruneTablePartitions",
+            "Limit a Cypher node match on a table's hash key to the matching partition.",
+            true,
+            ConfigType.BOOLEAN,
+            "planningGroup" ),
+
     TWO_PC_MODE(
             "runtime/twoPcMode",
             "Use two-phase commit protocol for committing queries on data stores.",

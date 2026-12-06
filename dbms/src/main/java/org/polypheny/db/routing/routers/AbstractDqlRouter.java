@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.core.SetOp;
@@ -142,15 +143,23 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
 
     @Override
     public <T extends AlgNode & LpgAlg> AlgNode routeGraph( RoutedAlgBuilder builder, T alg, Statement statement ) {
-        if ( RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean()
-                && alg instanceof LogicalLpgProject project && project.getInput() instanceof LogicalLpgMatch match
-                && match.getInput() instanceof LogicalLpgScan scan && scan.entity instanceof SubstitutionGraph ) {
-            Set<String> properties = requiredNodeProperties( project, match );
-            if ( !properties.isEmpty() ) {
-                AlgNode routedScan = handleGraphScan( scan, statement, null, null, properties );
-                AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
-                builder.push( project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
-                return alg;
+        LogicalLpgProject project = alg instanceof LogicalLpgProject p ? p : null;
+        AlgNode matchInput = project == null ? alg : project.getInput();
+        if ( matchInput instanceof LogicalLpgMatch match && match.getInput() instanceof LogicalLpgScan scan
+                && scan.entity instanceof SubstitutionGraph ) {
+            PolyNode pattern = singleNodePattern( match );
+            if ( pattern != null ) {
+                Set<String> properties = project != null && RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean()
+                        ? requiredNodeProperties( project, pattern ) : Set.of();
+                PolyNode partitionPattern = RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_PARTITIONS.getBoolean()
+                        && !pattern.properties.isEmpty() ? pattern : null;
+                if ( !properties.isEmpty() || partitionPattern != null ) {
+                    AlgNode routedScan = handleGraphScan( scan, statement, null, null, properties, partitionPattern );
+                    // Keep the entire match, including its equality test: different values can share a bucket.
+                    AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
+                    builder.push( project == null ? routedMatch : project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
+                    return alg;
+                }
             }
         }
         if ( alg.getNodeType() == NodeType.JOIN || alg.getNodeType() == NodeType.UNION ) {
@@ -176,17 +185,22 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
     }
 
 
-    /** The matched node may be narrowed only if every consumer reads a known property. */
-    private static Set<String> requiredNodeProperties( LogicalLpgProject project, LogicalLpgMatch match ) {
+    private static @Nullable PolyNode singleNodePattern( LogicalLpgMatch match ) {
         if ( match.getMatches().size() != 1 ) {
-            return Set.of();
+            return null;
         }
         RexCall pattern = match.getMatches().get( 0 );
         if ( pattern.op.getOperatorName() != OperatorName.CYPHER_NODE_MATCH || pattern.operands.size() != 2
                 || !(pattern.operands.get( 0 ) instanceof RexIndexRef graph) || graph.getIndex() != 0
                 || !(pattern.operands.get( 1 ) instanceof RexLiteral literal) || !(literal.value instanceof PolyNode node) ) {
-            return Set.of();
+            return null;
         }
+        return node;
+    }
+
+
+    /** The matched node may be narrowed only if every consumer reads a known property. */
+    private static Set<String> requiredNodeProperties( LogicalLpgProject project, PolyNode node ) {
         Set<String> properties = new HashSet<>();
         for ( RexNode expression : project.getProjects() ) {
             if ( !(expression instanceof RexCall property) || property.op.getOperatorName() != OperatorName.CYPHER_EXTRACT_PROPERTY
