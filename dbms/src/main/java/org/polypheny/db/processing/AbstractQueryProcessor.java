@@ -113,6 +113,7 @@ import org.polypheny.db.monitoring.events.MonitoringType;
 import org.polypheny.db.monitoring.events.PlanFingerprint;
 import org.polypheny.db.monitoring.events.QueryEvent;
 import org.polypheny.db.monitoring.events.StatementEvent;
+import org.polypheny.db.partition.HashPartitionPruning;
 import org.polypheny.db.plan.AlgOptCost;
 import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.plan.AlgPlanner.CannotPlanException;
@@ -224,12 +225,15 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
 
     @Override
     public PolyImplementation prepareQuery( AlgRoot logicalRoot, boolean isRouted, boolean withMonitoring ) {
-        return prepareQuery( logicalRoot, logicalRoot.alg.getCluster().getTypeFactory().builder().build(), isRouted, false, false, withMonitoring );
+        return prepareQuery( logicalRoot, isRouted, false, withMonitoring );
     }
 
 
     @Override
     public PolyImplementation prepareQuery( AlgRoot logicalRoot, boolean isRouted, boolean isPhysical, boolean withMonitoring ) {
+        if ( isRouted || isPhysical ) {
+            HashPartitionPruning.beforeExplicitPlan( logicalRoot.alg, statement );
+        }
         return prepareQuery( logicalRoot, logicalRoot.alg.getCluster().getTypeFactory().builder().build(), isRouted, isPhysical, false, withMonitoring );
     }
 

@@ -74,6 +74,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.snapshot.Snapshot;
+import org.polypheny.db.partition.HashPartitionPruning;
 import org.polypheny.db.partition.PartitionManager;
 import org.polypheny.db.partition.PartitionManagerFactory;
 import org.polypheny.db.partition.properties.PartitionProperty;
@@ -144,6 +145,7 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
         // Essentially gets a list of all stores where this table resides
         List<AllocationPlacement> pkPlacements = catalog.getSnapshot().alloc().getPlacementsOfColumn( pkColumn.id );
         PartitionProperty property = catalog.getSnapshot().alloc().getPartitionProperty( table.id ).orElseThrow();
+        HashPartitionPruning.beforeWrite( modify, table, property, columns, statement );
 
         if ( property.isPartitioned && log.isDebugEnabled() ) {
             log.debug( "\nListing all relevant stores for table: '{}' and all partitions: {}", table.name, property.partitionGroupIds );

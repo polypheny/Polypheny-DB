@@ -118,6 +118,7 @@ import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.monitoring.events.DdlEvent;
 import org.polypheny.db.monitoring.events.MonitoringType;
 import org.polypheny.db.monitoring.events.StatementEvent;
+import org.polypheny.db.partition.HashPartitionPruning;
 import org.polypheny.db.partition.PartitionManager;
 import org.polypheny.db.partition.PartitionManagerFactory;
 import org.polypheny.db.partition.properties.PartitionProperty;
@@ -3426,6 +3427,9 @@ public class DdlManagerImpl extends DdlManager {
         LogicalColumn logicalColumn = catalog.getSnapshot().rel().getColumn( table.id, columnName ).orElseThrow();
 
         checkValidType( type );
+        catalog.getSnapshot().alloc().getPartitionProperty( table.id )
+                .filter( property -> property.partitionColumnId == logicalColumn.id )
+                .ifPresent( HashPartitionPruning::invalidate );
 
         catalog.getLogicalRel( table.namespaceId ).setColumnType(
                 logicalColumn.id,
@@ -4675,6 +4679,13 @@ public class DdlManagerImpl extends DdlManager {
         LogicalTable unPartitionedTable = partitionInfo.table;
         LogicalColumn partitionColumn = snapshot.rel().getColumn( partitionInfo.table.id, partitionInfo.columnName ).orElseThrow();
 
+        // Only a redistribution of all existing rows establishes their hash placement.
+        boolean certifyHashLayout = stores == null && result.right.partitionType == PartitionType.HASH
+                && partitionColumn.type == PolyType.VARCHAR && partitionColumn.collectionsType == null;
+        if ( certifyHashLayout ) {
+            HashPartitionPruning.beginRedistribution( result.right );
+        }
+
         // Update catalog table
         catalog.getAllocRel( partitionInfo.table.namespaceId ).addPartitionProperty(
                 partitionInfo.table.id,
@@ -4779,6 +4790,9 @@ public class DdlManagerImpl extends DdlManager {
             catalog.updateSnapshot();
             // Reset plan cache implementation cache & routing cache
             statement.getQueryProcessor().resetCaches();
+            if ( certifyHashLayout ) {
+                HashPartitionPruning.finishRedistribution( result.right );
+            }
         } );
 
     }
