@@ -41,6 +41,7 @@ import org.polypheny.db.plan.AlgOptRuleCall;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexProgram;
 import org.polypheny.db.rex.RexProgramBuilder;
+import org.polypheny.db.schema.trait.ModelTraitDef;
 import org.polypheny.db.tools.AlgBuilderFactory;
 
 
@@ -72,7 +73,7 @@ public class EnumerableFilterToCalcRule extends AlgOptRule {
         programBuilder.addCondition( filter.getCondition() );
         final RexProgram program = programBuilder.getProgram();
 
-        final EnumerableCalc calc = EnumerableCalc.create( input, program );
+        final EnumerableCalc calc = EnumerableCalc.create( input, program, filter.getTraitSet().getTrait( ModelTraitDef.INSTANCE ) );
         call.transformTo( calc );
     }
 

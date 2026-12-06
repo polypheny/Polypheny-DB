@@ -68,6 +68,7 @@ import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexProgram;
 import org.polypheny.db.rex.RexSimplify;
 import org.polypheny.db.rex.RexUtil;
+import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.schema.trait.ModelTraitDef;
 import org.polypheny.db.util.BuiltInMethod;
 import org.polypheny.db.util.Conformance;
@@ -106,13 +107,19 @@ public class EnumerableCalc extends Calc implements EnumerableAlg {
      * Creates an EnumerableCalc.
      */
     public static EnumerableCalc create( final AlgNode input, final RexProgram program ) {
+        return create( input, program, input.getTraitSet().getTrait( ModelTraitDef.INSTANCE ) );
+    }
+
+
+    /** A scalar Cypher operator can produce graph-query rows directly from a relational input. */
+    static EnumerableCalc create( final AlgNode input, final RexProgram program, ModelTrait outputModel ) {
         final AlgCluster cluster = input.getCluster();
         final AlgMetadataQuery mq = cluster.getMetadataQuery();
         final AlgTraitSet traitSet = cluster.traitSet()
                 .replace( EnumerableConvention.INSTANCE )
                 .replaceIfs( AlgCollationTraitDef.INSTANCE, () -> AlgMdCollation.calc( mq, input, program ) )
                 .replaceIf( AlgDistributionTraitDef.INSTANCE, () -> AlgMdDistribution.calc( mq, input, program ) )
-                .replaceIf( ModelTraitDef.INSTANCE, () -> input.getTraitSet().getTrait( ModelTraitDef.INSTANCE ) );
+                .replaceIf( ModelTraitDef.INSTANCE, () -> outputModel );
         return new EnumerableCalc( cluster, traitSet, input, program );
     }
 

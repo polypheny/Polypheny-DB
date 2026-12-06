@@ -29,6 +29,7 @@ import org.polypheny.db.algebra.polyalg.parser.nodes.PolyAlgExpressionExtension;
 import org.polypheny.db.algebra.polyalg.parser.nodes.PolyAlgExpressionExtension.ExtensionType;
 import org.polypheny.db.algebra.core.CorrelationId;
 import org.polypheny.db.rex.RexLocalRef;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.type.entity.numerical.PolyDouble;
@@ -416,14 +417,36 @@ PolyValue SpecialPolyValue() :
     {return value;}
 }
 
+void GraphProperties(Map<PolyString, PolyValue> properties) :
+{
+    Token key;
+    PolyValue value;
+}
+{
+    <LCURL> [
+        key = <IDENTIFIER> <EQUALS> value = GraphPropertyValue() {properties.put(PolyString.of(key.image), value);}
+        (<SEP> key = <IDENTIFIER> <EQUALS> value = GraphPropertyValue() {properties.put(PolyString.of(key.image), value);})*
+    ] <RCURL>
+}
+
+PolyValue GraphPropertyValue() :
+{
+    Token t;
+}
+{
+      <NULL> {return PolyNull.NULL;}
+    | t = <IDENTIFIER> {return new PolyString(t.image);}
+    | t = <UNSIGNED_INT> {return new PolyInteger(Integer.parseInt(t.image));}
+    | t = <UNSIGNED_DECIMAL> {return new PolyDouble(Double.parseDouble(t.image));}
+    | t = <QUOTED> {return new PolyString(t.image.substring(1, t.image.length() - 1));}
+}
+
 PolyValue PolyNode() :
 {
     Token t;
     Map<PolyString, PolyValue> properties = new HashMap<>();
     PolyString name = null;
     List<PolyString> labels = new ArrayList<>();
-    Token key = null;
-    PolyValue value = null;
 }
 {
     <LPAR>
@@ -433,30 +456,7 @@ PolyValue PolyNode() :
             t = <IDENTIFIER> {labels.add(new PolyString( t.image ));}
         )*
 
-        [<LCURL>[
-                key = <IDENTIFIER> <EQUALS> (
-                    t = <IDENTIFIER> {value = new PolyString(t.image);}
-                    |
-                    t = <UNSIGNED_INT> {value = new PolyInteger(Integer.parseInt(t.image));}
-                    |
-                    t = <UNSIGNED_DECIMAL> {value = new PolyDouble(Double.parseDouble(t.image));}
-                    |
-                    t = <QUOTED> {value = new PolyString(t.image.substring(1, t.image.length() - 1));}
-                )
-                {properties.put(new PolyString( key.image ), value);}
-                ( <SEP>
-                    key = <IDENTIFIER> <EQUALS> (
-                        t = <IDENTIFIER> {value = new PolyString(t.image);}
-                        |
-                        t = <UNSIGNED_INT> {value = new PolyInteger(Integer.parseInt(t.image));}
-                        |
-                        t = <UNSIGNED_DECIMAL> {value = new PolyDouble(Double.parseDouble(t.image));}
-                        |
-                        t = <QUOTED> {value = new PolyString(t.image.substring(1, t.image.length() - 1));}
-                    )
-                    {properties.put(new PolyString( key.image ), value);}
-                )*
-        ]<RCURL>]
+        [GraphProperties(properties)]
     <RPAR>
     {return new PolyNode(PolyDictionary.ofDict(properties), labels, name);}
 }
@@ -486,8 +486,6 @@ Quadruple<PolyDictionary, List<PolyString>, PolyString, EdgeDirection> PolyEdge(
     Map<PolyString, PolyValue> properties = new HashMap<>();
     PolyString name = null;
     List<PolyString> labels = new ArrayList<>();
-    Token key = null;
-    PolyValue value = null;
     EdgeDirection dir = EdgeDirection.NONE;
 }
 {
@@ -501,30 +499,7 @@ Quadruple<PolyDictionary, List<PolyString>, PolyString, EdgeDirection> PolyEdge(
                 t = <IDENTIFIER> {labels.add(new PolyString( t.image ));}
             )*
 
-            [<LCURL>[
-                    key = <IDENTIFIER> <EQUALS> (
-                        t = <IDENTIFIER> {value = new PolyString(t.image);}
-                        |
-                        t = <UNSIGNED_INT> {value = new PolyInteger(Integer.parseInt(t.image));}
-                        |
-                        t = <UNSIGNED_DECIMAL> {value = new PolyDouble(Double.parseDouble(t.image));}
-                        |
-                        t = <QUOTED> {value = new PolyString(t.image.substring(1, t.image.length() - 1));}
-                    )
-                    {properties.put(new PolyString( key.image ), value);}
-                    ( <SEP>
-                        key = <IDENTIFIER> <EQUALS> (
-                            t = <IDENTIFIER> {value = new PolyString(t.image);}
-                            |
-                            t = <UNSIGNED_INT> {value = new PolyInteger(Integer.parseInt(t.image));}
-                            |
-                            t = <UNSIGNED_DECIMAL> {value = new PolyDouble(Double.parseDouble(t.image));}
-                            |
-                            t = <QUOTED> {value = new PolyString(t.image.substring(1, t.image.length() - 1));}
-                        )
-                        {properties.put(new PolyString( key.image ), value);}
-                    )*
-            ]<RCURL>]
+            [GraphProperties(properties)]
         <RBRACK>
     ]
     <MINUS> [<GT> {dir = EdgeDirection.LEFT_TO_RIGHT;}]

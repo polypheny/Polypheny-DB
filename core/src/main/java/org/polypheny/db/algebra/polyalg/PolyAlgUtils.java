@@ -566,7 +566,7 @@ public class PolyAlgUtils {
 
 
         private String visitPolyValue( PolyValue value ) {
-            if ( value == null ) {
+            if ( value == null || value.isNull() ) {
                 return null;
             } else if ( value.isNode() ) {
                 return visitPolyNode( value.asNode(), true );
@@ -668,7 +668,7 @@ public class PolyAlgUtils {
             List<String> propsList = new ArrayList<>();
             for ( Entry<PolyString, PolyValue> entry : dict.map.entrySet() ) {
                 PolyValue value = entry.getValue();
-                String valueStr = visitPolyValue( value );
+                String valueStr = value == null || value.isNull() ? "null" : visitPolyValue( value );
                 if ( valueStr == null ) {
                     valueStr = switch ( value.type ) {
                         case VARCHAR, CHAR, TEXT -> value.asString().toTypedString( false );

@@ -38,6 +38,7 @@ import org.polypheny.db.algebra.core.lpg.LpgAlg;
 import org.polypheny.db.algebra.core.lpg.LpgAlg.NodeType;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgFilter;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgProject;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
@@ -52,17 +53,21 @@ import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.config.RuntimeConfig;
+import org.polypheny.db.languages.OperatorRegistry;
+import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexCall;
 import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.routing.Router;
 import org.polypheny.db.routing.RoutingContext;
 import org.polypheny.db.schema.trait.ModelTrait;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.tools.RoutedAlgBuilder;
 import org.polypheny.db.transaction.Statement;
+import org.polypheny.db.type.PolyTypeUtil;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.graph.PolyNode;
 
@@ -149,12 +154,25 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
                 && scan.entity instanceof SubstitutionGraph ) {
             PolyNode pattern = singleNodePattern( match );
             if ( pattern != null ) {
-                Set<String> properties = project != null && RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean()
-                        ? requiredNodeProperties( project, pattern ) : Set.of();
+                boolean pruneColumns = RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean();
+                boolean elideGraph = RuntimeConfig.CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION.getBoolean();
+                List<String> projected = project != null && (pruneColumns || elideGraph) ? projectedNodeProperties( project ) : List.of();
+                Set<String> properties = new HashSet<>();
+                if ( pruneColumns && !projected.isEmpty() ) {
+                    properties.addAll( projected );
+                    pattern.properties.keySet().forEach( key -> properties.add( key.value ) );
+                }
                 PolyNode partitionPattern = RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_PARTITIONS.getBoolean()
                         && !pattern.properties.isEmpty() ? pattern : null;
-                if ( !properties.isEmpty() || partitionPattern != null ) {
+                if ( !properties.isEmpty() || partitionPattern != null || (elideGraph && !projected.isEmpty()) ) {
                     AlgNode routedScan = handleGraphScan( scan, statement, null, null, properties, partitionPattern );
+                    if ( elideGraph && !projected.isEmpty() && routedScan instanceof LogicalTransformer view ) {
+                        AlgNode scalars = projectTableProperties( project, projected, pattern, view );
+                        if ( scalars != null ) {
+                            builder.push( scalars );
+                            return alg;
+                        }
+                    }
                     // Keep the entire match, including its equality test: different values can share a bucket.
                     AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
                     builder.push( project == null ? routedMatch : project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
@@ -199,19 +217,61 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
     }
 
 
-    /** The matched node may be narrowed only if every consumer reads a known property. */
-    private static Set<String> requiredNodeProperties( LogicalLpgProject project, PolyNode node ) {
-        Set<String> properties = new HashSet<>();
+    /** Returns the property keys in result order, including repeated projections and aliases. */
+    private static List<String> projectedNodeProperties( LogicalLpgProject project ) {
+        List<String> keys = new ArrayList<>();
         for ( RexNode expression : project.getProjects() ) {
             if ( !(expression instanceof RexCall property) || property.op.getOperatorName() != OperatorName.CYPHER_EXTRACT_PROPERTY
                     || property.operands.size() != 2 || !(property.operands.get( 0 ) instanceof RexIndexRef ref) || ref.getIndex() != 0
-                    || !(property.operands.get( 1 ) instanceof RexLiteral key) || !(key.value instanceof PolyString name) ) {
-                return Set.of();
+                    || !(property.operands.get( 1 ) instanceof RexLiteral key) || !(key.value instanceof PolyString name) || name.value == null ) {
+                return List.of();
             }
-            properties.add( name.value );
+            keys.add( name.value );
         }
-        node.properties.keySet().forEach( key -> properties.add( key.value ) );
-        return properties;
+        return keys;
+    }
+
+
+    /** Fuses table-to-node construction, a single node match and scalar property extraction on the same row. */
+    private static @Nullable AlgNode projectTableProperties( LogicalLpgProject project, List<String> keys, PolyNode pattern, LogicalTransformer view ) {
+        if ( !view.isCrossModel || view.inModelTrait != ModelTrait.RELATIONAL || view.outModelTrait != ModelTrait.GRAPH
+                || view.getInputs().size() != 1 || pattern.labels.size() != 1 || !pattern.labels.get( 0 ).value.equals( view.names.get( 0 ) ) ) {
+            return null;
+        }
+        AlgNode rows = view.getInput( 0 );
+        List<String> fields = rows.getTupleType().getFieldNames();
+        // The legacy one-column mapping stringifies its scalar rather than copying typed cells into the property map.
+        // A structured column can also expand into multiple fields during relational flattening.
+        if ( fields.size() < 2 || !PolyTypeUtil.isFlat( rows.getTupleType() ) ) {
+            return null;
+        }
+        RexBuilder rex = project.getCluster().getRexBuilder();
+        QueryLanguage cypher = QueryLanguage.from( "cypher" );
+        List<RexNode> conditions = new ArrayList<>();
+        for ( var entry : pattern.properties.entrySet() ) {
+            int index = fields.indexOf( entry.getKey().value );
+            var value = entry.getValue();
+            if ( index < 0 || value == null || value.isNull() ) {
+                // Node property equality rejects a missing or null operand.
+                conditions.add( rex.makeLiteral( false ) );
+            } else if ( value.isString() || value.isNumber() || value.isBoolean() ) {
+                RexNode field = rex.makeInputRef( rows, index );
+                conditions.add( rex.makeCall( OperatorRegistry.get( cypher, OperatorName.CYPHER_EQUALS ), field, rex.makeLiteral( value ) ) );
+            } else {
+                return null;
+            }
+        }
+        // Keep Cypher comparison and its null handling at the coordinator. The source may have a different collation.
+        if ( !conditions.isEmpty() ) {
+            rows = new LogicalLpgFilter( project.getCluster(), project.getTraitSet(), rows, RexUtil.composeConjunction( rex, conditions ) );
+        }
+        List<RexNode> scalars = new ArrayList<>();
+        for ( int i = 0; i < keys.size(); i++ ) {
+            int index = fields.indexOf( keys.get( i ) );
+            RexNode field = index < 0 ? rex.constantNull() : rex.makeInputRef( rows, index );
+            scalars.add( rex.makeCall( project.getProjects().get( i ).getType(), OperatorRegistry.get( cypher, OperatorName.CYPHER_PROPERTY_VALUE ), List.of( field ) ) );
+        }
+        return new LogicalLpgProject( project.getCluster(), project.getTraitSet(), rows, scalars, project.getNames() );
     }
 
 

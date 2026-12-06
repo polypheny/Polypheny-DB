@@ -46,6 +46,7 @@ import org.polypheny.db.algebra.core.lpg.LpgSort;
 import org.polypheny.db.algebra.core.lpg.LpgUnwind;
 import org.polypheny.db.algebra.core.lpg.LpgValues;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
+import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.Convention;
 import org.polypheny.db.plan.volcano.AlgSubset;
@@ -71,7 +72,8 @@ public interface NeoGraphRules {
     };
 
     static boolean supports( LpgProject r ) {
-        if ( containsSort( r.getInput() ) ) {
+        // A scalar operator over a table-backed graph may consume relational rows without opening a native graph.
+        if ( r.getInput().getModel() != DataModel.GRAPH || containsSort( r.getInput() ) ) {
             return false;
         }
         NeoSupportVisitor visitor = new NeoSupportVisitor( true );
@@ -86,7 +88,7 @@ public interface NeoGraphRules {
     }
 
     static boolean supports( LpgFilter r ) {
-        if ( containsSort( r.getInput() ) || needsGraphValueDecoding( r.getCondition().getType().getPolyType() ) ) {
+        if ( r.getInput().getModel() != DataModel.GRAPH || containsSort( r.getInput() ) || needsGraphValueDecoding( r.getCondition().getType().getPolyType() ) ) {
             return false;
         }
         NeoSupportVisitor visitor = new NeoSupportVisitor( true );
