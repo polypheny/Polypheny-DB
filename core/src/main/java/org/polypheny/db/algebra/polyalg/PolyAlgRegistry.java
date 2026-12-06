@@ -298,6 +298,7 @@ public class PolyAlgRegistry {
                 .creator( LogicalLpgScan::create ).model( DataModel.GRAPH )
                 .opName( "LPG_SCAN" ).numInputs( 0 ).opTags( logAllTags )
                 .param( Parameter.builder().name( "entity" ).type( ParamType.ENTITY ).build() )
+                .param( Parameter.builder().name( "nodesOnly" ).type( ParamType.BOOLEAN ).simpleType( SimpleType.HIDDEN ).defaultValue( BooleanArg.FALSE ).build() )
                 .build() );
         declarations.put( LogicalLpgMatch.class, PolyAlgDeclaration.builder()
                 .creator( LogicalLpgMatch::create ).model( DataModel.GRAPH )

@@ -126,7 +126,7 @@ public final class PlanKeys {
             attributes( LogicalDocumentUnwind.class, node -> Arrays.asList( node.path, node.preserveNullAndEmptyArrays, node.includeArrayIndex ) ),
             attributes( LogicalDocumentTransformer.class, PlanKeys::transform ),
 
-            attributes( LogicalLpgScan.class, node -> List.of( entity( node.entity ) ) ),
+            attributes( LogicalLpgScan.class, node -> List.of( entity( node.entity ), node.isNodesOnly() ) ),
             attributes( LogicalLpgMatch.class, node -> List.of( node.getNames(), node.getMatches(), node.isEnumerableOnly() ) ),
             attributes( LogicalLpgJoin.class, node -> List.of( node.getCondition(), node.getVariablesSet(), node.getJoinType() ) ),
             attributes( LogicalLpgShortestPathJoin.class, node -> List.of( node.getCondition(), node.isOptional(), node.getPathColumns(), node.getGroupColumns(), node.getAllTies() ) ),

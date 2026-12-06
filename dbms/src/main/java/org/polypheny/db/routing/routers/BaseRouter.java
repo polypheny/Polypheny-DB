@@ -28,6 +28,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.NotImplementedException;
@@ -331,6 +332,11 @@ public abstract class BaseRouter implements Router {
 
 
     public AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements ) {
+        return handleGraphScan( alg, statement, targetAlloc, excludedPlacements, Set.of() );
+    }
+
+
+    protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties ) {
         Snapshot snapshot = statement.getTransaction().getSnapshot();
 
         LogicalNamespace namespace = snapshot.getNamespace( alg.entity.namespaceId ).orElseThrow();
@@ -339,7 +345,7 @@ public abstract class BaseRouter implements Router {
 
         List<AllocationPlacement> placements = snapshot.alloc().getPlacementsFromLogical( graph.id ).stream().filter( p -> excludedPlacements == null || !excludedPlacements.contains( p.id ) ).toList();
         if ( targetAlloc != null ) {
-            return new LogicalLpgScan( alg.getCluster(), alg.getTraitSet(), targetAlloc, alg.getTupleType() );
+            return new LogicalLpgScan( alg.getCluster(), alg.getTraitSet(), targetAlloc, alg.getTupleType(), alg.isNodesOnly() );
         }
 
         for ( AllocationPlacement placement : placements ) {
@@ -354,12 +360,12 @@ public abstract class BaseRouter implements Router {
             AllocationEntity entity = optEntity.orElseThrow();
 
             // a native placement was used, we go with that
-            return new LogicalLpgScan( alg.getCluster(), alg.getTraitSet(), entity, alg.getTupleType() );
+            return new LogicalLpgScan( alg.getCluster(), alg.getTraitSet(), entity, alg.getTupleType(), alg.isNodesOnly() );
         }
 
         // cross-modal?
         if ( namespace.dataModel == DataModel.DOCUMENT || namespace.dataModel == DataModel.RELATIONAL ) {
-            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot );
+            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties );
         }
 
         throw new GenericRuntimeException( "Error while routing graph query." );
@@ -369,7 +375,7 @@ public abstract class BaseRouter implements Router {
 
 
     @NotNull
-    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot ) {
+    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties ) {
         if ( graph.unwrap( SubstitutionGraph.class ).isEmpty() ) {
             throw new GenericRuntimeException( "Error while routing cross-model graph query." );
         }
@@ -391,7 +397,7 @@ public abstract class BaseRouter implements Router {
                 } );
             } else if ( namespace.dataModel == DataModel.RELATIONAL ) {
                 snapshot.rel().getTable( graph.namespaceId, name.value ).ifPresent( table -> {
-                    List<Long> columnIds = snapshot.rel().getColumns( table.id ).stream().map( column -> column.id ).toList();
+                    List<Long> columnIds = graphTableColumns( table, properties, snapshot );
                     List<Long> partitionIds = snapshot.alloc().getPartitionsFromLogical( table.id ).stream().map( partition -> partition.id ).toList();
                     ColumnDistribution distribution = new ColumnDistribution( table.id, columnIds, partitionIds, partitionIds, List.of(), snapshot );
                     AlgNode scan = buildJoinedScan( distribution, new RoutingContext( alg.getCluster(), statement, null ) );
@@ -401,6 +407,24 @@ public abstract class BaseRouter implements Router {
         }
 
         return new LogicalTransformer( alg.getCluster(), alg.getTraitSet(), Pair.right( scans ), Pair.left( scans ), namespace.dataModel.getModelTrait(), ModelTrait.GRAPH, GraphType.of(), true );
+    }
+
+
+    private static List<Long> graphTableColumns( LogicalTable table, Set<String> properties, Snapshot snapshot ) {
+        List<LogicalColumn> columns = snapshot.rel().getColumns( table.id );
+        if ( properties.isEmpty() || table.primaryKey == null ) {
+            return columns.stream().map( column -> column.id ).toList();
+        }
+        // All vertical fragments carry the key. It joins split properties and preserves a row for missing properties.
+        List<Long> primaryKey = snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds;
+        List<Long> required = columns.stream().filter( c -> primaryKey.contains( c.id ) || properties.contains( c.name ) ).map( c -> c.id ).toList();
+        if ( required.size() == 1 && columns.size() > 1 ) {
+            // The one-field table-to-node conversion has its own scalar mapping. For an originally wider
+            // table retain a companion on the same fragment as the (sole) primary key to keep typed properties.
+            long key = required.get( 0 );
+            return List.of( key, columns.stream().filter( c -> c.id != key ).findFirst().orElseThrow().id );
+        }
+        return required;
     }
 
 

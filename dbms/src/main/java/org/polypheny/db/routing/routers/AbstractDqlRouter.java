@@ -20,8 +20,10 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.algebra.AlgNode;
@@ -35,16 +37,25 @@ import org.polypheny.db.algebra.core.lpg.LpgAlg;
 import org.polypheny.db.algebra.core.lpg.LpgAlg.NodeType;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgProject;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelModify;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.GraphType;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.DataModel;
+import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.rex.RexBuilder;
+import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexIndexRef;
+import org.polypheny.db.rex.RexLiteral;
+import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.routing.Router;
 import org.polypheny.db.routing.RoutingContext;
 import org.polypheny.db.schema.trait.ModelTrait;
@@ -52,6 +63,7 @@ import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.tools.RoutedAlgBuilder;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.graph.PolyNode;
 
 
 /**
@@ -130,6 +142,17 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
 
     @Override
     public <T extends AlgNode & LpgAlg> AlgNode routeGraph( RoutedAlgBuilder builder, T alg, Statement statement ) {
+        if ( RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean()
+                && alg instanceof LogicalLpgProject project && project.getInput() instanceof LogicalLpgMatch match
+                && match.getInput() instanceof LogicalLpgScan scan && scan.entity instanceof SubstitutionGraph ) {
+            Set<String> properties = requiredNodeProperties( project, match );
+            if ( !properties.isEmpty() ) {
+                AlgNode routedScan = handleGraphScan( scan, statement, null, null, properties );
+                AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
+                builder.push( project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
+                return alg;
+            }
+        }
         if ( alg.getNodeType() == NodeType.JOIN || alg.getNodeType() == NodeType.UNION ) {
             for ( int i = 0; i < alg.getInputs().size(); i++ ) {
                 AlgNode input = routeGraph( builder, (AlgNode & LpgAlg) alg.getInput( i ), statement );
@@ -150,6 +173,31 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
             return alg;
         }
         throw new UnsupportedOperationException();
+    }
+
+
+    /** The matched node may be narrowed only if every consumer reads a known property. */
+    private static Set<String> requiredNodeProperties( LogicalLpgProject project, LogicalLpgMatch match ) {
+        if ( match.getMatches().size() != 1 ) {
+            return Set.of();
+        }
+        RexCall pattern = match.getMatches().get( 0 );
+        if ( pattern.op.getOperatorName() != OperatorName.CYPHER_NODE_MATCH || pattern.operands.size() != 2
+                || !(pattern.operands.get( 0 ) instanceof RexIndexRef graph) || graph.getIndex() != 0
+                || !(pattern.operands.get( 1 ) instanceof RexLiteral literal) || !(literal.value instanceof PolyNode node) ) {
+            return Set.of();
+        }
+        Set<String> properties = new HashSet<>();
+        for ( RexNode expression : project.getProjects() ) {
+            if ( !(expression instanceof RexCall property) || property.op.getOperatorName() != OperatorName.CYPHER_EXTRACT_PROPERTY
+                    || property.operands.size() != 2 || !(property.operands.get( 0 ) instanceof RexIndexRef ref) || ref.getIndex() != 0
+                    || !(property.operands.get( 1 ) instanceof RexLiteral key) || !(key.value instanceof PolyString name) ) {
+                return Set.of();
+            }
+            properties.add( name.value );
+        }
+        node.properties.keySet().forEach( key -> properties.add( key.value ) );
+        return properties;
     }
 
 
@@ -237,7 +285,7 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
         AlgBuilder algBuilder = AlgBuilder.create( context.getStatement() );
         RexBuilder rexBuilder = algBuilder.getRexBuilder();
 
-        algBuilder.lpgScan( logicalTable.id );
+        algBuilder.lpgScan( logicalTable.id, RuntimeConfig.CROSS_MODEL_PRUNE_GRAPH_EDGES.getBoolean() );
         algBuilder.lpgMatch( List.of( algBuilder.lpgNodeMatch( List.of( PolyString.of( logicalTable.name ) ) ) ), List.of( PolyString.of( "n" ) ) );
         algBuilder.lpgProject(
                 List.of( rexBuilder.makeToJson( rexBuilder.makeLpgGetId() ), rexBuilder.makeToJson( rexBuilder.makeLpgPropertiesExtract() ), rexBuilder.makeLpgLabels() ),

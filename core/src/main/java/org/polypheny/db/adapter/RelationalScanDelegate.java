@@ -48,6 +48,12 @@ public class RelationalScanDelegate implements Scannable {
 
 
     @Override
+    public AlgNode getGraphNodeScan( long allocId, AlgBuilder builder ) {
+        return Scannable.getGraphScanSubstitute( scannable, allocId, builder, true );
+    }
+
+
+    @Override
     public AlgNode getDocumentScan( long allocId, AlgBuilder builder ) {
         return Scannable.getDocumentScanSubstitute( scannable, allocId, builder );
     }
