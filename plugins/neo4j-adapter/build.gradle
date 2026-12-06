@@ -10,6 +10,7 @@ dependencies {
 
 
     // --- Test Compile ---
+    testImplementation project(":core")
     testImplementation project(path: ":core", configuration: "tests")
 
 }
@@ -53,7 +54,6 @@ delombok {
  * Tests
  */
 test {
-    include "**/MongoAdapterTest.class"
     maxHeapSize = "2g" // Increase heap size (default is 512MB)
 }
 

@@ -390,6 +390,12 @@ public class CypherFunctions {
         } else {
             throw new GenericRuntimeException( "Property access requires a map, node, relationship, or temporal value." );
         }
+        return propertyValue( value );
+    }
+
+
+    /** Exposes a stored property as a Cypher value, including its null representation. */
+    public static PolyValue propertyValue( PolyValue value ) {
         return isNull( value ) ? null : value;
     }
 

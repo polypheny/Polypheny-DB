@@ -1770,6 +1770,7 @@ public enum OperatorName {
     CYPHER_PATHS_DISJOINT( LangFunctionOperator.class ),
 
     CYPHER_EXTRACT_PROPERTY( LangFunctionOperator.class ),
+    CYPHER_PROPERTY_VALUE( LangFunctionOperator.class ),
 
     CYPHER_EXTRACT_ID( LangFunctionOperator.class ),
 

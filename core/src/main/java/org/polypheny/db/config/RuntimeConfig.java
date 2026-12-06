@@ -159,6 +159,13 @@ public enum RuntimeConfig {
             ConfigType.BOOLEAN,
             "planningGroup" ),
 
+    CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION(
+            "runtime/crossModelElideGraphMaterialization",
+            "Evaluate scalar Cypher property reads directly on the rows of a table-backed graph.",
+            true,
+            ConfigType.BOOLEAN,
+            "planningGroup" ),
+
     CROSS_MODEL_PRUNE_TABLE_PARTITIONS(
             "runtime/crossModelPruneTablePartitions",
             "Limit a Cypher node match on a table's hash key to the matching partition.",

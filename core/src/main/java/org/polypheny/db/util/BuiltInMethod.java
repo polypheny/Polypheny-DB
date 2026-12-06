@@ -615,6 +615,7 @@ public enum BuiltInMethod {
     CYPHER_EXTRACT_FROM_PATH( CypherFunctions.class, "extractFrom", PolyPath.class, PolyString.class ),
     CYPHER_PATHS_DISJOINT( CypherFunctions.class, "pathsDisjoint", PolyPath.class, PolyPath.class ),
     CYPHER_EXTRACT_PROPERTY( CypherFunctions.class, "extractProperty", PolyValue.class, PolyString.class ),
+    CYPHER_PROPERTY_VALUE( CypherFunctions.class, "propertyValue", PolyValue.class ),
     CYPHER_EXTRACT_PROPERTIES( CypherFunctions.class, "extractProperties", GraphPropertyHolder.class ),
     CYPHER_EXTRACT_ID( CypherFunctions.class, "extractId", GraphPropertyHolder.class ),
     CYPHER_MATCH_ELEMENT_ID( CypherFunctions.class, "matchElementId", PolyValue.class, PolyString.class ),

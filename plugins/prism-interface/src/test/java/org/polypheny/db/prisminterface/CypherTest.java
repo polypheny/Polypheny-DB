@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.prisminterface.utils.PolyValueSerializer;
 import org.polypheny.db.type.entity.PolyBinary;
 import org.polypheny.db.type.entity.PolyBoolean;
@@ -132,6 +133,38 @@ class CypherTest {
         try ( PrismConnection connection = new PrismConnection( true ) ) {
             connection.execute( Catalog.DEFAULT_NAMESPACE_NAME, "sql", "DROP NAMESPACE IF EXISTS " + NAMESPACE, 1 );
             connection.execute( Catalog.DEFAULT_NAMESPACE_NAME, "sql", "DROP NAMESPACE IF EXISTS " + WRITE_RETURN_NAMESPACE, 1 );
+        }
+    }
+
+
+    @Test
+    void preservesScalarTableGraphFramesWithMaterializationElision() throws IOException {
+        String namespace = Catalog.DEFAULT_NAMESPACE_NAME;
+        var flag = RuntimeConfig.CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION;
+        boolean initial = flag.getBoolean();
+        try ( PrismConnection connection = new PrismConnection( true, 3 ) ) {
+            connection.execute( namespace, "sql", "CREATE TABLE prism_elision_orders (order_id INTEGER PRIMARY KEY, product_name VARCHAR(20), quantity INTEGER)", 1 );
+            try {
+                connection.execute( namespace, "sql", "INSERT INTO prism_elision_orders VALUES (1, 'Product 1', NULL), (2, 'Product 2', 7)", 1 );
+                String query = "MATCH (n:prism_elision_orders {product_name: 'Product 1'}) "
+                        + "RETURN n.order_id AS order_key, n.product_name AS product, n.quantity AS quantity, n.absent AS missing";
+                List<String> labels = List.of( "order_key", "product", "quantity", "missing" );
+                for ( boolean elide : List.of( false, true ) ) {
+                    flag.setBoolean( elide );
+                    StatementResult result = connection.execute( namespace, "cypher", query, 10 ).getResult();
+                    RelationalFrame page = relationalFrame( result.getFrame(), true, labels );
+                    page.getColumnMetaList().forEach( field -> assertEquals( ProtoPolyType.ANY, field.getTypeMeta().getProtoValueType() ) );
+                    Row row = singleRow( page );
+                    assertEquals( PolyValueSerializer.serialize( PolyInteger.of( 1 ) ), row.getValues( 0 ) );
+                    assertEquals( stringParameter( "Product 1" ), row.getValues( 1 ) );
+                    assertTrue( row.getValues( 2 ).hasNull() );
+                    assertTrue( row.getValues( 3 ).hasNull() );
+                }
+            } finally {
+                connection.execute( namespace, "sql", "DROP TABLE prism_elision_orders", 1 );
+            }
+        } finally {
+            flag.setBoolean( initial );
         }
     }
 

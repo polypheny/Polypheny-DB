@@ -38,6 +38,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
 import org.polypheny.db.rex.RexProgram;
+import org.polypheny.db.schema.trait.ModelTraitDef;
 import org.polypheny.db.tools.AlgBuilderFactory;
 
 
@@ -61,7 +62,7 @@ public class EnumerableProjectToCalcRule extends AlgOptRule {
         final EnumerableProject project = call.alg( 0 );
         final AlgNode input = project.getInput();
         final RexProgram program = RexProgram.create( input.getTupleType(), project.getProjects(), null, project.getTupleType(), project.getCluster().getRexBuilder() );
-        final EnumerableCalc calc = EnumerableCalc.create( input, program );
+        final EnumerableCalc calc = EnumerableCalc.create( input, program, project.getTraitSet().getTrait( ModelTraitDef.INSTANCE ) );
         call.transformTo( calc );
     }
 
