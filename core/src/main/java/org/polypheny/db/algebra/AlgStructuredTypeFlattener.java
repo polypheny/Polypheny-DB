@@ -89,6 +89,7 @@ import org.polypheny.db.algebra.logical.lpg.LogicalLpgTransformer;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgUnion;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgUnwind;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgWriteRow;
+import org.polypheny.db.algebra.logical.relational.LogicalBatchLookupJoin;
 import org.polypheny.db.algebra.logical.relational.LogicalCalc;
 import org.polypheny.db.algebra.logical.relational.LogicalModifyCollect;
 import org.polypheny.db.algebra.logical.relational.LogicalRelAggregate;
@@ -232,6 +233,7 @@ public class AlgStructuredTypeFlattener implements AlgConsumingVisitor {
                 put( LogicalRelCorrelate.class, a -> rewriteAlg( (LogicalRelCorrelate) a ) );
                 put( LogicalRelFilter.class, a -> rewriteAlg( (LogicalRelFilter) a ) );
                 put( LogicalRelIntersect.class, a -> rewriteAlg( (LogicalRelIntersect) a ) );
+                put( LogicalBatchLookupJoin.class, AlgStructuredTypeFlattener.this::rewriteGeneric );
                 put( LogicalRelJoin.class, a -> rewriteAlg( (LogicalRelJoin) a ) );
                 put( LogicalRelMinus.class, a -> rewriteAlg( (LogicalRelMinus) a ) );
                 put( LogicalModifyCollect.class, a -> rewriteAlg( (LogicalModifyCollect) a ) );

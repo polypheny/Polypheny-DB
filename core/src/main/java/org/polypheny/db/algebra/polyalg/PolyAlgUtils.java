@@ -325,7 +325,8 @@ public class PolyAlgUtils {
                 // DocumentTypes should probably be handled better
                 type = localRef.getType().getPolyType().getTypeName();
             }
-            return RexLocalRef.PREFIX + localRef.getIndex() + ":" + type;
+            // A local reference must have the exact type of its defining program expression.
+            return RexLocalRef.PREFIX + localRef.getIndex() + ":" + type + (localRef.getType().isNullable() ? "" : " NOT NULL");
         }
 
 

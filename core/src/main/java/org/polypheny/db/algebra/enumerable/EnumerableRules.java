@@ -63,6 +63,7 @@ public class EnumerableRules {
 
     public static final boolean BRIDGE_METHODS = true;
 
+    public static final AlgOptRule ENUMERABLE_BATCH_LOOKUP_RULE = EnumerableBatchLookupJoin.RULE;
     public static final AlgOptRule ENUMERABLE_JOIN_RULE = new EnumerableJoinRule();
     public static final AlgOptRule ENUMERABLE_LPG_JOIN_RULE = new EnumerableJoinRule( LogicalLpgJoin.class, "EnumerableLpgJoinRule" );
 

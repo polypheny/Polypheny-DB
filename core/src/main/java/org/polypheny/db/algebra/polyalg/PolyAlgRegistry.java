@@ -33,6 +33,7 @@ import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableInterpreter;
 import org.polypheny.db.algebra.enumerable.EnumerableIntersect;
 import org.polypheny.db.algebra.enumerable.EnumerableJoin;
+import org.polypheny.db.algebra.enumerable.EnumerableBatchLookupJoin;
 import org.polypheny.db.algebra.enumerable.EnumerableLimit;
 import org.polypheny.db.algebra.enumerable.EnumerableMergeJoin;
 import org.polypheny.db.algebra.enumerable.EnumerableMinus;
@@ -78,6 +79,7 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelExchange;
 import org.polypheny.db.algebra.logical.relational.LogicalRelFilter;
 import org.polypheny.db.algebra.logical.relational.LogicalRelIntersect;
 import org.polypheny.db.algebra.logical.relational.LogicalRelJoin;
+import org.polypheny.db.algebra.logical.relational.LogicalBatchLookupJoin;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMinus;
 import org.polypheny.db.algebra.logical.relational.LogicalRelModify;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
@@ -178,6 +180,15 @@ public class PolyAlgRegistry {
                 .param( Parameter.builder().name( "order" ).aliases( List.of( "collation", "key", "sort" ) ).type( ParamType.COLLATION ).simpleType( SimpleType.SIMPLE_COLLATION ).multiValued( 1 ).defaultValue( ListArg.EMPTY ).build() )
                 .param( Parameter.builder().name( "limit" ).alias( "fetch" ).type( ParamType.REX ).simpleType( SimpleType.REX_UINT ).defaultValue( RexArg.NULL ).build() )
                 .param( Parameter.builder().name( "offset" ).type( ParamType.REX ).simpleType( SimpleType.HIDDEN ).defaultValue( RexArg.NULL ).build() )
+                .build() );
+        declarations.put( LogicalBatchLookupJoin.class, PolyAlgDeclaration.builder()
+                .creator( LogicalBatchLookupJoin::create ).model( DataModel.RELATIONAL )
+                .opName( "REL_BATCH_LOOKUP_JOIN" ).numInputs( 1 ).opTags( logAllTags )
+                .param( Parameter.builder().name( "target" ).type( ParamType.ENTITY ).build() )
+                .param( Parameter.builder().name( "leftKey" ).type( ParamType.INTEGER ).build() )
+                .param( Parameter.builder().name( "rightKey" ).type( ParamType.INTEGER ).build() )
+                .param( Parameter.builder().name( "rightOrdinals" ).type( ParamType.INTEGER ).multiValued( 1 ).build() )
+                .param( Parameter.builder().name( "rightNames" ).tag( ParamTag.QUOTED_STRING ).type( ParamType.STRING ).multiValued( 1 ).build() )
                 .build() );
         declarations.put( LogicalRelJoin.class, PolyAlgDeclaration.builder()
                 .creator( LogicalRelJoin::create ).model( DataModel.RELATIONAL )
@@ -410,6 +421,12 @@ public class PolyAlgRegistry {
                 .creator( EnumerableCalc::create ).model( null )
                 .opName( "E_CALC" ).convention( c ).numInputs( 1 ).opTags( physTags )
                 .params( getParams( LogicalCalc.class ) )
+                .param( Parameter.builder().name( "outModel" ).type( ParamType.STRING ).defaultValue( StringArg.NULL ).build() )
+                .build() );
+        declarations.put( EnumerableBatchLookupJoin.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableBatchLookupJoin::create ).model( DataModel.RELATIONAL )
+                .opName( "E_BATCH_LOOKUP_JOIN" ).convention( c ).numInputs( 1 ).opTags( physTags )
+                .params( getParams( LogicalBatchLookupJoin.class ) )
                 .build() );
         declarations.put( EnumerableJoin.class, PolyAlgDeclaration.builder()
                 .creator( EnumerableJoin::create ).model( null )

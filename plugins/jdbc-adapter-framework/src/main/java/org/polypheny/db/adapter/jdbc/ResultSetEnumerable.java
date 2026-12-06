@@ -64,6 +64,7 @@ import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.sql.language.SqlDialect;
 import org.polypheny.db.sql.language.validate.SqlType;
+import org.polypheny.db.runtime.Hook;
 import org.polypheny.db.transaction.QueryExecutionScope;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.VectorType;
@@ -454,7 +455,7 @@ public class ResultSetEnumerable extends AbstractEnumerable<PolyValue[]> {
             if ( statement.execute( sql ) ) {
                 final ResultSet resultSet = statement.getResultSet();
                 statement = null;
-                return new ResultSetEnumerator( resultSet, rowBuilderFactory );
+                return readCursor( resultSet );
             } else {
                 int updateCount = statement.getUpdateCount();
                 return Linq4j.singletonEnumerator( new PolyValue[]{ PolyLong.of( updateCount ) } );
@@ -482,7 +483,7 @@ public class ResultSetEnumerable extends AbstractEnumerable<PolyValue[]> {
                 if ( preparedStatement.execute() ) {
                     final ResultSet resultSet = preparedStatement.getResultSet();
                     preparedStatement = null;
-                    return new ResultSetEnumerator( resultSet, rowBuilderFactory );
+                    return readCursor( resultSet );
                 } else {
                     int updateCount = preparedStatement.getUpdateCount();
                     return Linq4j.singletonEnumerator( new PolyValue[]{ PolyLong.of( updateCount ) } );
@@ -494,6 +495,37 @@ public class ResultSetEnumerable extends AbstractEnumerable<PolyValue[]> {
         } finally {
             closeIfPossible( preparedStatement );
         }
+    }
+
+
+    private ResultSetEnumerator readCursor( ResultSet resultSet ) {
+        if ( !Hook.JDBC_RESULT_SET.hasHandlers() ) {
+            return new ResultSetEnumerator( resultSet, rowBuilderFactory );
+        }
+        return new ResultSetEnumerator( resultSet, rowBuilderFactory ) {
+            private long rows;
+            private boolean reported;
+
+
+            @Override
+            public boolean moveNext() {
+                boolean next = super.moveNext();
+                if ( next ) {
+                    rows++;
+                }
+                return next;
+            }
+
+
+            @Override
+            public void close() {
+                super.close();
+                if ( !reported ) {
+                    reported = true;
+                    Hook.JDBC_RESULT_SET.run( new Hook.JdbcRead( sql, rows ) );
+                }
+            }
+        };
     }
 
 

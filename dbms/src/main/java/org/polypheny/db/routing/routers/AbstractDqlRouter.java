@@ -53,6 +53,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.config.RuntimeConfig;
+import org.polypheny.db.config.RuntimeConfig.LateReconstruction;
 import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.rex.RexBuilder;
@@ -263,7 +264,10 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
         }
         // Keep Cypher comparison and its null handling at the coordinator. The source may have a different collation.
         if ( !conditions.isEmpty() ) {
-            rows = new LogicalLpgFilter( project.getCluster(), project.getTraitSet(), rows, RexUtil.composeConjunction( rex, conditions ) );
+            RexNode condition = RexUtil.composeConjunction( rex, conditions );
+            LateReconstruction mode = (LateReconstruction) RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.getEnum();
+            AlgNode early = mode == LateReconstruction.OFF ? null : FragmentReconstruction.apply( rows, condition, mode );
+            rows = early != null ? early : new LogicalLpgFilter( project.getCluster(), project.getTraitSet(), rows, condition );
         }
         List<RexNode> scalars = new ArrayList<>();
         for ( int i = 0; i < keys.size(); i++ ) {
