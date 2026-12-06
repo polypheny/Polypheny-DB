@@ -348,20 +348,20 @@ class MappingTransformRuleTest {
         AlgNode input = LogicalRelScan.create( cluster(), fixture.table );
         SourceFieldRule rule = new SourceFieldRule( FIRST_ID );
         SchemaMapping mapping = mapping( List.of( rule ) );
-        RelMappingExpressionBuilder context = new RelMappingExpressionBuilder( mapping,
+        RelMappingExpressionBuilder expressionBuilder = new RelMappingExpressionBuilder( mapping,
                 RelMappingBinding.create( mapping, fixture.allocation, fixture.catalog ), input.getTupleType(),
                 input.getCluster().getRexBuilder(), input.getCluster().getSnapshot() );
         RelColumnMappingTransformers transformers = new RelColumnMappingTransformers( List.of( new SourceFieldTransformer() ) );
         AlgDataTypeField targetField = logicalType( SECOND_ID ).getFields().get( 0 );
 
-        RexIndexRef expression = assertInstanceOf( RexIndexRef.class, transformers.transform( rule, targetField, context ) );
+        RexIndexRef expression = assertInstanceOf( RexIndexRef.class, transformers.transform( rule, targetField, expressionBuilder ) );
         assertEquals( 1, expression.getIndex() );
         assertEquals( targetField.getType(), expression.getType() );
-        assertThrows( GenericRuntimeException.class, () -> RelColumnMappingTransformers.DEFAULT.transform( rule, targetField, context ) );
+        assertThrows( GenericRuntimeException.class, () -> RelColumnMappingTransformers.DEFAULT.transform( rule, targetField, expressionBuilder ) );
 
         AlgDataTypeField incompatibleTarget = AlgDataTypeFactory.DEFAULT.builder()
                 .add( null, "target", null, AlgDataTypeFactory.DEFAULT.createPolyType( PolyType.VARCHAR ) ).build().getFields().get( 0 );
-        GenericRuntimeException error = assertThrows( GenericRuntimeException.class, () -> transformers.transform( rule, incompatibleTarget, context ) );
+        GenericRuntimeException error = assertThrows( GenericRuntimeException.class, () -> transformers.transform( rule, incompatibleTarget, expressionBuilder ) );
         assertTrue( error.getMessage().contains( "target field target" ) );
     }
 
@@ -386,8 +386,8 @@ class MappingTransformRuleTest {
         SchemaMapping mapping = mapping( List.of( new SourceColumnRule( FIRST_ID, FIRST_ID ) ) );
         RelColumnMappingTransformer<SourceColumnRule> wrongType = new SourceColumnTransformer() {
             @Override
-            public RexNode transform( SourceColumnRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
-                return context.getRexBuilder().makeLiteral( true );
+            public RexNode transform( SourceColumnRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
+                return expressionBuilder.getRexBuilder().makeLiteral( true );
             }
         };
         MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of( wrongType ) ) );
@@ -462,9 +462,9 @@ class MappingTransformRuleTest {
 
 
         @Override
-        public RexNode transform( SourceFieldRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
-            AlgDataTypeField source = context.resolveSourceField( rule.sourceColumnId() );
-            return context.getRexBuilder().makeInputRef( source.getType(), source.getIndex() );
+        public RexNode transform( SourceFieldRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
+            AlgDataTypeField source = expressionBuilder.resolveSourceField( rule.sourceColumnId() );
+            return expressionBuilder.getRexBuilder().makeInputRef( source.getType(), source.getIndex() );
         }
     }
 
@@ -482,9 +482,9 @@ class MappingTransformRuleTest {
 
 
         @Override
-        public RexNode transform( SourceColumnRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
-            AlgDataTypeField source = context.resolveSourceField( rule.sourceColumnId() );
-            return context.getRexBuilder().makeInputRef( source.getType(), source.getIndex() );
+        public RexNode transform( SourceColumnRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
+            AlgDataTypeField source = expressionBuilder.resolveSourceField( rule.sourceColumnId() );
+            return expressionBuilder.getRexBuilder().makeInputRef( source.getType(), source.getIndex() );
         }
     }
 

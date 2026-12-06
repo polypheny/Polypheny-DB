@@ -16,8 +16,8 @@
 
 package org.polypheny.db.algebra.mapping;
 
+import java.util.List;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
-import org.polypheny.db.rex.RexNode;
 
 
 /**
@@ -35,8 +35,8 @@ public final class DocumentUnwindFieldTransformer implements DocumentFieldMappin
      * builds an expression describing the operation
      */
     @Override
-    public RexNode transform( DocumentUnwindFieldMappingRule rule, DocumentMappingExpressionBuilder context ) {
-        return context.readSourceField( rule.sourcePath() );
+    public DocumentFieldMappingTransformationResult transform( DocumentUnwindFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
+        return new DocumentFieldMappingTransformationResult( expressionBuilder.readSourceField( rule.sourcePath() ), rule.targetPath(), List.of( rule.sourcePath() ) );
     }
 
 }

@@ -1767,7 +1767,7 @@ public enum OperatorName {
 
     DOCUMENT_MAPPING_CONVERT( Operator.class ),
 
-    DOCUMENT_MAPPING_READ( Operator.class ),
+    DOCUMENT_MAPPING_COPY( Operator.class ),
 
     DOCUMENT_MAPPING_PROJECT( Operator.class );
 

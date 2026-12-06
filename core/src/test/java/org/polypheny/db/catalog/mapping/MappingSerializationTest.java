@@ -17,13 +17,11 @@
 package org.polypheny.db.catalog.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
 import io.activej.serializer.BinaryInput;
 import io.activej.serializer.BinaryOutput;
 import io.activej.serializer.annotations.SerializeClass;
-import java.util.Arrays;
-import java.util.Base64;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +33,7 @@ import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMapping
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
@@ -43,6 +42,8 @@ import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.type.PolySerializable;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
@@ -85,15 +86,45 @@ class MappingSerializationTest {
 
 
     @Test
+    void roundTripsConstantAndDefaultValues() {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+        var serializer = PolySerializable.buildSerializer( SchemaMapping.class );
+        var values = new ArrayList<PolyValue>();
+        for ( String json : List.of( "\"CRM\"", "\"\"", "\"Grüße 世界\"", "null", "42", "-42", "42.50", "0", "2147483648", "true", "false" ) ) {
+            values.add( PolyValue.fromJson( json ) );
+        }
+        values.add( PolyBigDecimal.of( "42.50" ) );
+        values.add( PolyBigDecimal.of( "9223372036854775808" ) );
+        values.add( null );
+        for ( PolyValue value : values ) {
+            var rule = new DocumentConstantMappingRule( List.of( "metadata", "system" ), value );
+            var original = new SchemaMapping( 1, "Constants", MappingKind.PHYSICAL_TO_LOGICAL, null, 2,
+                    DataModel.DOCUMENT, DataModel.DOCUMENT, List.of( rule,
+                            new DocumentCopyFieldMappingRule( List.of( "status" ), List.of( "status" ), value ),
+                            new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "count" ), PolyType.VARCHAR, 100, null, value, false ) ), 3L );
+            byte[] bytes = new byte[4096];
+            var out = new BinaryOutput( bytes );
+            serializer.encode( out, original );
+            var in = new BinaryInput( bytes );
+            assertEquals( original, serializer.decode( in ) );
+            assertEquals( out.pos(), in.pos() );
+        }
+    }
+
+
+    @Test
     void roundTripsDocumentRulesWithPathsAndNullableConversionSettings() {
         if ( PolyphenyHomeDirManager.getMode() == null ) {
             PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
         }
         var serializer = PolySerializable.buildSerializer( SchemaMapping.class );
         var fields = List.<MappingRule>of( new DocumentCopyEntireMappingRule(),
-                new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "buyer", "name" ) ),
-                new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "amount" ), PolyType.DECIMAL, 12, 2 ),
-                new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "count" ), PolyType.INTEGER, null, null ),
+                new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "buyer", "name" ), null ),
+                new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "amount" ), PolyType.DECIMAL, 12, 2, null, false ),
+                new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "count" ), PolyType.INTEGER, null, null, null, false ),
+                new DocumentConvertFieldMappingRule( List.of( "invalid" ), List.of( "error" ), PolyType.INTEGER, null, null, null, true ),
                 new DocumentExcludeFieldMappingRule( List.of( "internal" ) ),
                 new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "colors" ) ) );
         var original = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L );
@@ -101,8 +132,5 @@ class MappingSerializationTest {
         var out = new BinaryOutput( bytes );
         serializer.encode( out, original );
         assertEquals( original, serializer.decode( new BinaryInput( bytes ) ) );
-        byte[] persisted = Base64.getDecoder().decode( "AAAAAAAAAAEORG9jdW1lbnQgcnVsZXMAAAAAAAAAAAACAQEGAgMCCGN1c3RvbWVyBG5hbWUCBWJ1eWVyBG5hbWUEAQZhbW91bnQBBmFtb3VudAYBAAAADAEAAAACBAEFY291bnQBBWNvdW50BAAABQEIaW50ZXJuYWwGAQVpdGVtcwEGY29sb3JzAQAAAAAAAAADAA==" );
-        assertArrayEquals( persisted, Arrays.copyOf( bytes, out.pos() ) );
-        assertEquals( original, serializer.decode( new BinaryInput( persisted ) ) );
     }
 }

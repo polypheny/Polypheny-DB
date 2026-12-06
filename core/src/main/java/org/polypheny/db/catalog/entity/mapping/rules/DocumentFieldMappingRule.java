@@ -25,6 +25,11 @@ public interface DocumentFieldMappingRule extends MappingRule {
 
     List<String> targetPath();
 
+    default boolean supportsSourcePath() {
+        return true;
+    }
+
+
     default boolean supportsTargetPath() {
         return true;
     }

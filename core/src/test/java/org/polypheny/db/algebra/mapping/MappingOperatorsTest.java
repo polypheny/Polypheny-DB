@@ -76,9 +76,9 @@ class MappingOperatorsTest {
     @Test
     void validatesBothConversionFormsAndDocumentAssemblyOperands() {
         for ( int count = 0; count <= 8; count++ ) {
-            assertEquals( count == 3, DocumentMappingReadOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 3, DocumentMappingCopyOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 4, RelMappingConvertOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
-            assertEquals( count == 6, DocumentMappingConvertOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 8, DocumentMappingConvertOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count >= 5, DocumentMappingProjectOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
         }
         assertThrows( AssertionError.class, () -> RelMappingConvertOperator.INSTANCE.validRexOperands( 6, Litmus.THROW ) );
@@ -177,7 +177,8 @@ class MappingOperatorsTest {
         var pathType = factory.createArrayType( factory.createPolyType( PolyType.VARCHAR, 255 ), -1 );
         return (RexCall) rex.makeCall( DocumentMappingConvertOperator.INSTANCE, rex.makeArray( fieldType, values ),
                 rex.makeArray( pathType, List.of( PolyString.of( "amount" ) ) ), rex.makeLiteral( "INTEGER" ),
-                rex.makeLiteral( PolyInteger.of( -1 ) ), rex.makeLiteral( PolyInteger.of( -1 ) ), rex.makeLiteral( "Payments" ) );
+                rex.makeLiteral( PolyInteger.of( -1 ) ), rex.makeLiteral( PolyInteger.of( -1 ) ), rex.makeLiteral( "Payments" ),
+                rex.makeArray( fieldType, List.of() ), rex.makeLiteral( false ) );
     }
 
 

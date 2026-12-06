@@ -42,22 +42,22 @@ public final class RelConvertColumnTransformer implements RelColumnMappingTransf
 
 
     @Override
-    public RexNode transform( RelConvertColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
-        AlgDataTypeField source = context.resolveSourceField( rule.targetLogicalColumnId() );
+    public RexNode transform( RelConvertColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
+        AlgDataTypeField source = expressionBuilder.resolveSourceField( rule.targetLogicalColumnId() );
         AlgDataType targetType = targetField.getType();
         if ( !RelConvertColumnMappingRule.supports( source.getType(), targetType ) ) {
-            throw MappingError.Unsupported.conversion( context.getMapping().id(), targetField.getName(), source.getType(), targetType );
+            throw MappingError.Unsupported.conversion( expressionBuilder.getMapping().id(), targetField.getName(), source.getType(), targetType );
         }
-        return project( source, targetField, context );
+        return project( source, targetField, expressionBuilder );
     }
 
 
-    static RexNode project( AlgDataTypeField source, AlgDataTypeField target, RelMappingExpressionBuilder context ) {
-        var rex = context.getRexBuilder();
+    static RexNode project( AlgDataTypeField source, AlgDataTypeField target, RelMappingExpressionBuilder expressionBuilder ) {
+        var rex = expressionBuilder.getRexBuilder();
         RexNode input = rex.makeInputRef( source.getType(), source.getIndex() );
         // build REL_MAPPING_CONVERT expression, that planner adds to projection
         return rex.makeCall( target.getType(), OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), input, rex.makeLiteral( target.getName() ),
-                rex.makeLiteral( context.getMapping().name() ), rex.makeLiteral( context.getTargetTableName() ) );
+                rex.makeLiteral( expressionBuilder.getMapping().name() ), rex.makeLiteral( expressionBuilder.getTargetTableName() ) );
     }
 
 

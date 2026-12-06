@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.catalog.Catalog;
@@ -78,6 +79,14 @@ import org.polypheny.db.webui.models.requests.MappingRequest.RemoveRequest;
 
 class MappingCrudTest {
 
+    @BeforeAll
+    static void initializeTestHome() {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+    }
+
+
     @Test
     void parsesAndSerializesDocumentModesPathsAndConversions() throws Exception {
         var create = MappingCrud.parseRequest( """
@@ -121,7 +130,7 @@ class MappingCrudTest {
                 {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                  "documentRules":{"mode":"SELECTED_FIELDS","fields":[%s]}}
                 """;
-        for ( String type : List.of( "COPY", "MOVE", "TRANSFORM", "UNKNOWN_RULE", "REL_COPY_COLUMN", "DOCUMENT_COPY_ENTIRE" ) ) {
+        for ( String type : List.of( "COPY", "MOVE", "TRANSFORM", "UNKNOWN_RULE", "DOCUMENT_DEFAULT_VALUE", "REL_COPY_COLUMN", "DOCUMENT_COPY_ENTIRE" ) ) {
             var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( request.formatted(
                     "{\"type\":\"" + type + "\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"]}" ), DocumentUpdateRequest.class )
                     .toCommand().documentRules().toMappingRules() );
@@ -134,6 +143,146 @@ class MappingCrudTest {
                     .toCommand().documentRules().toMappingRules() );
         }
     }
+
+    @Test
+    void roundTripsConstantsWithoutSourcesAndPreservesExplicitNulls() throws Exception {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            for ( String value : List.of( "\"CRM\"", "\"\"", "\"null\"", "\"{}\"", "\"[]\"", "42", "42.5", "0", "true", "false", "null" ) ) {
+                var update = MappingCrud.parseRequest( """
+                        {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                         "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONSTANT","targetPath":["metadata","system"],"value":%s}]}}
+                        """.formatted( mode, value ), DocumentUpdateRequest.class );
+                var rules = update.documentRules().toMappingRules();
+                var restored = DocumentMappingUpdate.Rules.from( rules );
+                assertEquals( update.documentRules(), restored );
+                var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( restored ) );
+                assertEquals( HttpServer.mapper.readTree( value ), json.get( "fields" ).get( 0 ).get( "value" ) );
+                assertEquals( rules, HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules() );
+            }
+        }
+    }
+
+
+    @Test
+    void roundTripsCopyAndConvertDefaultsWithSourceAndTargetPathsInBothModes() throws Exception {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            for ( String type : List.of( "DOCUMENT_COPY_FIELD", "DOCUMENT_CONVERT_FIELD" ) ) {
+                for ( String value : List.of( "\"unknown\"", "\"\"", "0", "42.5", "false", "true", "null" ) ) {
+                    String conversion = type.equals( "DOCUMENT_CONVERT_FIELD" ) ? ",\"targetType\":\"INTEGER\"" : "";
+                    var update = MappingCrud.parseRequest( """
+                            {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                             "documentRules":{"mode":"%s","fields":[{"type":"%s","sourcePath":["profile","status"],
+                             "targetPath":["status"],"defaultValue":%s%s}]}}
+                            """.formatted( mode, type, value, conversion ), DocumentUpdateRequest.class );
+                    var rules = update.documentRules().toMappingRules();
+                    var restored = DocumentMappingUpdate.Rules.from( rules );
+                    assertEquals( update.documentRules(), restored );
+                    var json = HttpServer.mapper.valueToTree( restored );
+                    assertEquals( HttpServer.mapper.readTree( value ), json.get( "fields" ).get( 0 ).get( "defaultValue" ) );
+                    assertEquals( rules, HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules() );
+                }
+            }
+        }
+    }
+
+
+    @Test
+    void roundTripsConversionErrorDefaultsAndRejectsConflictingOrUnsupportedOptions() throws Exception {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            String request = """
+                    {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                     "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["count"],
+                     "targetPath":["count"],"targetType":"INTEGER","errorAsDefault":true}]}}
+                    """.formatted( mode );
+            var update = MappingCrud.parseRequest( request, DocumentUpdateRequest.class );
+            var rules = update.documentRules().toMappingRules();
+            var conversion = (DocumentConvertFieldMappingRule) rules.get( rules.size() - 1 );
+            assertTrue( conversion.errorAsDefault() );
+            assertNull( conversion.defaultValue() );
+            var restored = DocumentMappingUpdate.Rules.from( rules );
+            assertEquals( update.documentRules(), restored );
+            var json = HttpServer.mapper.valueToTree( restored );
+            assertTrue( json.path( "fields" ).get( 0 ).path( "errorAsDefault" ).asBoolean() );
+            assertFalse( json.path( "fields" ).get( 0 ).has( "defaultValue" ) );
+            assertEquals( rules, HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules() );
+            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest(
+                    request.replace( "\"errorAsDefault\":true", "\"errorAsDefault\":true,\"defaultValue\":null" ), DocumentUpdateRequest.class )
+                    .documentRules().toMappingRules() );
+            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest(
+                    request.replace( "DOCUMENT_CONVERT_FIELD", "DOCUMENT_COPY_FIELD" ).replace( ",\"targetType\":\"INTEGER\"", "" ), DocumentUpdateRequest.class )
+                    .documentRules().toMappingRules() );
+            var noDefault = MappingCrud.parseRequest( request.replace( ",\"errorAsDefault\":true", "" ), DocumentUpdateRequest.class ).documentRules().toMappingRules();
+            assertFalse( ((DocumentConvertFieldMappingRule) noDefault.get( noDefault.size() - 1 )).errorAsDefault() );
+        }
+    }
+
+
+    @Test
+    void rejectsInvalidDefaultsAndDefaultsOnUnsupportedRules() {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            for ( String field : List.of(
+                    "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"defaultValue\":{}}",
+                    "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"defaultValue\":[]}",
+                    "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"defaultValue\":1e400}",
+                    "{\"type\":\"DOCUMENT_CONVERT_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"targetType\":\"INTEGER\",\"defaultValue\":{}}",
+                    "{\"type\":\"DOCUMENT_CONVERT_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"targetType\":\"INTEGER\",\"defaultValue\":[]}",
+                    "{\"type\":\"DOCUMENT_CONVERT_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"targetType\":\"INTEGER\",\"defaultValue\":1e400}",
+                    "{\"type\":\"DOCUMENT_UNWIND_FIELD\",\"sourcePath\":[\"a\"],\"targetPath\":[\"b\"],\"defaultValue\":null}",
+                    "{\"type\":\"DOCUMENT_CONSTANT\",\"targetPath\":[\"b\"],\"value\":1,\"defaultValue\":null}",
+                    "{\"type\":\"DOCUMENT_EXCLUDE_FIELD\",\"sourcePath\":[\"a\"],\"defaultValue\":0}" ) ) {
+                var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
+                        {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                         "documentRules":{"mode":"%s","fields":[%s]}}
+                        """.formatted( mode, field ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                assertTrue( error.fieldErrors.containsKey( "rules." + (mode.equals( "ENTIRE_DOCUMENT" ) ? 1 : 0) + ".defaultValue" ) );
+            }
+        }
+    }
+
+
+    @Test
+    void rejectsObjectAndArrayConstantsInBothModes() {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            for ( String value : List.of( "[]", "{}", "[1,null]", "{\"active\":true}" ) ) {
+                var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
+                        {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                         "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":%s}]}}
+                        """.formatted( mode, value ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                assertTrue( error.fieldErrors.containsKey( "rules." + (mode.equals( "ENTIRE_DOCUMENT" ) ? 1 : 0) + ".value" ) );
+            }
+        }
+    }
+
+
+    @Test
+    void rejectsConstantNumbersOutsideTheJsonParserRangeAsFieldValidationErrors() {
+        for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+            for ( String value : List.of( "1e400", "-1e400" ) ) {
+                var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
+                        {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                         "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONSTANT","targetPath":["number"],"value":%s}]}}
+                        """.formatted( mode, value ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                assertTrue( error.fieldErrors.containsKey( "rules." + (mode.equals( "ENTIRE_DOCUMENT" ) ? 1 : 0) + ".value" ) );
+            }
+        }
+    }
+
+
+    @Test
+    void rejectsMissingConstantValuesAndIrrelevantSourceOrConversionSettings() {
+        for ( String field : List.of(
+                "{\"type\":\"DOCUMENT_CONSTANT\",\"targetPath\":[\"system\"]}",
+                "{\"type\":\"DOCUMENT_CONSTANT\",\"targetPath\":[\"system\"],\"sourcePath\":[\"name\"],\"value\":\"CRM\"}",
+                "{\"type\":\"DOCUMENT_CONSTANT\",\"targetPath\":[\"system\"],\"targetType\":\"VARCHAR\",\"value\":\"CRM\"}",
+                "{\"type\":\"DOCUMENT_CONSTANT\",\"targetPath\":[],\"value\":\"CRM\"}",
+                "{\"type\":\"DOCUMENT_COPY_FIELD\",\"sourcePath\":[\"name\"],\"targetPath\":[\"name\"],\"value\":null}" ) ) {
+            assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
+                    {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
+                     "documentRules":{"mode":"SELECTED_FIELDS","fields":[%s]}}
+                    """.formatted( field ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+        }
+    }
+
 
     @Test
     void roundTripsUnwindRulesInBothModesAndRejectsConversionParameters() throws Exception {
@@ -179,8 +328,8 @@ class MappingCrudTest {
         }
         var fields = List.<org.polypheny.db.catalog.entity.mapping.rules.MappingRule>of(
                 new DocumentCopyEntireMappingRule(),
-                new DocumentCopyFieldMappingRule( List.of( "name" ), List.of( "displayName" ) ),
-                new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "total" ), PolyType.INTEGER, null, null ),
+                new DocumentCopyFieldMappingRule( List.of( "name" ), List.of( "displayName" ), null ),
+                new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "total" ), PolyType.INTEGER, null, null, null, false ),
                 new DocumentExcludeFieldMappingRule( List.of( "internal" ) ),
                 new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "item" ) ) );
         var editable = DocumentMappingUpdate.Rules.from( fields );

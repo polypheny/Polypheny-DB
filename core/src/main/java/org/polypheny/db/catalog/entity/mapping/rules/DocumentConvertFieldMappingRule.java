@@ -17,10 +17,12 @@
 package org.polypheny.db.catalog.entity.mapping.rules;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.activej.serializer.annotations.SerializeClass;
 import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyValue;
 
 /**
  * DocumentConvertFieldMappingRule
@@ -29,7 +31,9 @@ import org.polypheny.db.type.PolyType;
 @SerializeRecord
 public record DocumentConvertFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath,
                                             @JsonProperty @SerializeNullable PolyType targetType, @JsonProperty @SerializeNullable Integer precision,
-                                            @JsonProperty @SerializeNullable Integer scale ) implements DocumentFieldMappingRule {
+                                            @JsonProperty @SerializeNullable Integer scale,
+                                            @JsonProperty @SerializeNullable @SerializeClass(MappingValueSerializerDef.class) PolyValue defaultValue,
+                                            @JsonProperty boolean errorAsDefault ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentConvertFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_CONVERT_FIELD", "Convert", DocumentConvertFieldMappingRule.class );

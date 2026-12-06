@@ -28,7 +28,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.mapping.DocumentMappingConvertOperator;
 import org.polypheny.db.algebra.mapping.DocumentMappingProjectOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingReadOperator;
+import org.polypheny.db.algebra.mapping.DocumentMappingCopyOperator;
 import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.languages.MongoLanguagePlugin;
@@ -52,20 +52,20 @@ class MqlMappingOperatorsTest {
 
 
     @Test
-    void readAndConvertRequireTheirCompleteOperandLists() {
-        var read = new DocumentMappingReadOperator();
+    void copyAndConvertRequireTheirCompleteOperandLists() {
+        var copy = new DocumentMappingCopyOperator();
         var relational = new RelMappingConvertOperator();
         var document = new DocumentMappingConvertOperator();
         for ( int count = 0; count <= 8; count++ ) {
-            assertEquals( count == 3, read.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 3, copy.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 4, relational.validRexOperands( count, Litmus.IGNORE ) );
-            assertEquals( count == 6, document.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 8, document.validRexOperands( count, Litmus.IGNORE ) );
         }
-        assertThrows( AssertionError.class, () -> read.validRexOperands( 2, Litmus.THROW ) );
+        assertThrows( AssertionError.class, () -> copy.validRexOperands( 2, Litmus.THROW ) );
         assertThrows( AssertionError.class, () -> relational.validRexOperands( 6, Litmus.THROW ) );
         assertThrows( AssertionError.class, () -> document.validRexOperands( 4, Litmus.THROW ) );
         var factory = new JavaTypeFactoryImpl();
-        for ( var operator : List.of( read ) ) {
+        for ( var operator : List.of( copy ) ) {
             var type = operator.inferReturnType( factory, List.of() );
             assertEquals( PolyType.ARRAY, type.getPolyType() );
             assertEquals( PolyType.ANY, type.getComponentType().getPolyType() );
@@ -96,11 +96,11 @@ class MqlMappingOperatorsTest {
             MongoLanguagePlugin.registerOperators();
         }
         var mongo = QueryLanguage.from( "mongo" );
-        assertSame( DocumentMappingReadOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_READ ) );
+        assertSame( DocumentMappingCopyOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_COPY ) );
         assertSame( DocumentMappingConvertOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_CONVERT ) );
         assertSame( DocumentMappingProjectOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT ) );
         assertNull( OperatorRegistry.get( mongo, OperatorName.REL_MAPPING_CONVERT ) );
-        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_READ, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT ) ) {
+        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_COPY, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT ) ) {
             assertNull( OperatorRegistry.get( name ) );
             assertEquals( name, OperatorRegistry.get( mongo, name ).getOperatorName() );
         }

@@ -380,14 +380,14 @@ class CsvMappingIntegrationTest {
         when( snapshot.rel() ).thenReturn( relational );
         when( relational.getTable( 3 ) ).thenReturn( Optional.of( new LogicalTable( 3, "amounts", 1, EntityType.SOURCE, null, false ) ) );
         when( snapshot.getNamespace( 1 ) ).thenReturn( Optional.of( new LogicalNamespace( 1, "public", DataModel.RELATIONAL, false, false ) ) );
-        var context = new RelMappingExpressionBuilder( mapping, binding, input, rex, snapshot );
+        var expressionBuilder = new RelMappingExpressionBuilder( mapping, binding, input, rex, snapshot );
         var row = mock( DataContext.class );
         var executor = new RexExecutorImpl( row );
 
         for ( boolean nullable : new boolean[]{ true, false } ) {
             var type = factory.createTypeWithNullability( factory.createPolyType( PolyType.INTEGER ), nullable );
             var target = new AlgDataTypeFieldImpl( column.id, column.logicalName, null, 0, type );
-            var expression = new RelConvertColumnTransformer().transform( rule, target, context );
+            var expression = new RelConvertColumnTransformer().transform( rule, target, expressionBuilder );
             var function = executor.getExecutable( rex, List.of( expression ), input ).getFunction();
             when( row.get( "inputRecord" ) ).thenReturn( new PolyValue[]{ PolyString.of( "42" ) } );
             assertEquals( PolyInteger.of( 42 ), function.apply( row )[0] );

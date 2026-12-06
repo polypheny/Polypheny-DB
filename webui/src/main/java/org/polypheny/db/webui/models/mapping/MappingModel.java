@@ -35,6 +35,7 @@ import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
@@ -309,7 +310,8 @@ public final class MappingModel {
                                   DataModel sourceModel, DataModel targetModel, MappingKind kind, List<PhysicalSource> physicalSources,
                                   List<Rule> rules, String revision, boolean editable, String readOnlyReason,
                                   boolean removable, String removalBlockedReason, Long fixedTargetEntityId, Validation validation,
-                                  DocumentMappingUpdate.Rules documentRules, List<PolyType> targetTypeOptions, Map<String, TypeParameters> typeParameters ) {
+                                  DocumentMappingUpdate.Rules documentRules, List<PolyType> targetTypeOptions, Map<String, TypeParameters> typeParameters,
+                                  List<RuleOption> availableRules ) {
 
         public static DocumentDetail from( DocumentMappingState state ) {
             var p = state.physical();
@@ -320,7 +322,9 @@ public final class MappingModel {
                     state.mapping().rules().stream().map( Rule::from ).toList(), state.revision(), state.editable(), state.readOnlyReason(),
                     state.removable(), state.removalBlockedReason(), state.fixedTargetEntityId(), Validation.current(),
                     DocumentMappingUpdate.Rules.from( state.mapping().rules() ), DocumentMappingRulesValidator.TARGET_TYPES,
-                    DocumentMappingRulesValidator.TARGET_TYPES.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( Enum::name, TypeParameters::from ) ) );
+                    DocumentMappingRulesValidator.TARGET_TYPES.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( Enum::name, TypeParameters::from ) ),
+                    RuleRepository.definitions().stream().filter( definition -> DocumentFieldMappingRule.class.isAssignableFrom( definition.ruleClass() ) )
+                            .map( definition -> new RuleOption( definition.id(), definition.label() ) ).toList() );
         }
 
     }

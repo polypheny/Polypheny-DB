@@ -26,22 +26,20 @@ import org.polypheny.db.util.Litmus;
 
 /**
  * Reads an original document path while preserving the difference between missing and null.
+ * Supplies a default for missing fields, skipping unsupported array traversal.
  */
-public final class DocumentMappingReadOperator extends LangFunctionOperator {
+public final class DocumentMappingCopyOperator extends LangFunctionOperator {
 
-    public static final DocumentMappingReadOperator INSTANCE = new DocumentMappingReadOperator();
+    public static final DocumentMappingCopyOperator INSTANCE = new DocumentMappingCopyOperator();
 
     private static final OperandCountRange OPERAND_COUNT = PolyOperandCountRanges.of( 3 );
 
-
-    public DocumentMappingReadOperator() {
-        super( "$documentMappingRead", Kind.OTHER_FUNCTION, PolyType.ARRAY, PolyType.ANY );
+    public DocumentMappingCopyOperator() {
+        super( "$documentMappingCopy", Kind.OTHER_FUNCTION, PolyType.ARRAY, PolyType.ANY );
     }
-
 
     @Override
     public boolean validRexOperands( int count, Litmus litmus ) {
-        return litmus.check( OPERAND_COUNT.isValidCount( count ), "$documentMappingRead requires a source document, source path and mapping name" );
+        return litmus.check( OPERAND_COUNT.isValidCount( count ), "$documentMappingCopy requires a source document, source path and default value" );
     }
-
 }

@@ -17,16 +17,18 @@
 package org.polypheny.db.algebra.mapping;
 
 import java.util.List;
+import java.util.Map;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
-import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.ScalarConversions;
+import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
+import org.polypheny.db.type.entity.document.PolyDocument;
 
 
 /** Projects a conversion with the source type resolved for each document. */
@@ -39,13 +41,13 @@ public final class DocumentConvertFieldTransformer implements DocumentFieldMappi
 
 
     @Override
-    public RexNode transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder context ) {
-        return context.convert( rule );
+    public DocumentFieldMappingTransformationResult transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
+        return new DocumentFieldMappingTransformationResult( expressionBuilder.convert( rule ), rule.targetPath(), List.of( rule.sourcePath() ) );
     }
 
 
     public static PolyList<PolyValue> convert( PolyList<PolyValue> input, PolyList<PolyString> path, PolyString targetType,
-            PolyNumber precision, PolyNumber scale, PolyString mappingName, DataContext context ) {
+            PolyNumber precision, PolyNumber scale, PolyString mappingName, PolyList<PolyValue> defaultValue, PolyBoolean errorAsDefault, DataContext context ) {
         if ( input.isEmpty() || ScalarConversions.isNull( input.get( 0 ) ) ) {
             return input;
         }
@@ -53,9 +55,18 @@ public final class DocumentConvertFieldTransformer implements DocumentFieldMappi
         try {
             return PolyList.of( ScalarConversions.convert( value, value.type, PolyType.valueOf( targetType.value ), precision.intValue(), scale.intValue(), context ) );
         } catch ( RuntimeException e ) {
+            // return default value on error
+            if ( !defaultValue.isEmpty() ) {
+                return defaultValue;
+            }
             List<String> segments = path.stream().map( segment -> segment.value ).toList();
-            throw MappingError.Execution.conversionFailed( mappingName.value, "document", String.join( ".", segments ), value,
+            var error = MappingError.Execution.conversionFailed( mappingName.value, "document", String.join( ".", segments ), value,
                     value.type.name(), targetType.value, e );
+            if ( errorAsDefault.value ) {
+                // Keep conversion errors distinct from configured scalar defaults in normal query results.
+                return PolyList.of( PolyDocument.ofDocument( Map.of( PolyString.of( "$conversionError" ), PolyString.of( error.getMessage() ) ) ) );
+            }
+            throw error;
         }
     }
 

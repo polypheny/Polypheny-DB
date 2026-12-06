@@ -24,7 +24,7 @@ import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyType;
@@ -63,8 +63,18 @@ public final class DocumentMappingExpressionBuilder {
 
 
     public RexNode readSourceField( List<String> path ) {
-        return rexBuilder.makeCall( fieldType, DocumentMappingReadOperator.INSTANCE,
-                source, path( path ), rexBuilder.makeLiteral( mapping.name() ) );
+        return copy( path, null );
+    }
+
+
+    public RexNode copy( DocumentCopyFieldMappingRule rule ) {
+        return copy( rule.sourcePath(), rule.defaultValue() );
+    }
+
+
+    private RexNode copy( List<String> path, PolyValue defaultValue ) {
+        return rexBuilder.makeCall( fieldType, DocumentMappingCopyOperator.INSTANCE,
+                source, path( path ), rexBuilder.makeArray( fieldType, defaultValue == null ? List.of() : List.of( defaultValue ) ) );
     }
 
 
@@ -78,27 +88,27 @@ public final class DocumentMappingExpressionBuilder {
                 readSourceField( rule.sourcePath() ), path( rule.sourcePath() ), rexBuilder.makeLiteral( rule.targetType().name() ),
                 rexBuilder.makeLiteral( PolyInteger.of( PolyTypeUtil.resolvePrecision( rule.targetType(), rule.precision() ) ) ),
                 rexBuilder.makeLiteral( PolyInteger.of( PolyTypeUtil.resolveScale( rule.targetType(), rule.scale() ) ) ),
-                rexBuilder.makeLiteral( mapping.name() ) );
+                rexBuilder.makeLiteral( mapping.name() ),
+                rexBuilder.makeArray( fieldType, rule.defaultValue() == null ? List.of() : List.of( rule.defaultValue() ) ),
+                rexBuilder.makeLiteral( rule.errorAsDefault() ) );
     }
 
 
-    public RexNode project( List<RexNode> fields ) {
+    public RexNode project( List<DocumentFieldMappingTransformationResult> fields ) {
         boolean entire = mapping.hasRule( DocumentCopyEntireMappingRule.class );
         if ( entire && fields.isEmpty() ) {
             return source;
         }
-        List<List<String>> sourcePaths = new ArrayList<>();
+        List<List<String>> pathsToRemove = new ArrayList<>();
         List<List<String>> targetPaths = new ArrayList<>();
-        for ( var rule : mapping.rules() ) {
-            if ( rule instanceof DocumentFieldMappingRule field ) {
-                sourcePaths.add( field.sourcePath() );
-                targetPaths.add( field.targetPath() );
-            }
+        for ( var field : fields ) {
+            pathsToRemove.addAll( field.pathsToRemove() );
+            targetPaths.add( field.targetPath() );
         }
-        var configured = sourcePaths.stream().distinct().sorted( Comparator.comparingInt( List::size ) ).toList();
+        var sortedPathsToRemove = pathsToRemove.stream().distinct().sorted( Comparator.comparingInt( List::size ) ).toList();
         List<RexNode> operands = new ArrayList<>( List.of( source, rexBuilder.makeLiteral( entire ),
-                paths( configured ), paths( targetPaths ), rexBuilder.makeLiteral( mapping.name() ) ) );
-        operands.addAll( fields );
+                paths( sortedPathsToRemove ), paths( targetPaths ), rexBuilder.makeLiteral( mapping.name() ) ) );
+        operands.addAll( fields.stream().map( DocumentFieldMappingTransformationResult::expression ).toList() );
         return rexBuilder.makeCall( source.getType(), DocumentMappingProjectOperator.INSTANCE, operands );
     }
 

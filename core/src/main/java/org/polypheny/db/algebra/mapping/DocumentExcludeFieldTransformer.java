@@ -16,8 +16,8 @@
 
 package org.polypheny.db.algebra.mapping;
 
+import java.util.List;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
-import org.polypheny.db.rex.RexNode;
 
 
 /** Suppresses pass-through without reading or producing a field value. */
@@ -31,8 +31,8 @@ public final class DocumentExcludeFieldTransformer implements DocumentFieldMappi
 
 
     @Override
-    public RexNode transform( DocumentExcludeFieldMappingRule rule, DocumentMappingExpressionBuilder context ) {
-        return context.exclude();
+    public DocumentFieldMappingTransformationResult transform( DocumentExcludeFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
+        return new DocumentFieldMappingTransformationResult( expressionBuilder.exclude(), List.of(), List.of( rule.sourcePath() ) );
     }
 
 }

@@ -28,6 +28,12 @@ import kong.unirest.Unirest;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.TimeUnit;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.List;
@@ -153,10 +159,10 @@ class DocumentMappingIntegrationTest {
             assertEquals( initial, documents( targetNamespace, "logical_customers" ) );
 
             var fieldDraft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
-            var copyName = Map.of( "action", "COPY", "sourcePath", List.of( "customer", "name" ), "targetPath", List.of( "buyer", "name" ) );
-            var amount = Map.of( "action", "CONVERT", "sourcePath", List.of( "amount" ), "targetPath", List.of( "amount" ),
+            var copyName = Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "customer", "name" ), "targetPath", List.of( "buyer", "name" ) );
+            var amount = Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "amount" ), "targetPath", List.of( "amount" ),
                     "targetType", "DECIMAL", "precision", 12, "scale", 2 );
-            var exclude = Map.of( "action", "EXCLUDE", "sourcePath", List.of( "items" ) );
+            var exclude = Map.of( "type", "DOCUMENT_EXCLUDE_FIELD", "sourcePath", List.of( "items" ) );
             var fields = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
                     "expectedRevision", fieldDraft.get( "revision" ).asText(), "mappingName", "Fields " + suffix,
                     "logicalCollectionName", "mapped_fields", "targetNamespaceId", namespaceId,
@@ -174,8 +180,8 @@ class DocumentMappingIntegrationTest {
             var selected = post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", fieldsId,
                     "expectedRevision", fields.get( "revision" ).asText(), "mappingName", "Fields " + suffix, "logicalCollectionName", "mapped_fields",
                     "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", List.of(
-                            Map.of( "action", "COPY", "sourcePath", List.of( "customer", "name" ), "targetPath", List.of( "buyer", "name" ) ),
-                            Map.of( "action", "CONVERT", "sourcePath", List.of( "amount" ), "targetPath", List.of( "amount" ), "targetType", "DECIMAL", "precision", 12, "scale", 2 ) ) ) ) );
+                            Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "customer", "name" ), "targetPath", List.of( "buyer", "name" ) ),
+                            Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "amount" ), "targetPath", List.of( "amount" ), "targetType", "DECIMAL", "precision", 12, "scale", 2 ) ) ) ) );
             transformed = documents( targetNamespace, "mapped_fields" );
             assertEquals( 2, transformed.get( 0 ).size() );
             assertEquals( 2, transformed.get( 1 ).size() );
@@ -235,6 +241,188 @@ class DocumentMappingIntegrationTest {
 
 
     @Test
+    void queriesConstantFieldsInBothModesWithoutCreatingDocumentsOrChangingTheSource( @TempDir Path directory ) throws Exception {
+        String adapter = "constantjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "constants.json" );
+        Files.writeString( file, "[]" );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "constants" ).orElseThrow();
+            for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+                Files.writeString( file, "[]" );
+                String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "entire_constants" : "selected_constants";
+                var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                var options = draft.path( "availableRules" );
+                assertEquals( 5, options.size() );
+                assertEquals( List.of( "DOCUMENT_COPY_FIELD", "DOCUMENT_CONVERT_FIELD", "DOCUMENT_UNWIND_FIELD", "DOCUMENT_CONSTANT", "DOCUMENT_EXCLUDE_FIELD" ),
+                        java.util.stream.StreamSupport.stream( options.spliterator(), false ).map( option -> option.path( "type" ).asText() ).toList() );
+                assertEquals( "Constant", options.get( 3 ).path( "label" ).asText() );
+                var rules = HttpServer.mapper.readTree( """
+                        {"mode":"%s","fields":[
+                          {"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"CRM"},
+                          {"type":"DOCUMENT_CONSTANT","targetPath":["metadata","system"],"value":true},
+                          {"type":"DOCUMENT_CONSTANT","targetPath":["metadata","count"],"value":42},
+                          {"type":"DOCUMENT_CONSTANT","targetPath":["metadata","optional"],"value":null}
+                        ]}
+                        """.formatted( mode ) );
+                var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                        "expectedRevision", draft.get( "revision" ).asText(), "mappingName", target + adapter,
+                        "logicalCollectionName", target, "targetNamespaceId", source.namespaceId, "documentRules", rules ) );
+                assertTrue( documents( adapter, target ).isEmpty() );
+                String contents = "[{},{\"system\":\"ERP\",\"metadata\":{\"system\":null,\"other\":1},\"items\":[1,2]}]";
+                Files.writeString( file, contents );
+                var output = documents( adapter, target );
+                assertEquals( 2, output.size() );
+                for ( var document : output ) {
+                    assertEquals( "CRM", document.get( "system" ).asText() );
+                    assertTrue( document.get( "metadata" ).get( "system" ).asBoolean() );
+                    assertEquals( 42, document.get( "metadata" ).get( "count" ).asInt() );
+                    assertTrue( document.get( "metadata" ).get( "optional" ).isNull() );
+                }
+                assertEquals( mode.equals( "ENTIRE_DOCUMENT" ), output.get( 1 ).get( "metadata" ).has( "other" ) );
+                assertEquals( 2, query( "db." + target + ".find({\"system\":\"CRM\"})", adapter ).getData().length );
+                ((com.fasterxml.jackson.databind.node.ArrayNode) rules.get( "fields" )).add( HttpServer.mapper.readTree(
+                        "{\"type\":\"DOCUMENT_UNWIND_FIELD\",\"sourcePath\":[\"items\"],\"targetPath\":[\"item\"]}" ) );
+                post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.get( "mappingId" ).asLong(),
+                        "expectedRevision", created.get( "revision" ).asText(), "mappingName", target + adapter,
+                        "logicalCollectionName", target, "documentRules", rules ) );
+                var expanded = documents( adapter, target );
+                assertEquals( mode.equals( "ENTIRE_DOCUMENT" ) ? 3 : 2, expanded.size() );
+                assertTrue( expanded.stream().allMatch( document -> document.get( "system" ).asText().equals( "CRM" ) ) );
+                assertEquals( contents, Files.readString( file ) );
+            }
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
+    void queriesDefaultsOnlyForMissingFieldsAndPreservesNullsInBothModes( @TempDir Path directory ) throws Exception {
+        String adapter = "defaultjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "defaults.json" );
+        Files.writeString( file, "[]" );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "defaults" ).orElseThrow();
+            for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+                Files.writeString( file, "[]" );
+                String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "entire_defaults" : "selected_defaults";
+                var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                var rules = HttpServer.mapper.readTree( """
+                        {"mode":"%s","fields":[
+                          {"type":"DOCUMENT_COPY_FIELD","sourcePath":["status"],"targetPath":["status"],"defaultValue":"unknown"},
+                          {"type":"DOCUMENT_COPY_FIELD","sourcePath":["nickname"],"targetPath":["displayName"],"defaultValue":"unnamed"},
+                          {"type":"DOCUMENT_COPY_FIELD","sourcePath":["metadata","count"],"targetPath":["metadata","count"],"defaultValue":42},
+                          {"type":"DOCUMENT_COPY_FIELD","sourcePath":["optional"],"targetPath":["optional"],"defaultValue":null},
+                          {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["count"],"targetPath":["convertedCount"],"targetType":"INTEGER","defaultValue":"unknown"}
+                        ]}
+                        """.formatted( mode ) );
+                var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                        "expectedRevision", draft.get( "revision" ).asText(), "mappingName", target + adapter,
+                        "logicalCollectionName", target, "targetNamespaceId", source.namespaceId, "documentRules", rules ) );
+                assertTrue( documents( adapter, target ).isEmpty() );
+                String contents = "[{},{\"status\":null,\"nickname\":null,\"count\":null},{\"status\":\"ready\",\"nickname\":\"Ada\",\"other\":true,\"count\":\"12\"},"
+                        + "{\"status\":false,\"nickname\":\"\",\"count\":\"bad\"},{\"status\":0,\"count\":42}]";
+                Files.writeString( file, contents );
+                var output = documents( adapter, target );
+                assertEquals( 5, output.size() );
+                assertEquals( "unknown", output.get( 0 ).get( "status" ).asText() );
+                assertEquals( "unnamed", output.get( 0 ).get( "displayName" ).asText() );
+                assertTrue( output.get( 1 ).get( "status" ).isNull() );
+                assertTrue( output.get( 1 ).get( "displayName" ).isNull() );
+                assertEquals( "ready", output.get( 2 ).get( "status" ).asText() );
+                assertEquals( "Ada", output.get( 2 ).get( "displayName" ).asText() );
+                assertEquals( mode.equals( "ENTIRE_DOCUMENT" ), output.get( 2 ).has( "other" ) );
+                assertTrue( output.get( 3 ).get( "status" ).isBoolean() );
+                assertFalse( output.get( 3 ).get( "status" ).asBoolean() );
+                assertEquals( "", output.get( 3 ).get( "displayName" ).asText() );
+                assertEquals( 0, output.get( 4 ).get( "status" ).asInt() );
+                assertFalse( output.get( 0 ).has( "convertedCount" ) );
+                assertTrue( output.get( 1 ).get( "convertedCount" ).isNull() );
+                assertEquals( 12, output.get( 2 ).get( "convertedCount" ).asInt() );
+                assertTrue( output.get( 3 ).get( "convertedCount" ).isTextual() );
+                assertEquals( "unknown", output.get( 3 ).get( "convertedCount" ).asText() );
+                assertEquals( 42, output.get( 4 ).get( "convertedCount" ).asInt() );
+                assertTrue( output.stream().allMatch( document -> document.get( "metadata" ).get( "count" ).asInt() == 42
+                        && document.get( "optional" ).isNull() && !document.has( "nickname" ) ) );
+                assertEquals( 1, query( "db." + target + ".find({\"status\":\"unknown\"})", adapter ).getData().length );
+                assertEquals( created.get( "documentRules" ), post( "/getMapping", Map.of( "mappingId", created.get( "mappingId" ).asLong() ) ).get( "documentRules" ) );
+                ((com.fasterxml.jackson.databind.node.ObjectNode) rules.get( "fields" ).get( 0 )).put( "defaultValue", "missing" );
+                post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.get( "mappingId" ).asLong(),
+                        "expectedRevision", created.get( "revision" ).asText(), "mappingName", target + adapter,
+                        "logicalCollectionName", target, "documentRules", rules ) );
+                assertEquals( "missing", documents( adapter, target ).get( 0 ).get( "status" ).asText() );
+                assertEquals( contents, Files.readString( file ) );
+            }
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
+    void skipsArrayBlockedDefaultsWhenQueryingMappedCollections( @TempDir Path directory ) throws Exception {
+        String adapter = "blockeddefaultjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "blocked_defaults.json" );
+        String contents = """
+                [{"values":[]}, {"values":["red",10,null]}, {"name":null,"values":[{"age":28},{"name":null}]},
+                 {"values":{"age":28}}, {"values":{"name":null}}, {}, {"values":{"name":"Bob"}}]
+                """;
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "blocked_defaults" ).orElseThrow();
+            var input = HttpServer.mapper.readTree( contents );
+            for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+                String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "entire_blocked" : "selected_blocked";
+                var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                var rules = HttpServer.mapper.readTree( """
+                        {"mode":"%s","fields":[
+                          {"type":"DOCUMENT_COPY_FIELD","sourcePath":["name"],"targetPath":["name"],"defaultValue":"unknown"},
+                          {"type":"DOCUMENT_COPY_FIELD","sourcePath":["values","name"],"targetPath":["values","name"],"defaultValue":"unknown"}
+                        ]}
+                        """.formatted( mode ) );
+                post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                        "expectedRevision", draft.get( "revision" ).asText(), "mappingName", target + adapter,
+                        "logicalCollectionName", target, "targetNamespaceId", source.namespaceId, "documentRules", rules ) );
+                var output = documents( adapter, target );
+                assertEquals( 7, output.size() );
+                for ( int i = 0; i < 3; i++ ) {
+                    if ( mode.equals( "ENTIRE_DOCUMENT" ) ) {
+                        assertEquals( input.get( i ).get( "values" ), output.get( i ).get( "values" ) );
+                    } else {
+                        assertFalse( output.get( i ).has( "values" ) );
+                    }
+                }
+                assertEquals( "unknown", output.get( 0 ).get( "name" ).asText() );
+                assertTrue( output.get( 2 ).get( "name" ).isNull() );
+                assertEquals( "unknown", output.get( 3 ).get( "values" ).get( "name" ).asText() );
+                assertTrue( output.get( 4 ).get( "values" ).get( "name" ).isNull() );
+                assertEquals( "unknown", output.get( 5 ).get( "values" ).get( "name" ).asText() );
+                assertEquals( "Bob", output.get( 6 ).get( "values" ).get( "name" ).asText() );
+                assertEquals( 6, query( "db." + target + ".find({\"name\":\"unknown\"})", adapter ).getData().length );
+                assertEquals( contents, Files.readString( file ) );
+            }
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
     void createsIdentityMappingsForEmptyCollectionsWithoutDiscoveringFields( @TempDir Path directory ) throws Exception {
         String adapter = "emptyjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
         Path file = directory.resolve( "empty.json" );
@@ -257,6 +445,161 @@ class DocumentMappingIntegrationTest {
             }
         }
         assertTrue( Catalog.snapshot().getNamespace( adapter ).isEmpty() );
+    }
+
+
+    @Test
+    void returnsConfiguredConversionErrorsInShowDataAndNormalQueries( @TempDir Path directory ) throws Exception {
+        String adapter = "docpreview" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "preview.json" );
+        String contents = """
+                [{"_id":"1","name":"Alice","amount":"bad","nested":{"score":"bad"},"literal.name":"bad","present":null,"items":[1,2]},
+                 {"_id":"2","name":"12","amount":"3","nested":{"score":"4"},"literal.name":"5","items":[]},
+                 {"_id":"3","name":"Bob","amount":"bad"},
+                 {"_id":"4","name":null,"amount":null}]
+                """;
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "preview" ).orElseThrow();
+            int pageSize = RuntimeConfig.UI_PAGE_SIZE.getInteger();
+            RuntimeConfig.UI_PAGE_SIZE.setInteger( 2 );
+            try {
+                for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+                    Files.writeString( file, contents );
+                    String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "preview_entire" : "preview_selected";
+                    var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                    var rules = HttpServer.mapper.readTree( """
+                            {"mode":"%s","fields":[
+                              {"type":"DOCUMENT_COPY_FIELD","sourcePath":["_id"],"targetPath":["_id"]},
+                              {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["name"],"targetPath":["convertedName"],"targetType":"BIGINT"},
+                              {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["amount"],"targetPath":["amount"],"targetType":"BIGINT","defaultValue":"conversion failed"},
+                              {"type":"DOCUMENT_COPY_FIELD","sourcePath":["missing"],"targetPath":["status"],"defaultValue":"unknown"},
+                              {"type":"DOCUMENT_COPY_FIELD","sourcePath":["present"],"targetPath":["present"],"defaultValue":"fallback"},
+                              {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["nested","score"],"targetPath":["result","score"],"targetType":"BIGINT"},
+                              {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["literal.name"],"targetPath":["literal.error"],"targetType":"BIGINT"},
+                              {"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"CRM"}
+                            ]}
+                            """.formatted( mode ) );
+                    var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                            "expectedRevision", draft.path( "revision" ).asText(), "mappingName", target + adapter,
+                            "logicalCollectionName", target, "targetNamespaceId", source.namespaceId, "documentRules", rules ) );
+                    long targetId = created.path( "targetEntityId" ).asLong();
+                    var failed = showDocuments( adapter, targetId, 1, false );
+                    assertTrue( failed.error.contains( "Alice" ) );
+                    for ( var field : rules.path( "fields" ) ) {
+                        if ( field.path( "type" ).asText().equals( "DOCUMENT_CONVERT_FIELD" ) && !field.has( "defaultValue" ) ) {
+                            ((com.fasterxml.jackson.databind.node.ObjectNode) field).put( "errorAsDefault", true );
+                        }
+                    }
+                    var updated = post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.path( "mappingId" ).asLong(),
+                            "expectedRevision", created.path( "revision" ).asText(), "mappingName", target + adapter,
+                            "logicalCollectionName", target, "documentRules", rules ) );
+                    assertTrue( updated.path( "documentRules" ).path( "fields" ).get( 1 ).path( "errorAsDefault" ).asBoolean() );
+                    var first = showDocuments( adapter, targetId, 1, false );
+                    assertNull( first.error );
+                    assertEquals( 2, first.getData().length );
+                    assertTrue( first.hasMore );
+                    var one = HttpServer.mapper.readTree( first.getData()[0] );
+                    var two = HttpServer.mapper.readTree( first.getData()[1] );
+                    assertEquals( "conversion failed", one.path( "amount" ).asText() );
+                    assertEquals( "unknown", one.path( "status" ).asText() );
+                    assertTrue( one.path( "present" ).isNull() );
+                    assertEquals( "CRM", one.path( "system" ).asText() );
+                    assertEquals( 12, two.path( "convertedName" ).asLong() );
+                    assertEquals( 3, two.path( "amount" ).asLong() );
+                    assertEquals( "fallback", two.path( "present" ).asText() );
+                    assertEquals( 4, two.path( "result" ).path( "score" ).asLong() );
+                    assertEquals( 5, two.path( "literal.error" ).asLong() );
+                    assertTrue( one.path( "convertedName" ).path( "$conversionError" ).asText().contains( "Alice" ) );
+                    assertTrue( one.path( "result" ).path( "score" ).path( "$conversionError" ).asText().contains( "nested.score" ) );
+                    assertTrue( one.path( "literal.error" ).path( "$conversionError" ).asText().contains( "literal.name" ) );
+                    var second = showDocuments( adapter, targetId, 2, false );
+                    assertEquals( 2, second.getData().length );
+                    assertFalse( second.hasMore );
+                    assertTrue( HttpServer.mapper.readTree( second.getData()[0] ).path( "convertedName" ).path( "$conversionError" ).asText().contains( "Bob" ) );
+                    var four = HttpServer.mapper.readTree( second.getData()[1] );
+                    assertTrue( four.path( "convertedName" ).isNull() );
+                    assertTrue( four.path( "amount" ).isNull() );
+                    var all = showDocuments( adapter, targetId, 1, true );
+                    assertEquals( 4, all.getData().length );
+                    var strictResponse = Unirest.post( "http://127.0.0.1:" + queryPort + "/mongo" )
+                            .header( "Content-Type", "application/json" ).basicAuth( "pa", "" )
+                            .body( HttpServer.mapper.writeValueAsString( Map.of( "query", "db." + target + ".find({})", "namespace", adapter ) ) ).asString();
+                    var strict = HttpServer.mapper.readValue( strictResponse.getBody(), DocResult[].class );
+                    assertNull( strict[0].error );
+                    assertEquals( 4, strict[0].getData().length );
+                    assertEquals( one, HttpServer.mapper.readTree( strict[0].getData()[0] ) );
+                    ((com.fasterxml.jackson.databind.node.ArrayNode) rules.get( "fields" )).add( HttpServer.mapper.readTree(
+                            "{\"type\":\"DOCUMENT_UNWIND_FIELD\",\"sourcePath\":[\"items\"],\"targetPath\":[\"item\"]}" ) );
+                    post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.path( "mappingId" ).asLong(),
+                            "expectedRevision", updated.path( "revision" ).asText(), "mappingName", target + adapter,
+                            "logicalCollectionName", target, "documentRules", rules ) );
+                    var unwound = showDocuments( adapter, targetId, 1, true );
+                    assertEquals( mode.equals( "ENTIRE_DOCUMENT" ) ? 5 : 2, unwound.getData().length );
+                    assertEquals( 1, HttpServer.mapper.readTree( unwound.getData()[0] ).path( "item" ).asInt() );
+                    assertEquals( 2, HttpServer.mapper.readTree( unwound.getData()[1] ).path( "item" ).asInt() );
+                    assertTrue( HttpServer.mapper.readTree( unwound.getData()[1] ).path( "convertedName" ).path( "$conversionError" ).asText().contains( "Alice" ) );
+                    Files.writeString( file, "[]" );
+                    var empty = showDocuments( adapter, targetId, 1, false );
+                    assertEquals( 0, empty.getData().length );
+                    assertEquals( 0, empty.highestPage );
+                }
+            } finally {
+                RuntimeConfig.UI_PAGE_SIZE.setInteger( pageSize );
+            }
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    private static DocResult showDocuments( String namespace, long entityId, int page, boolean noLimit ) throws Exception {
+        var result = new CompletableFuture<DocResult>();
+        var listener = new WebSocket.Listener() {
+            private final StringBuilder message = new StringBuilder();
+
+            @Override
+            public void onOpen( WebSocket socket ) {
+                socket.request( 1 );
+            }
+
+            @Override
+            public CompletionStage<?> onText( WebSocket socket, CharSequence data, boolean last ) {
+                message.append( data );
+                if ( last ) {
+                    try {
+                        var response = HttpServer.mapper.readTree( message.toString() );
+                        if ( response.has( "data" ) || response.hasNonNull( "error" ) ) {
+                            result.complete( HttpServer.mapper.treeToValue( response, DocResult.class ) );
+                        }
+                    } catch ( Exception e ) {
+                        result.completeExceptionally( e );
+                    }
+                    message.setLength( 0 );
+                }
+                socket.request( 1 );
+                return CompletableFuture.completedFuture( null );
+            }
+
+            @Override
+            public void onError( WebSocket socket, Throwable error ) {
+                result.completeExceptionally( error );
+            }
+        };
+        var socket = HttpClient.newHttpClient().newWebSocketBuilder()
+                .buildAsync( URI.create( "ws://127.0.0.1:" + RuntimeConfig.WEBUI_SERVER_PORT.getInteger() + "/webSocket" ), listener ).join();
+        try {
+            socket.sendText( HttpServer.mapper.writeValueAsString( Map.of( "type", "EntityRequest", "namespace", namespace,
+                    "entityId", entityId, "currentPage", page, "noLimit", noLimit ) ), true ).join();
+            return result.get( 30, TimeUnit.SECONDS );
+        } finally {
+            socket.sendClose( WebSocket.NORMAL_CLOSURE, "Test completed" ).join();
+        }
     }
 
 

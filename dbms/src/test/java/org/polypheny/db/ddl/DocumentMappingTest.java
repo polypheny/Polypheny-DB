@@ -79,6 +79,7 @@ import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
 import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformer;
+import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformationResult;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformers;
 import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
 import org.polypheny.db.algebra.mapping.MappingScanBuilder;
@@ -276,7 +277,7 @@ class DocumentMappingTest {
     @Test
     void savesAndExecutesFieldRulesAndInvalidatesPlansWhenOnlyRulesChange() throws Exception {
         var draft = DocumentMappingState.draft( catalog, adapterId, source.id, physical.allocationId );
-        var field = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "payment", "total" ), PolyType.DECIMAL, 12, 2 );
+        var field = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "payment", "total" ), PolyType.DECIMAL, 12, 2, null, false );
         var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, List.of( DocumentMappingUpdate.Field.from( field ) ) );
         var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), "Payments", "payments",
                 targetNamespaceId, null, physical.allocationId, rules ), statement );
@@ -294,9 +295,9 @@ class DocumentMappingTest {
 
 
             @Override
-            public org.polypheny.db.rex.RexNode transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder context ) {
+            public DocumentFieldMappingTransformationResult transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
                 compilations.incrementAndGet();
-                return new DocumentConvertFieldTransformer().transform( rule, context );
+                return new DocumentConvertFieldTransformer().transform( rule, expressionBuilder );
             }
         };
         planner.addRule( new MappingTransformRule( LogicalDocumentMappingTransform.class, new DocumentFieldMappingTransformers( List.of( transformer ) ) ) );
@@ -334,14 +335,14 @@ class DocumentMappingTest {
         assertTrue( plan.buildPolyAlgebra( "" ).contains( "E_CALC" ) );
 
         var selected = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
-                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), field.targetType(), 12, 2 ) ) ) );
+                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), field.targetType(), 12, 2, null, false ) ) ) );
         var updated = ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, created.mapping().id(), created.revision(), created.mapping().name(),
                 created.collection().name, null, null, null, selected ), statement );
         assertNotEquals( created.revision(), updated.revision() );
         assertEquals( selected, MappingModel.DocumentDetail.from( updated ).documentRules() );
         verify( statement.getQueryProcessor(), atLeastOnce() ).resetCaches();
         var invalid = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
-                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), null, 12, 2 ) ) ) );
+                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), null, 12, 2, null, false ) ) ) );
         assertThrows( MappingValidationException.class, () -> ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, updated.mapping().id(), updated.revision(),
                 updated.mapping().name(), updated.collection().name, null, null, null, invalid ), statement ) );
         assertEquals( updated.mapping(), catalog.getSnapshot().mappings().getMapping( updated.mapping().id() ).orElseThrow() );
@@ -355,9 +356,9 @@ class DocumentMappingTest {
             String target = mode == DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT ? "items" : "colors";
             var fields = List.<MappingRule>of(
                     new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( target ) ),
-                    new DocumentCopyFieldMappingRule( List.of( "items", "name" ), List.of( "extracted", "name" ) ),
-                    new DocumentCopyFieldMappingRule( List.of( "order_id" ), List.of( "order_id" ) ),
-                    new DocumentConvertFieldMappingRule( List.of( "quantity" ), List.of( "total" ), PolyType.INTEGER, null, null ) );
+                    new DocumentCopyFieldMappingRule( List.of( "items", "name" ), List.of( "extracted", "name" ), null ),
+                    new DocumentCopyFieldMappingRule( List.of( "order_id" ), List.of( "order_id" ), null ),
+                    new DocumentConvertFieldMappingRule( List.of( "quantity" ), List.of( "total" ), PolyType.INTEGER, null, null, null, false ) );
             var rules = new DocumentMappingUpdate.Rules( mode, fields.stream().map( DocumentMappingUpdate.Field::from ).toList() );
             String name = "expanded_" + mode.name().toLowerCase( java.util.Locale.ROOT );
             var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), name, name,

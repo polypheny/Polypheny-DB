@@ -25,7 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.mapping.DocumentMappingConvertOperator;
 import org.polypheny.db.algebra.mapping.DocumentMappingProjectOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingReadOperator;
+import org.polypheny.db.algebra.mapping.DocumentMappingCopyOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
@@ -134,7 +134,7 @@ public class MongoLanguagePlugin extends PolyPlugin {
         if ( isInit ) {
             throw new GenericRuntimeException( "Mql operators were already registered." );
         }
-        register( OperatorName.DOCUMENT_MAPPING_READ, DocumentMappingReadOperator.INSTANCE );
+        register( OperatorName.DOCUMENT_MAPPING_COPY, DocumentMappingCopyOperator.INSTANCE );
 
         register( OperatorName.DOCUMENT_MAPPING_CONVERT, DocumentMappingConvertOperator.INSTANCE );
 

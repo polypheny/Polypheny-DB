@@ -32,6 +32,7 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformers;
+import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformationResult;
 import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.RelColumnMappingTransformers;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -74,8 +75,7 @@ public final class MappingTransformRule extends AlgOptRule {
     }
 
 
-    public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass, RelColumnMappingTransformers relTransformers,
-            DocumentFieldMappingTransformers docTransformers ) {
+    public MappingTransformRule( Class<? extends LogicalMappingTransform> transformClass, RelColumnMappingTransformers relTransformers, DocumentFieldMappingTransformers docTransformers ) {
         super( operand( transformClass, any() ), AlgFactories.LOGICAL_BUILDER, MappingTransformRule.class.getSimpleName() + "_" + transformClass.getSimpleName() );
         this.relTransformers = relTransformers;
         this.docTransformers = docTransformers;
@@ -131,15 +131,15 @@ public final class MappingTransformRule extends AlgOptRule {
 
 
     public RexNode projectDocument( SchemaMapping mapping, AlgDataType inputType, RexBuilder rexBuilder ) {
-        var context = new DocumentMappingExpressionBuilder( mapping, inputType, rexBuilder );
-        List<RexNode> fields = new ArrayList<>();
+        var expressionBuilder = new DocumentMappingExpressionBuilder( mapping, inputType, rexBuilder );
+        List<DocumentFieldMappingTransformationResult> fields = new ArrayList<>();
         for ( var rule : mapping.rules() ) {
             if ( !(rule instanceof DocumentCopyEntireMappingRule) ) {
                 docTransformers.requireSupported( rule );
-                fields.add( docTransformers.transform( rule, context ) );
+                fields.add( docTransformers.transform( rule, expressionBuilder ) );
             }
         }
-        return context.project( fields );
+        return expressionBuilder.project( fields );
     }
 
 
@@ -161,17 +161,17 @@ public final class MappingTransformRule extends AlgOptRule {
 
     public List<RexNode> projectFields( LogicalRelMappingTransform transform ) {
         AlgNode input = transform.getInput();
-        var context = new RelMappingExpressionBuilder( transform.getMapping(), transform.getBinding(), input.getTupleType(), transform.getTupleType(),
+        var expressionBuilder = new RelMappingExpressionBuilder( transform.getMapping(), transform.getBinding(), input.getTupleType(), transform.getTupleType(),
                 input.getCluster().getRexBuilder(), input.getCluster().getSnapshot() );
         List<RexNode> fields = new ArrayList<>();
-        for ( var rule : context.getFieldRules() ) {
+        for ( var rule : expressionBuilder.getFieldRules() ) {
             relTransformers.requireSupported( rule );
-            var targetField = context.resolveTargetField( rule.targetLogicalColumnId() );
+            var targetField = expressionBuilder.resolveTargetField( rule.targetLogicalColumnId() );
             if ( targetField != null ) {
-                fields.add( relTransformers.transform( rule, targetField, context ) );
+                fields.add( relTransformers.transform( rule, targetField, expressionBuilder ) );
             }
         }
-        return context.project( fields );
+        return expressionBuilder.project( fields );
     }
 
 

@@ -22,12 +22,11 @@ import java.util.Map;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
-import org.polypheny.db.rex.RexNode;
 
 
 /**
  * Provides transformer lookup by document field rule type and invokes
- * the corresponding transformer to build a query-plan expression.
+ * the corresponding transformer to build a query-plan expression and its output paths.
  */
 public final class DocumentFieldMappingTransformers {
 
@@ -62,21 +61,22 @@ public final class DocumentFieldMappingTransformers {
 
 
     /**
-     * Selects the transformer, calls it to build an expression, and verifies that the result is non-null and has the expected type
+     * Selects the transformer, calls it to build a projection, and verifies that its expression is non-null and has the expected type
      */
-    public RexNode transform( MappingRule rule, DocumentMappingExpressionBuilder context ) {
+    public DocumentFieldMappingTransformationResult transform( MappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
         requireSupported( rule );
-        var projection = apply( transformers.get( rule.getClass() ), rule, context );
-        if ( projection == null || !projection.getType().equals( context.getFieldType() ) ) {
-            var field = rule instanceof DocumentFieldMappingRule documentField ? String.join( ".", documentField.sourcePath() ) : rule.getClass().getName();
-            throw MappingError.Algebra.resultTypeMismatch( context.getMapping().id(), field );
+        var projection = apply( transformers.get( rule.getClass() ), rule, expressionBuilder );
+        if ( projection == null || projection.expression() == null || !projection.expression().getType().equals( expressionBuilder.getFieldType() ) ) {
+            var field = rule instanceof DocumentFieldMappingRule documentField
+                    ? String.join( ".", documentField.supportsSourcePath() ? documentField.sourcePath() : documentField.targetPath() ) : rule.getClass().getName();
+            throw MappingError.Algebra.resultTypeMismatch( expressionBuilder.getMapping().id(), field );
         }
         return projection;
     }
 
 
-    private static <R extends MappingRule> RexNode apply( DocumentFieldMappingTransformer<R> transformer, MappingRule rule, DocumentMappingExpressionBuilder context ) {
-        return transformer.transform( transformer.ruleType().cast( rule ), context );
+    private static <R extends MappingRule> DocumentFieldMappingTransformationResult apply( DocumentFieldMappingTransformer<R> transformer, MappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
+        return transformer.transform( transformer.ruleType().cast( rule ), expressionBuilder );
     }
 
 }

@@ -40,38 +40,12 @@ public final class DocumentMappingRuntimeFunctions {
     }
 
 
-    // A zero-element list means missing; a one-element list preserves null and any document/array value.
-    public static PolyList<PolyValue> read( PolyValue source, PolyList<PolyString> path, PolyString mappingName ) {
-        return read( source, path );
-    }
-
-
-    private static PolyList<PolyValue> read( PolyValue source, PolyList<PolyString> path ) {
-        PolyValue current = source;
-        List<String> segments = segments( path );
-        for ( String segment : segments ) {
-            if ( ScalarConversions.isNull( current ) ) {
-                return PolyList.of();
-            }
-            if ( !current.isDocument() ) {
-                return PolyList.of();
-            }
-            PolyString key = PolyString.of( segment );
-            if ( !current.asDocument().containsKey( key ) ) {
-                return PolyList.of();
-            }
-            current = current.asDocument().get( key );
-        }
-        return PolyList.of( current );
-    }
-
-
-    public static PolyDocument project( PolyValue source, PolyBoolean entire, PolyList<PolyList<PolyString>> configuredPaths,
+    public static PolyDocument project( PolyValue source, PolyBoolean entire, PolyList<PolyList<PolyString>> pathsToRemove,
             PolyList<PolyList<PolyString>> targetPaths, PolyString mappingName, PolyValue... fields ) {
         PolyDocument result = entire.value ? copy( source ).asDocument() : PolyDocument.ofDocument( new LinkedHashMap<>() );
         if ( entire.value ) {
             // Configured paths are supplied in parent-first order by the planner.
-            for ( var path : configuredPaths ) {
+            for ( var path : pathsToRemove ) {
                 remove( result, segments( path ), mappingName.value );
             }
         }
@@ -88,7 +62,7 @@ public final class DocumentMappingRuntimeFunctions {
     public static Enumerable<PolyValue[]> unwind( Enumerable<PolyValue[]> input, PolyList<PolyString> path, boolean preserveNullAndEmptyArrays ) {
         var segments = segments( path );
         return input.selectMany( row -> {
-            var value = read( row[0], path );
+            var value = DocumentCopyFieldTransformer.copy( row[0], path, PolyList.of() );
             boolean missingOrNull = value.isEmpty() || ScalarConversions.isNull( value.get( 0 ) );
             var values = missingOrNull ? PolyList.of()
                     : value.get( 0 ).isList() ? value.get( 0 ).asList() : PolyList.of( value.get( 0 ) );

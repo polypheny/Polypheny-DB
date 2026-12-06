@@ -24,12 +24,16 @@ import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeUtil;
+import org.polypheny.db.type.ScalarConversions;
+import org.polypheny.db.type.entity.PolyValue;
 
 /**
  * Validates whether the document configured rules form a valid rule set
@@ -67,15 +71,19 @@ public final class DocumentMappingRulesValidator {
             }
             List<String> sourcePath = field.sourcePath();
             List<String> targetPath = field.targetPath();
-            if ( field instanceof DocumentUnwindFieldMappingRule ) {
-                for ( var other : expansions ) {
-                    if ( !sourcePath.equals( other ) && overlaps( sourcePath, other ) ) {
-                        errors.put( key + ".sourcePath", "Expansion paths must not overlap another expansion path." );
-                    }
-                }
+            if ( field instanceof DocumentUnwindFieldMappingRule unwind ) {
+                validateDocumentUnwindFieldMappingRule( unwind, expansions, key, errors );
                 expansions.add( sourcePath );
             }
-            validatePath( sourcePath, key + ".sourcePath", errors );
+            if ( field.supportsSourcePath() ) {
+                validatePath( sourcePath, key + ".sourcePath", errors );
+            }
+            if ( field instanceof DocumentConstantMappingRule constant ) {
+                validateDocumentConstantMappingRule( constant, key, errors );
+            }
+            if ( field instanceof DocumentCopyFieldMappingRule copy ) {
+                validateDocumentCopyFieldMappingRule( copy, key, errors );
+            }
             if ( !field.supportsTargetPath() ) {
                 if ( !entire ) {
                     errors.put( key + ".type", "Exclude is only available in entire-document mode." );
@@ -83,10 +91,7 @@ public final class DocumentMappingRulesValidator {
             } else {
                 validatePath( targetPath, key + ".targetPath", errors );
                 if ( rule instanceof DocumentConvertFieldMappingRule conversion ) {
-                    if ( conversion.targetType() == null ) {
-                        errors.put( key + ".targetType", "Choose a target type for Convert." );
-                    }
-                    validateType( conversion, key, errors );
+                    validateDocumentConvertFieldMappingRule( conversion, key, errors );
                 }
                 for ( var other : targets ) {
                     if ( overlaps( targetPath, other ) ) {
@@ -110,9 +115,48 @@ public final class DocumentMappingRulesValidator {
     }
 
 
-    private static void validateType( DocumentConvertFieldMappingRule field, String key, Map<String, String> errors ) {
+    private static void validateDocumentUnwindFieldMappingRule( DocumentUnwindFieldMappingRule rule, List<List<String>> expansions, String key, Map<String, String> errors ) {
+        for ( var other : expansions ) {
+            if ( !rule.sourcePath().equals( other ) && overlaps( rule.sourcePath(), other ) ) {
+                errors.put( key + ".sourcePath", "Expansion paths must not overlap another expansion path." );
+            }
+        }
+    }
+
+
+    private static void validateDocumentConstantMappingRule( DocumentConstantMappingRule rule, String key, Map<String, String> errors ) {
+        validateValue( rule.value(), "constant", "Constant", key + ".value", errors );
+    }
+
+
+    private static void validateDocumentCopyFieldMappingRule( DocumentCopyFieldMappingRule rule, String key, Map<String, String> errors ) {
+        if ( rule.defaultValue() != null ) {
+            validateValue( rule.defaultValue(), "default", "Copy", key + ".defaultValue", errors );
+        }
+    }
+
+
+    private static void validateValue( PolyValue value, String valueName, String ruleName, String key, Map<String, String> errors ) {
+        if ( value == null ) {
+            errors.put( key, "Specify a " + valueName + " value, including null if intended." );
+        } else if ( !value.isString() && !value.isNumber() && !value.isBoolean() && !value.isNull() ) {
+            errors.put( key, "Choose a string, number, boolean or null " + valueName + " value." );
+        } else if ( PolyType.APPROX_TYPES.contains( value.type ) && !ScalarConversions.isNull( value ) && !Double.isFinite( value.asNumber().doubleValue() ) ) {
+            errors.put( key, "Enter a finite number for " + ruleName + "." );
+        }
+    }
+
+
+    private static void validateDocumentConvertFieldMappingRule( DocumentConvertFieldMappingRule field, String key, Map<String, String> errors ) {
+        if ( field.errorAsDefault() && field.defaultValue() != null ) {
+            errors.put( key + ".defaultValue", "Choose either a default value or the conversion error." );
+        }
+        if ( field.defaultValue() != null ) {
+            validateValue( field.defaultValue(), "default", "Convert", key + ".defaultValue", errors );
+        }
         PolyType type = field.targetType();
         if ( type == null ) {
+            errors.put( key + ".targetType", "Choose a target type for Convert." );
             if ( field.precision() != null || field.scale() != null ) {
                 errors.put( key + ".targetType", "Choose a target type before setting its parameters." );
             }

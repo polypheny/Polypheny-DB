@@ -29,6 +29,6 @@ public interface RelColumnMappingTransformer<R extends MappingRule> {
 
     Class<R> ruleType();
 
-    RexNode transform( R rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context );
+    RexNode transform( R rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder );
 
 }

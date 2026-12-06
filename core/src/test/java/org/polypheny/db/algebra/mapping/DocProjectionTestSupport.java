@@ -77,8 +77,8 @@ public final class DocProjectionTestSupport {
             }
         }
         var mongo = QueryLanguage.from( "mongo" );
-        if ( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_READ ) == null ) {
-            OperatorRegistry.register( mongo, OperatorName.DOCUMENT_MAPPING_READ, DocumentMappingReadOperator.INSTANCE );
+        if ( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_COPY ) == null ) {
+            OperatorRegistry.register( mongo, OperatorName.DOCUMENT_MAPPING_COPY, DocumentMappingCopyOperator.INSTANCE );
         }
         if ( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT ) == null ) {
             OperatorRegistry.register( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT, DocumentMappingProjectOperator.INSTANCE );

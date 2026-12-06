@@ -123,7 +123,7 @@ class DocumentMappingCatalogTest {
     @Test
     void rejectsInvalidRulesAndModelsWithoutPublishingChanges() {
         var before = catalog.getSnapshot();
-        for ( var rules : List.<List<MappingRule>>of( List.of( new DocumentCopyFieldMappingRule( List.of(), List.of() ) ),
+        for ( var rules : List.<List<MappingRule>>of( List.of( new DocumentCopyFieldMappingRule( List.of(), List.of(), null ) ),
                 List.of( new DocumentCopyEntireMappingRule(), new DocumentCopyEntireMappingRule() ),
                 List.of( new RelCopyColumnMappingRule( 99 ) ) ) ) {
             var invalid = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
@@ -179,7 +179,7 @@ class DocumentMappingCatalogTest {
     @Test
     void fieldRulesBecomeAnOrdinaryDocumentProjection() {
         var configured = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id, DataModel.DOCUMENT, DataModel.DOCUMENT,
-                List.of( new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "name" ) ) ), allocation.id );
+                List.of( new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "name" ), null ) ), allocation.id );
         catalog.addSchemaMapping( configured );
         var planner = new VolcanoPlanner();
         planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );

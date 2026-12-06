@@ -17,15 +17,20 @@
 package org.polypheny.db.catalog.entity.mapping.rules;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.activej.serializer.annotations.SerializeClass;
+import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
+import org.polypheny.db.type.entity.PolyValue;
 
 /**
  * DocumentCopyFieldMappingRule
  * specifies source and target path for copy
+ * Copies a source field, supplying a default value only when the source path is missing.
  */
 @SerializeRecord
-public record DocumentCopyFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath ) implements DocumentFieldMappingRule {
+public record DocumentCopyFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath,
+                                           @JsonProperty @SerializeNullable @SerializeClass(MappingValueSerializerDef.class) PolyValue defaultValue ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentCopyFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_COPY_FIELD", "Copy", DocumentCopyFieldMappingRule.class );

@@ -23,12 +23,12 @@ import org.polypheny.db.util.Litmus;
 
 /**
  * Defines document field conversion while preserving field presence.
- * Operands are the field value, source path, target type, precision, scale, and mapping name.
+ * Operands are the field value, source path, target type, precision, scale, mapping name, optional conversion-failure default, and whether to return the conversion error.
  */
 public final class DocumentMappingConvertOperator extends LangFunctionOperator {
 
     public static final DocumentMappingConvertOperator INSTANCE = new DocumentMappingConvertOperator();
-    private static final int OPERAND_COUNT = 6;
+    private static final int OPERAND_COUNT = 8;
 
 
     public DocumentMappingConvertOperator() {
@@ -40,7 +40,7 @@ public final class DocumentMappingConvertOperator extends LangFunctionOperator {
     @Override
     public boolean validRexOperands( int count, Litmus litmus ) {
         return litmus.check( count == OPERAND_COUNT,
-                "$documentMappingConvert requires a field value, source path, target type, precision, scale and mapping name" );
+                "$documentMappingConvert requires a field value, source path, target type, precision, scale, mapping name, default value and error-as-default setting" );
     }
 
 }

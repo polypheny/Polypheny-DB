@@ -40,24 +40,24 @@ public final class RelCopyColumnTransformer implements RelColumnMappingTransform
      * the target column receives the source column’s value for each row
      */
     @Override
-    public RexNode transform( RelCopyColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
+    public RexNode transform( RelCopyColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
         // get source field
-        AlgDataTypeField sourceField = context.resolveSourceField( rule.targetLogicalColumnId() );
+        AlgDataTypeField sourceField = expressionBuilder.resolveSourceField( rule.targetLogicalColumnId() );
 
         // validate
         if ( !Objects.equals( targetField.getId(), rule.targetLogicalColumnId() ) ) {
-            throw MappingError.Algebra.targetFieldMismatch( context.getMapping().id(), rule.targetLogicalColumnId(), context.getBinding().allocationId() );
+            throw MappingError.Algebra.targetFieldMismatch( expressionBuilder.getMapping().id(), rule.targetLogicalColumnId(), expressionBuilder.getBinding().allocationId() );
         }
         if ( !Objects.equals( sourceField.getName(), targetField.getName() )
-                || !PolyTypeUtil.equalSansNullability( context.getRexBuilder().getTypeFactory(), sourceField.getType(), targetField.getType() ) ) {
-            throw MappingError.Incompatible.directColumn( context.getMapping().id(), rule.targetLogicalColumnId(), context.getBinding().allocationId() );
+                || !PolyTypeUtil.equalSansNullability( expressionBuilder.getRexBuilder().getTypeFactory(), sourceField.getType(), targetField.getType() ) ) {
+            throw MappingError.Incompatible.directColumn( expressionBuilder.getMapping().id(), rule.targetLogicalColumnId(), expressionBuilder.getBinding().allocationId() );
         }
         // read this column from the input row
         // this builds part of the query plan
         if ( sourceField.getType().isNullable() != targetField.getType().isNullable() ) {
-            return RelConvertColumnTransformer.project( sourceField, targetField, context );
+            return RelConvertColumnTransformer.project( sourceField, targetField, expressionBuilder );
         }
-        return context.getRexBuilder().makeInputRef( sourceField.getType(), sourceField.getIndex() );
+        return expressionBuilder.getRexBuilder().makeInputRef( sourceField.getType(), sourceField.getIndex() );
     }
 
 }

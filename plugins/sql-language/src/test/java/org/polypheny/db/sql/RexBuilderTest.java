@@ -98,7 +98,7 @@ public class RexBuilderTest {
     @Test
     public void registersOnlyRelationalMappingOperatorsThroughSql() {
         assertSame( RelMappingConvertOperator.INSTANCE, OperatorRegistry.get( QueryLanguage.from( "sql" ), OperatorName.REL_MAPPING_CONVERT ) );
-        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_READ, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT ) ) {
+        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_COPY, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT ) ) {
             assertNull( OperatorRegistry.get( name ) );
             assertNull( OperatorRegistry.get( QueryLanguage.from( "sql" ), name ) );
         }

@@ -17,18 +17,17 @@
 package org.polypheny.db.algebra.mapping;
 
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
-import org.polypheny.db.rex.RexNode;
 
 
-/** Compiles a document field action into a value-and-presence expression. */
+/** Compiles a document field action into a value-and-presence expression and its output paths. */
 public interface DocumentFieldMappingTransformer<R extends MappingRule> {
 
     // tells the registry which mapping rule class the transformer handles
     Class<R> ruleType();
 
-    // builds an expression describing the operation during query planning. The query engine evaluates that expression on the actual data during execution.
+    // builds an expression and output paths describing the operation during query planning. The query engine evaluates that expression on the actual data during execution.
     // document field transformers use DocumentMappingExpressionBuilder to build their expressions
-    RexNode transform( R rule, DocumentMappingExpressionBuilder context );
+    DocumentFieldMappingTransformationResult transform( R rule, DocumentMappingExpressionBuilder expressionBuilder );
 
 }
 

@@ -18,6 +18,7 @@ package org.polypheny.db.algebra.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,6 +33,7 @@ import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRu
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingExecutionException;
@@ -39,9 +41,13 @@ import org.polypheny.db.catalog.exceptions.MappingValidationException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
+import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.type.entity.numerical.PolyDouble;
+import org.polypheny.db.type.entity.numerical.PolyFloat;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
 
@@ -68,6 +74,237 @@ class DocumentMappingTest {
         Collections.reverse( reversed );
         assertEquals( output, projection( reversed ).transform( source, null ) );
         assertEquals( original, source.toJson() );
+    }
+
+
+    @Test
+    void setsConstantsOnEmptyDocumentsAndPreservesScalarValues() {
+        for ( String json : List.of( "\"CRM\"", "\"\"", "\"null\"", "\"{}\"", "\"[]\"", "42", "42.50", "0", "true", "false", "null" ) ) {
+            var constant = new DocumentConstantMappingRule( List.of( "metadata", "system" ), PolyValue.fromJson( json ) );
+            var projection = projection( List.of( constant ) );
+            assertEquals( document( "{\"metadata\":{\"system\":" + json + "}}" ), projection.transform( document( "{}" ), null ) );
+            assertEquals( document( "{\"metadata\":{\"system\":" + json + "}}" ), projection.transform( document( "{\"other\":1}" ), null ) );
+        }
+    }
+
+
+    @Test
+    void constantsReplaceCopiedTargetsWithoutChangingSourcesOrDependingOnRuleOrder() {
+        var source = document( "{\"system\":\"ERP\",\"metadata\":{\"system\":null,\"other\":1},\"name\":\"Ada\"}" );
+        String original = source.toJson();
+        var constant = new DocumentConstantMappingRule( List.of( "system" ), PolyString.of( "CRM" ) );
+        var nested = new DocumentConstantMappingRule( List.of( "metadata", "system" ), PolyString.of( "CRM" ) );
+        var rules = new ArrayList<MappingRule>( List.of( new DocumentCopyEntireMappingRule(), constant, nested,
+                new DocumentCopyFieldMappingRule( List.of( "system" ), List.of( "originalSystem" ), null ) ) );
+        var expected = document( "{\"system\":\"CRM\",\"originalSystem\":\"ERP\",\"metadata\":{\"system\":\"CRM\",\"other\":1},\"name\":\"Ada\"}" );
+        assertEquals( expected, projection( rules ).transform( source, null ) );
+        Collections.reverse( rules );
+        assertEquals( expected, projection( rules ).transform( source, null ) );
+        assertEquals( original, source.toJson() );
+        var identity = document( "{\"system\":\"CRM\"}" );
+        assertEquals( identity, projection( List.of( new DocumentCopyEntireMappingRule(), constant ) ).transform( identity, null ) );
+    }
+
+
+    @Test
+    void rejectsObjectAndArrayConstantsBeforeExecutingTheProjection() {
+        for ( String json : List.of( "{}", "[]", "{\"items\":[1]}", "[1,null]" ) ) {
+            var constant = new DocumentConstantMappingRule( List.of( "metadata" ), PolyValue.fromJson( json ) );
+            var error = assertThrows( MappingValidationException.class, () -> projection( List.of( constant ) ) );
+            assertTrue( error.fieldErrors.containsKey( "rules.0.value" ) );
+        }
+    }
+
+
+    @Test
+    void rejectsNonFiniteConstantNumbersBeforeExecutingTheProjection() {
+        for ( var value : List.of( PolyDouble.of( Double.NaN ), PolyDouble.of( Double.POSITIVE_INFINITY ), PolyDouble.of( Double.NEGATIVE_INFINITY ),
+                PolyFloat.of( Float.NaN ), PolyFloat.of( Float.POSITIVE_INFINITY ), PolyFloat.of( Float.NEGATIVE_INFINITY ) ) ) {
+            var constant = new DocumentConstantMappingRule( List.of( "number" ), value );
+            var error = assertThrows( MappingValidationException.class, () -> projection( List.of( constant ) ) );
+            assertTrue( error.fieldErrors.containsKey( "rules.0.value" ) );
+        }
+    }
+
+
+    @Test
+    void defaultsOnlyMissingSourcesAndPreservesExistingValuesInBothModes() {
+        for ( boolean entire : List.of( false, true ) ) {
+            var rules = new ArrayList<MappingRule>();
+            if ( entire ) {
+                rules.add( new DocumentCopyEntireMappingRule() );
+            }
+            rules.add( new DocumentCopyFieldMappingRule( List.of( "status" ), List.of( "result" ), PolyString.of( "unknown" ) ) );
+            var projection = projection( rules );
+            assertEquals( document( "{\"result\":\"unknown\"}" ), projection.transform( document( "{}" ), null ) );
+            for ( String value : List.of( "null", "\"ready\"", "\"\"", "0", "42.5", "false", "true", "[]", "{}", "[1,null]" ) ) {
+                var source = document( "{\"status\":" + value + ",\"other\":true}" );
+                String original = source.toJson();
+                assertEquals( document( "{\"result\":" + value + (entire ? ",\"other\":true}" : "}") ), projection.transform( source, null ) );
+                assertEquals( original, source.toJson() );
+            }
+        }
+    }
+
+
+    @Test
+    void defaultsNestedAndSamePathsWithAllScalarDefaultTypes() {
+        for ( String value : List.of( "\"unknown\"", "\"\"", "null", "0", "42.5", "false", "true" ) ) {
+            for ( boolean entire : List.of( false, true ) ) {
+                var rule = new DocumentCopyFieldMappingRule( List.of( "profile", "name" ), List.of( "profile", "name" ), PolyValue.fromJson( value ) );
+                var rules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), rule ) : List.<MappingRule>of( rule );
+                var projection = projection( rules );
+                assertEquals( document( "{\"profile\":{\"name\":" + value + "}}" ), projection.transform( document( "{}" ), null ) );
+                assertEquals( document( "{\"profile\":{\"name\":null}}" ), projection.transform( document( "{\"profile\":{\"name\":null}}" ), null ) );
+            }
+        }
+        var nested = new DocumentCopyFieldMappingRule( List.of( "profile", "name" ), List.of( "name" ), PolyString.of( "unknown" ) );
+        assertEquals( document( "{\"name\":\"unknown\"}" ), projection( List.of( nested ) ).transform( document( "{\"profile\":null}" ), null ) );
+    }
+
+
+    @Test
+    void skipsDefaultsForArrayBlockedSourcesInBothModes() {
+        for ( boolean entire : List.of( false, true ) ) {
+            for ( var path : List.of( List.of( "values", "name" ), List.of( "wrapper", "values", "name" ) ) ) {
+                for ( var target : List.of( path, List.of( "result" ) ) ) {
+                    var rule = new DocumentCopyFieldMappingRule( path, target, PolyString.of( "unknown" ) );
+                    var rules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), rule ) : List.<MappingRule>of( rule );
+                    var projection = projection( rules );
+                    for ( String array : List.of( "[]", "[1]", "[null]", "[\"red\",10,null]", "[{\"name\":\"Alice\"}]", "[{}, {\"name\":null}]", "[[]]" ) ) {
+                        String values = "{\"values\":" + array + "}";
+                        var source = document( path.size() == 2 ? values : "{\"wrapper\":" + values + "}" );
+                        String original = source.toJson();
+                        assertEquals( entire ? document( original ) : document( "{}" ), projection.transform( source, null ) );
+                        assertEquals( original, source.toJson() );
+                    }
+                }
+            }
+        }
+    }
+
+
+    @Test
+    void validatesDefaultValuesPathsAndTargetConflicts() {
+        for ( var value : List.of( PolyValue.fromJson( "{}" ), PolyValue.fromJson( "[]" ), PolyDouble.of( Double.NaN ), PolyDouble.of( Double.POSITIVE_INFINITY ) ) ) {
+            var error = assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate(
+                    List.of( new DocumentCopyFieldMappingRule( List.of( "source" ), List.of( "target" ), value ) ) ) );
+            assertTrue( error.fieldErrors.containsKey( "rules.0.defaultValue" ) );
+        }
+        var rule = new DocumentCopyFieldMappingRule( List.of( "source" ), List.of( "target" ), PolyString.of( "unknown" ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of( rule, rule ) ) );
+        var missingPaths = assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate(
+                List.of( new DocumentCopyFieldMappingRule( List.of(), List.of(), PolyValue.fromJson( "null" ) ) ) ) );
+        assertTrue( missingPaths.fieldErrors.containsKey( "rules.0.sourcePath" ) );
+        assertTrue( missingPaths.fieldErrors.containsKey( "rules.0.targetPath" ) );
+    }
+
+
+    @Test
+    void convertsWithDefaultsOnlyOnFailureInBothModes() {
+        for ( boolean entire : List.of( false, true ) ) {
+            var rule = new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "result" ), PolyType.INTEGER, null, null, PolyString.of( "unknown" ), false );
+            var rules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), rule ) : List.<MappingRule>of( rule );
+            var projection = projection( rules );
+            assertEquals( document( "{}" ), projection.transform( document( "{}" ), null ) );
+            assertEquals( document( "{\"result\":null}" ), projection.transform( document( "{\"count\":null}" ), null ) );
+            assertEquals( document( "{\"result\":12}" ), projection.transform( document( "{\"count\":\"12\"}" ), null ) );
+            for ( String value : List.of( "\"bad\"", "\"\"", "2147483648", "{}", "[]" ) ) {
+                var source = document( "{\"count\":" + value + "}" );
+                String original = source.toJson();
+                assertEquals( document( "{\"result\":\"unknown\"}" ), projection.transform( source, null ) );
+                assertEquals( original, source.toJson() );
+            }
+            var blocked = new DocumentConvertFieldMappingRule( List.of( "values", "count" ), List.of( "result" ), PolyType.INTEGER, null, null, PolyValue.fromJson( "0" ), false );
+            var blockedRules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), blocked ) : List.<MappingRule>of( blocked );
+            assertEquals( document( entire ? "{\"values\":[{}]}" : "{}" ), projection( blockedRules ).transform( document( "{\"values\":[{}]}" ), null ) );
+        }
+        for ( String value : List.of( "null", "0", "false", "\"\"" ) ) {
+            var rule = new DocumentConvertFieldMappingRule( List.of( "source" ), List.of( "target" ), PolyType.VARCHAR, 10, null, PolyValue.fromJson( value ), false );
+            assertEquals( document( "{\"target\":" + value + "}" ), projection( List.of( rule ) ).transform( document( "{\"source\":[]}" ), null ) );
+        }
+    }
+
+
+    @Test
+    void preservesConversionDefaultsWithoutApplyingTargetTypesAndParameters() {
+        for ( var rule : List.of(
+                new DocumentConvertFieldMappingRule( List.of( "a" ), List.of( "b" ), PolyType.INTEGER, null, null, PolyString.of( "bad" ), false ),
+                new DocumentConvertFieldMappingRule( List.of( "a" ), List.of( "b" ), PolyType.INTEGER, null, null, PolyValue.fromJson( "2147483648" ), false ),
+                new DocumentConvertFieldMappingRule( List.of( "a" ), List.of( "b" ), PolyType.VARCHAR, 2, null, PolyString.of( "long" ), false ),
+                new DocumentConvertFieldMappingRule( List.of( "a" ), List.of( "b" ), PolyType.DECIMAL, 2, 1, PolyValue.fromJson( "99.999" ), false ),
+                new DocumentConvertFieldMappingRule( List.of( "a" ), List.of( "b" ), PolyType.DATE, null, null, PolyString.of( "bad" ), false ) ) ) {
+            for ( boolean entire : List.of( false, true ) ) {
+                var rules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), rule ) : List.<MappingRule>of( rule );
+                var actual = projection( rules ).transform( document( "{\"a\":[]}" ), null ).get( PolyString.of( "b" ) );
+                assertEquals( rule.defaultValue(), actual );
+                assertEquals( rule.defaultValue().type, actual.type );
+            }
+        }
+    }
+
+
+    @Test
+    void returnsConversionErrorsOnlyWhenConfiguredAndPreservesMissingAndNullValues() {
+        var strictRule = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "result", "amount" ), PolyType.INTEGER, null, null, null, false );
+        var errorRule = new DocumentConvertFieldMappingRule( strictRule.sourcePath(), strictRule.targetPath(), strictRule.targetType(), null, null, null, true );
+        var invalid = document( "{\"amount\":\"bad\",\"other\":true}" );
+        var failure = assertThrows( MappingExecutionException.class, () -> projection( List.of( strictRule ) ).transform( invalid, null ) );
+        for ( boolean entire : List.of( false, true ) ) {
+            var rules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), errorRule ) : List.<MappingRule>of( errorRule );
+            var convert = projection( rules );
+            var output = convert.transform( invalid, null );
+            assertEquals( failure.getMessage(), output.get( PolyString.of( "result" ) ).asDocument().get( PolyString.of( "amount" ) )
+                    .asDocument().get( PolyString.of( "$conversionError" ) ).asString().value );
+            assertEquals( entire, output.containsKey( PolyString.of( "other" ) ) );
+            assertEquals( document( "{\"result\":{\"amount\":12}}" ), convert.transform( document( "{\"amount\":\"12\"}" ), null ) );
+            assertEquals( document( "{\"result\":{\"amount\":null}}" ), convert.transform( document( "{\"amount\":null}" ), null ) );
+            assertEquals( document( "{}" ), convert.transform( document( "{}" ), null ) );
+            assertEquals( document( "{\"amount\":\"bad\",\"other\":true}" ), invalid );
+        }
+    }
+
+
+    @Test
+    void validatesAndRoundTripsErrorDefaultsWithoutAcceptingThemForOtherRules() {
+        var rule = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "amount" ), PolyType.INTEGER, null, null, null, true );
+        var field = DocumentMappingUpdate.Field.from( rule );
+        assertTrue( field.errorAsDefault() );
+        assertNull( field.defaultValue() );
+        assertEquals( rule, field.toMappingRule( 0 ) );
+        DocumentMappingRulesValidator.validate( List.of( rule ) );
+        var conflicting = new DocumentConvertFieldMappingRule( rule.sourcePath(), rule.targetPath(), rule.targetType(), null, null, PolyString.of( "fallback" ), true );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of( conflicting ) ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingUpdate.Field.from( conflicting ).toMappingRule( 0 ) );
+        for ( String type : List.of( "DOCUMENT_COPY_FIELD", "DOCUMENT_CONSTANT", "DOCUMENT_UNWIND_FIELD", "DOCUMENT_EXCLUDE_FIELD" ) ) {
+            var other = new DocumentMappingUpdate.Field( type, List.of( "amount" ), List.of( "amount" ), null, null, null, null, null, true );
+            assertThrows( MappingValidationException.class, () -> other.toMappingRule( 0 ) );
+        }
+    }
+
+
+    @Test
+    void rejectsNonScalarAndNonFiniteConversionDefaults() {
+        for ( var value : List.of( PolyValue.fromJson( "{}" ), PolyValue.fromJson( "[]" ), PolyDouble.of( Double.NaN ),
+                PolyDouble.of( Double.POSITIVE_INFINITY ), PolyDouble.of( Double.NEGATIVE_INFINITY ), PolyFloat.of( Float.NaN ) ) ) {
+            var rule = new DocumentConvertFieldMappingRule( List.of( "a" ), List.of( "b" ), PolyType.INTEGER, null, null, value, false );
+            var error = assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of( rule ) ) );
+            assertTrue( error.fieldErrors.containsKey( "rules.0.defaultValue" ) );
+        }
+    }
+
+
+    @Test
+    void validatesConstantValuesTargetsAndConflictsWithOtherRules() {
+        var constant = new DocumentConstantMappingRule( List.of( "metadata" ), PolyString.of( "CRM" ) );
+        DocumentMappingRulesValidator.validate( List.of( constant ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate(
+                List.of( new DocumentConstantMappingRule( List.of( "system" ), null ) ) ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate(
+                List.of( new DocumentConstantMappingRule( List.of(), PolyString.of( "CRM" ) ) ) ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of( constant,
+                new DocumentCopyFieldMappingRule( List.of( "name" ), List.of( "metadata", "name" ), null ) ) ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of( constant, constant ) ) );
     }
 
 
@@ -197,8 +434,8 @@ class DocumentMappingTest {
     @Test
     void requiresDestinationsForTargetSupportingRulesEvenWhenTheirTargetPathIsEmpty() {
         for ( var field : List.<DocumentFieldMappingRule>of(
-                new DocumentCopyFieldMappingRule( List.of( "source" ), List.of() ),
-                new DocumentConvertFieldMappingRule( List.of( "source" ), List.of(), PolyType.INTEGER, null, null ),
+                new DocumentCopyFieldMappingRule( List.of( "source" ), List.of(), null ),
+                new DocumentConvertFieldMappingRule( List.of( "source" ), List.of(), PolyType.INTEGER, null, null, null, false ),
                 new DocumentUnwindFieldMappingRule( List.of( "source" ), List.of() ) ) ) {
             assertTrue( field.supportsTargetPath() );
             var error = assertThrows( MappingValidationException.class,
@@ -214,7 +451,7 @@ class DocumentMappingTest {
 
     @Test
     void handlesLiteralDotsInFieldNamesAndCopiesWholeObjectsIndependently() {
-        var literal = new DocumentCopyFieldMappingRule( List.of( "a.b" ), List.of( "literal.dot" ) );
+        var literal = new DocumentCopyFieldMappingRule( List.of( "a.b" ), List.of( "literal.dot" ), null );
         var source = document( "{\"a.b\":{\"x\":1}}" );
         var output = projection( List.of( literal ) ).transform( source, null );
         assertEquals( document( "{\"literal.dot\":{\"x\":1}}" ), output );
@@ -286,11 +523,11 @@ class DocumentMappingTest {
         var sourcePath = List.of( source.split( "\\." ) );
         var targetPath = target.isEmpty() ? List.<String>of() : List.of( target.split( "\\." ) );
         if ( definition.equals( DocumentCopyFieldMappingRule.DEFINITION ) ) {
-            return new DocumentCopyFieldMappingRule( sourcePath, targetPath );
+            return new DocumentCopyFieldMappingRule( sourcePath, targetPath, null );
         }
         if ( definition.equals( DocumentConvertFieldMappingRule.DEFINITION ) ) {
             return new DocumentConvertFieldMappingRule( sourcePath, targetPath, type,
-                    type == PolyType.DECIMAL ? 10 : null, type == PolyType.DECIMAL ? 2 : null );
+                    type == PolyType.DECIMAL ? 10 : null, type == PolyType.DECIMAL ? 2 : null, null, false );
         }
         if ( definition.equals( DocumentUnwindFieldMappingRule.DEFINITION ) ) {
             return new DocumentUnwindFieldMappingRule( sourcePath, targetPath );

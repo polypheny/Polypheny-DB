@@ -60,11 +60,11 @@ public final class RelColumnMappingTransformers {
     /**
      * Create expression for planner node
      */
-    public RexNode transform( MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
+    public RexNode transform( MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
         requireSupported( rule );
-        RexNode expression = apply( transformers.get( rule.getClass() ), rule, targetField, context );
+        RexNode expression = apply( transformers.get( rule.getClass() ), rule, targetField, expressionBuilder );
         if ( expression == null || !targetField.getType().equals( expression.getType() ) ) {
-            throw MappingError.Algebra.resultTypeMismatch( context.getMapping().id(), targetField.getName() );
+            throw MappingError.Algebra.resultTypeMismatch( expressionBuilder.getMapping().id(), targetField.getName() );
         }
         return expression;
     }
@@ -73,8 +73,8 @@ public final class RelColumnMappingTransformers {
     /**
      * Create planner node
      */
-    private static <R extends MappingRule> RexNode apply(RelColumnMappingTransformer<R> transformer, MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder context ) {
-        return transformer.transform( transformer.ruleType().cast( rule ), targetField, context );
+    private static <R extends MappingRule> RexNode apply(RelColumnMappingTransformer<R> transformer, MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
+        return transformer.transform( transformer.ruleType().cast( rule ), targetField, expressionBuilder );
     }
 
 }
