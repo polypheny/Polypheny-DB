@@ -58,6 +58,7 @@ import org.polypheny.db.algebra.metadata.AlgMdCollation;
 import org.polypheny.db.algebra.metadata.AlgMdDistribution;
 import org.polypheny.db.algebra.metadata.AlgMetadataQuery;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
+import org.polypheny.db.algebra.polyalg.arguments.StringArg;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgOptCost;
@@ -92,8 +93,22 @@ public class EnumerableCalc extends Calc implements EnumerableAlg {
 
 
     public static EnumerableCalc create( PolyAlgArgs args, List<AlgNode> children, AlgCluster cluster ) {
-        RexProgram p = getProgramFromArgs( args, children.get( 0 ), cluster.getRexBuilder() );
-        return new EnumerableCalc( cluster, children.get( 0 ).getTraitSet(), children.get( 0 ), p );
+        AlgNode input = children.get( 0 );
+        RexProgram p = getProgramFromArgs( args, input, cluster.getRexBuilder() );
+        String outModel = args.getArg( "outModel", StringArg.class ).getArg();
+        AlgTraitSet traits = input.getTraitSet();
+        if ( outModel != null ) {
+            traits = traits.replace( DataModel.valueOf( outModel ).getModelTrait() );
+        }
+        return new EnumerableCalc( cluster, traits, input, p );
+    }
+
+
+    @Override
+    public PolyAlgArgs bindArguments() {
+        // Scalar Cypher results keep graph value semantics when their input is physically relational.
+        StringArg outModel = getModel() == input.getModel() ? StringArg.NULL : new StringArg( getModel().name() );
+        return super.bindArguments().put( "outModel", outModel );
     }
 
 

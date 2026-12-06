@@ -166,6 +166,13 @@ public enum RuntimeConfig {
             ConfigType.BOOLEAN,
             "planningGroup" ),
 
+    CROSS_MODEL_LATE_RECONSTRUCTION(
+            "runtime/crossModelLateReconstruction",
+            "Choose when a scalar Cypher match filters vertically fragmented tables and whether to fetch matching keys in batches.",
+            LateReconstruction.OFF,
+            ConfigType.ENUM,
+            "planningGroup" ),
+
     CROSS_MODEL_PRUNE_TABLE_PARTITIONS(
             "runtime/crossModelPruneTablePartitions",
             "Limit a Cypher node match on a table's hash key to the matching partition.",
@@ -777,6 +784,13 @@ public enum RuntimeConfig {
         } else {
             throw new GenericRuntimeException( "The was an error while retrieving the config." );
         }
+    }
+
+
+    public enum LateReconstruction {
+        OFF,
+        FILTER_ONLY,
+        BATCHED
     }
 
 

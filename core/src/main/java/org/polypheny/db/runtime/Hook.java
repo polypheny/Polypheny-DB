@@ -48,6 +48,9 @@ import org.polypheny.db.util.Holder;
  * For testing and debugging rather than for end-users.
  */
 public enum Hook {
+    /** A completed parameterized JDBC fragment lookup; carries a BatchedKeyLookup.Batch. */
+    BATCH_KEY_LOOKUP,
+
     /**
      * Called to get the current time. Use this to return a predictable time in tests.
      */
@@ -83,7 +86,15 @@ public enum Hook {
      * Called with a query that has been generated to send to a back-end system.
      * The query might be a SQL string (for the JDBC adapter), a list of Mongo pipeline expressions (for the MongoDB adapter), et cetera.
      */
-    QUERY_PLAN;
+    QUERY_PLAN,
+
+    /** Called on closing an observed JDBC cursor with the executed SQL and the number of rows read from it. */
+    JDBC_RESULT_SET;
+
+    public record JdbcRead( String sql, long rows ) {
+
+    }
+
 
     private final List<Consumer<Object>> handlers = new CopyOnWriteArrayList<>();
 
@@ -144,6 +155,12 @@ public enum Hook {
         return holder -> {
             holder.set( v );
         };
+    }
+
+
+    /** Enables adapters to omit instrumentation when no observer is attached. */
+    public boolean hasHandlers() {
+        return !handlers.isEmpty() || !threadHandlers.get().isEmpty();
     }
 
 

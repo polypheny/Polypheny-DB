@@ -34,13 +34,18 @@
 package org.polypheny.db.adapter.jdbc;
 
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.apache.calcite.linq4j.Enumerable;
 import org.apache.calcite.linq4j.Enumerator;
 import org.apache.calcite.linq4j.Queryable;
 import org.apache.calcite.linq4j.tree.Expressions;
+import org.polypheny.db.adapter.BatchedKeyLookup;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.adapter.java.JavaTypeFactory;
 import org.polypheny.db.algebra.AlgNode;
@@ -50,6 +55,7 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelModify;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.Entity;
+import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.snapshot.Snapshot;
@@ -59,6 +65,7 @@ import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.runtime.Hook;
 import org.polypheny.db.schema.impl.AbstractEntityQueryable;
 import org.polypheny.db.schema.types.ModifiableTable;
 import org.polypheny.db.schema.types.QueryableEntity;
@@ -73,6 +80,7 @@ import org.polypheny.db.sql.language.SqlSelect;
 import org.polypheny.db.sql.language.pretty.SqlPrettyWriter;
 import org.polypheny.db.sql.language.util.SqlString;
 import org.polypheny.db.sql.language.util.SqlTypeRepresentation;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Util;
@@ -85,7 +93,7 @@ import org.polypheny.db.util.Util;
  * applying Queryable operators such as {@link org.apache.calcite.linq4j.Queryable#where(org.apache.calcite.linq4j.function.Predicate2)}.
  * The resulting queryable can then be converted to a SQL query, which can be executed efficiently on the JDBC server.
  */
-public class JdbcTable extends PhysicalTable implements TranslatableEntity, ScannableEntity, ModifiableTable, QueryableEntity {
+public class JdbcTable extends PhysicalTable implements TranslatableEntity, ScannableEntity, ModifiableTable, QueryableEntity, BatchedKeyLookup {
 
     private JdbcSchema jdbcSchema;
 
@@ -188,6 +196,80 @@ public class JdbcTable extends PhysicalTable implements TranslatableEntity, Scan
                 jdbcSchema.getConnectionHandler( root ),
                 sql.getSql(),
                 JdbcUtils.ObjectArrayRowBuilder.factory( fieldClasses( typeFactory ) ) );
+    }
+
+
+    @Override
+    public boolean supportsKeyLookup( List<Integer> ordinals, int rightKey ) {
+        if ( rightKey < 0 || rightKey >= ordinals.size() || ordinals.stream().anyMatch( i -> i < 0 || i >= columns.size() ) ) {
+            return false;
+        }
+        PhysicalColumn key = columns.get( ordinals.get( rightKey ) );
+        if ( !uniqueFieldIds.equals( List.of( key.id ) ) || (key.type != PolyType.INTEGER && key.type != PolyType.BIGINT) ) {
+            return false;
+        }
+        return ordinals.stream().map( columns::get ).allMatch( col -> col.collectionsType == null && switch ( col.type ) {
+            case TINYINT, SMALLINT, INTEGER, BIGINT, BOOLEAN, CHAR, VARCHAR -> true;
+            default -> false;
+        } );
+    }
+
+
+    @Override
+    public List<PolyValue[]> lookup( DataContext context, List<Integer> ordinals, int rightKey, List<PolyValue> keys ) {
+        if ( keys.isEmpty() ) {
+            return List.of();
+        }
+        if ( keys.size() > BATCH_SIZE || !supportsKeyLookup( ordinals, rightKey ) ) {
+            throw new IllegalArgumentException( "Unsupported JDBC fragment lookup" );
+        }
+        var dialect = jdbcSchema.dialect;
+        List<PhysicalColumn> projection = ordinals.stream().map( columns::get ).toList();
+        String fields = projection.stream().map( c -> dialect.quoteIdentifier( c.name ) ).collect( Collectors.joining( ", " ) );
+        String table = dialect.quoteIdentifier( new StringBuilder(), List.of( namespaceName, name ) ).toString();
+        PhysicalColumn key = projection.get( rightKey );
+        String placeholders = String.join( ", ", Collections.nCopies( keys.size(), "?" ) );
+        String sql = "SELECT " + fields + " FROM " + table + " WHERE " + dialect.quoteIdentifier( key.name ) + " IN (" + placeholders + ")";
+        AlgDataType keyType = key.getAlgDataType( context.getTypeFactory() );
+        ResultSetEnumerable result = ResultSetEnumerable.of( jdbcSchema.getConnectionHandler( context ), sql,
+                rs -> () -> lookupRow( rs, projection ), (statement, connection) -> {
+                    for ( int i = 0; i < keys.size(); i++ ) {
+                        ResultSetEnumerable.setDynamicParam( statement, i + 1, keys.get( i ), keyType, connection );
+                    }
+                    return false; // One SELECT with multiple key parameters.
+                } );
+        result.setTimeout( context );
+        List<PolyValue[]> rows = new ArrayList<>();
+        try ( var cursor = result.enumerator() ) {
+            while ( cursor.moveNext() ) {
+                rows.add( cursor.current() );
+            }
+        }
+        if ( Hook.BATCH_KEY_LOOKUP.hasHandlers() ) {
+            Hook.BATCH_KEY_LOOKUP.run( new Batch( adapterId, allocationId, sql, keys, rows.size() ) );
+        }
+        return rows;
+    }
+
+
+    private static PolyValue[] lookupRow( ResultSet resultSet, List<PhysicalColumn> projection ) {
+        PolyValue[] row = new PolyValue[projection.size()];
+        try {
+            for ( int i = 0; i < row.length; i++ ) {
+                PolyType type = projection.get( i ).type;
+                Object value = switch ( type ) {
+                    case TINYINT, SMALLINT, INTEGER -> resultSet.getInt( i + 1 );
+                    case BIGINT -> resultSet.getLong( i + 1 );
+                    case BOOLEAN -> resultSet.getBoolean( i + 1 );
+                    case CHAR, VARCHAR -> resultSet.getString( i + 1 );
+                    default -> throw new IllegalArgumentException( "Unsupported fragment field type " + type );
+                };
+                row[i] = resultSet.wasNull() ? PolyValue.getNull( PolyValue.classFrom( type ) ) : PolyValue.fromType( value, type );
+            }
+            return row;
+        } catch ( SQLException e ) {
+            throw new GenericRuntimeException( e );
+        }
     }
 
 
