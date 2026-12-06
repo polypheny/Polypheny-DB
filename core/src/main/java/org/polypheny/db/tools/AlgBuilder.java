@@ -1460,8 +1460,13 @@ public class AlgBuilder {
 
 
     public AlgBuilder lpgScan( long logicalId ) {
+        return lpgScan( logicalId, false );
+    }
+
+
+    public AlgBuilder lpgScan( long logicalId, boolean nodesOnly ) {
         LogicalGraph graph = snapshot.graph().getGraph( logicalId ).orElseThrow();
-        stack.add( new Frame( new LogicalLpgScan( cluster, cluster.traitSet().replace( ModelTrait.GRAPH ), graph, graph.getTupleType() ) ) );
+        stack.add( new Frame( new LogicalLpgScan( cluster, cluster.traitSet().replace( ModelTrait.GRAPH ), graph, graph.getTupleType(), nodesOnly ) ) );
         return this;
     }
 
@@ -2523,6 +2528,12 @@ public class AlgBuilder {
                 rowType,
                 isCrossModel ) );
         return this;
+    }
+
+
+    /** Join each graph element to all its properties and group the rows by element ID for reconstruction. */
+    public AlgBuilder scanGraphElements( PhysicalEntity elements, PhysicalEntity properties ) {
+        return push( buildSubstitutionJoin( scanFactory.createRelScan( cluster, elements ), scanFactory.createRelScan( cluster, properties ) ) );
     }
 
 

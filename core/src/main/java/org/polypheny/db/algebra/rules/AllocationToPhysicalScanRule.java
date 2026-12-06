@@ -19,6 +19,7 @@ package org.polypheny.db.algebra.rules;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.polypheny.db.adapter.Adapter;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.AlgFactories;
@@ -68,7 +69,10 @@ public class AllocationToPhysicalScanRule extends AlgOptRule {
 
 
     private static AlgNode handleGraphEntity( AlgOptRuleCall call, Scan<?> scan, AllocationEntity alloc ) {
-        AlgNode alg = AdapterManager.getInstance().getAdapter( alloc.adapterId ).orElseThrow().getGraphScan( alloc.id, call.builder() );
+        Adapter<?> adapter = AdapterManager.getInstance().getAdapter( alloc.adapterId ).orElseThrow();
+        AlgNode alg = scan instanceof LogicalLpgScan graphScan && graphScan.isNodesOnly()
+                ? adapter.getGraphNodeScan( alloc.id, call.builder() )
+                : adapter.getGraphScan( alloc.id, call.builder() );
 
         if ( scan.getModel() != scan.entity.dataModel ) {
             // cross-model queries need a transformer first, we let another rule handle that

@@ -282,7 +282,6 @@ public class EnumerableTransformer extends Transformer implements EnumerableAlg 
         final JavaTypeFactory typeFactory = implementor.getTypeFactory();
 
         final Result nodes = implementor.visitChild( this, 0, (EnumerableAlg) getInput( 0 ), pref );
-        final Result edges = implementor.visitChild( this, 1, (EnumerableAlg) getInput( 1 ), pref );
 
         final PhysType physType = PhysTypeImpl.of( typeFactory, getTupleType(), pref.prefer( JavaTupleFormat.SCALAR ) );
 
@@ -294,10 +293,13 @@ public class EnumerableTransformer extends Transformer implements EnumerableAlg 
         final Type enumeratorType = Types.of( Enumerator.class, outputJavaType );
 
         Expression nodesExp = builder.append( builder.newName( "nodes_" + System.nanoTime() ), nodes.block() );
-        Expression edgeExp = builder.append( builder.newName( "edges_" + System.nanoTime() ), edges.block() );
-
         MethodCallExpression nodeCall = Expressions.call( BuiltInMethod.TO_NODE.method, nodesExp );
-        MethodCallExpression edgeCall = Expressions.call( BuiltInMethod.TO_EDGE.method, edgeExp );
+        MethodCallExpression edgeCall = Expressions.call( Linq4j.class, "emptyEnumerable" );
+        if ( getInputs().size() > 1 ) {
+            Result edges = implementor.visitChild( this, 1, (EnumerableAlg) getInput( 1 ), pref );
+            Expression edgeExp = builder.append( builder.newName( "edges_" + System.nanoTime() ), edges.block() );
+            edgeCall = Expressions.call( BuiltInMethod.TO_EDGE.method, edgeExp );
+        }
 
         MethodCallExpression call = Expressions.call( BuiltInMethod.TO_GRAPH.method, nodeCall, edgeCall );
 

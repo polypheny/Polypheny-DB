@@ -86,15 +86,19 @@ public interface Scannable {
     }
 
     static AlgNode getGraphScanSubstitute( Scannable scannable, long allocId, AlgBuilder builder ) {
+        return getGraphScanSubstitute( scannable, allocId, builder, false );
+    }
+
+    static AlgNode getGraphScanSubstitute( Scannable scannable, long allocId, AlgBuilder builder, boolean nodesOnly ) {
         builder.clear();
         List<PhysicalEntity> physicals = scannable.getCatalog().getPhysicalsFromAllocs( allocId );
         if ( physicals == null ) {
             throw new GenericRuntimeException( "This should not happen." );
         }
-        builder.relScan( physicals.get( 0 ) );//node
-        builder.relScan( physicals.get( 1 ) );//node Props
-        builder.relScan( physicals.get( 2 ) );//edge
-        builder.relScan( physicals.get( 3 ) );//edge Props
+        builder.scanGraphElements( physicals.get( 0 ), physicals.get( 1 ) );
+        if ( !nodesOnly ) {
+            builder.scanGraphElements( physicals.get( 2 ), physicals.get( 3 ) );
+        }
 
         builder.transform( ModelTrait.GRAPH, GraphType.of(), false, null );
 
@@ -171,6 +175,11 @@ public interface Scannable {
     default AlgNode getGraphScan( long allocId, AlgBuilder builder ) {
         PhysicalEntity entity = getCatalog().getPhysicalsFromAllocs( allocId ).get( 0 );
         return builder.lpgScan( entity ).build();
+    }
+
+    /** A scan for a consumer that only uses nodes. Native adapters can use their regular graph scan. */
+    default AlgNode getGraphNodeScan( long allocId, AlgBuilder builder ) {
+        return getGraphScan( allocId, builder );
     }
 
     default AlgNode getDocumentScan( long allocId, AlgBuilder builder ) {

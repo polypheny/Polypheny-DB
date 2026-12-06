@@ -145,6 +145,20 @@ public enum RuntimeConfig {
             ConfigType.BOOLEAN,
             "planningGroup" ),
 
+    CROSS_MODEL_PRUNE_GRAPH_EDGES(
+            "runtime/crossModelPruneGraphEdges",
+            "Skip edge reconstruction when a relational query reads only nodes of a graph label.",
+            true,
+            ConfigType.BOOLEAN,
+            "planningGroup" ),
+
+    CROSS_MODEL_PRUNE_TABLE_COLUMNS(
+            "runtime/crossModelPruneTableColumns",
+            "Route Cypher projections of table-backed node properties to the required column fragments.",
+            true,
+            ConfigType.BOOLEAN,
+            "planningGroup" ),
+
     TWO_PC_MODE(
             "runtime/twoPcMode",
             "Use two-phase commit protocol for committing queries on data stores.",

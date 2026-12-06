@@ -18,14 +18,17 @@ package org.polypheny.db.algebra.logical.lpg;
 
 import java.util.List;
 import java.util.Set;
+import lombok.Getter;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgShuttle;
+import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.lpg.LpgScan;
 import org.polypheny.db.algebra.core.relational.RelationalTransformable;
 import org.polypheny.db.algebra.logical.relational.LogicalRelJoin;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.operators.OperatorName;
+import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
 import org.polypheny.db.algebra.polyalg.arguments.EntityArg;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -43,11 +46,22 @@ import org.polypheny.db.schema.trait.ModelTrait;
 
 public class LogicalLpgScan extends LpgScan<Entity> implements RelationalTransformable {
 
+    /** The consumer only reads nodes, so adapters may omit the edges of this graph. */
+    @Getter
+    private final boolean nodesOnly;
+
+
     /**
      * Subclass of {@link LpgScan} not targeted at any particular engine or calling convention.
      */
     public LogicalLpgScan( AlgCluster cluster, AlgTraitSet traitSet, Entity graph, AlgDataType rowType ) {
+        this( cluster, traitSet, graph, rowType, false );
+    }
+
+
+    public LogicalLpgScan( AlgCluster cluster, AlgTraitSet traitSet, Entity graph, AlgDataType rowType, boolean nodesOnly ) {
         super( cluster, traitSet.plus( ModelTrait.GRAPH ), graph );
+        this.nodesOnly = nodesOnly;
         this.rowType = rowType;
     }
 
@@ -58,7 +72,9 @@ public class LogicalLpgScan extends LpgScan<Entity> implements RelationalTransfo
 
 
     public static LogicalLpgScan create( PolyAlgArgs args, List<AlgNode> children, AlgCluster cluster ) {
-        return create( cluster, args.getArg( 0, EntityArg.class ).getEntity() );
+        Entity entity = args.getArg( 0, EntityArg.class ).getEntity();
+        boolean nodesOnly = args.getArg( "nodesOnly", BooleanArg.class ).toBool();
+        return new LogicalLpgScan( cluster, cluster.traitSet(), entity, entity.getTupleType(), nodesOnly );
     }
 
 
@@ -78,7 +94,7 @@ public class LogicalLpgScan extends LpgScan<Entity> implements RelationalTransfo
 
         LogicalRelJoin nodeJoin = new LogicalRelJoin( getCluster(), out, nodes, nodesProperty, nodeCondition, Set.of(), JoinAlgType.LEFT, false );
 
-        if ( entities.size() == 2 ) {
+        if ( nodesOnly || entities.size() == 2 ) {
             return List.of( nodeJoin );
         }
 
@@ -98,7 +114,7 @@ public class LogicalLpgScan extends LpgScan<Entity> implements RelationalTransfo
 
     @Override
     public AlgNode copy( AlgTraitSet traitSet, List<AlgNode> inputs ) {
-        return new LogicalLpgScan( inputs.get( 0 ).getCluster(), traitSet, entity, rowType );
+        return new LogicalLpgScan( getCluster(), traitSet, entity, rowType, nodesOnly );
     }
 
 
@@ -109,11 +125,17 @@ public class LogicalLpgScan extends LpgScan<Entity> implements RelationalTransfo
 
 
     @Override
+    public AlgWriter explainTerms( AlgWriter writer ) {
+        return super.explainTerms( writer ).itemIf( "nodesOnly", true, nodesOnly );
+    }
+
+
+    @Override
     public PolyAlgArgs bindArguments() {
 
         PolyAlgArgs args = new PolyAlgArgs( getPolyAlgDeclaration() );
-        return args.put( 0,
-                new EntityArg( entity, Catalog.snapshot(), DataModel.GRAPH ) );
+        return args.put( 0, new EntityArg( entity, Catalog.snapshot(), DataModel.GRAPH ) )
+                .put( "nodesOnly", new BooleanArg( nodesOnly ) );
     }
 
 }
