@@ -17,11 +17,13 @@
 package org.polypheny.db.functions;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 import org.apache.calcite.linq4j.Enumerable;
 import org.apache.calcite.linq4j.Enumerator;
 import org.apache.calcite.linq4j.Linq4j;
@@ -30,6 +32,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.category.PolyBlob;
 import org.polypheny.db.type.entity.graph.PolyDictionary;
 import org.polypheny.db.type.entity.graph.PolyEdge;
 import org.polypheny.db.type.entity.graph.PolyEdge.EdgeDirection;
@@ -45,14 +48,10 @@ public class ForeignKeyGraph {
     private final List<PolyString> labels;
     private final List<List<PolyString>> columns;
     private final List<Link> links;
-    private final List<TableIdentity> tables;
+    private final List<Long> tables;
     private final StatementIdentities identities;
 
-    record TableIdentity( long tableId, List<Integer> primaryKey ) {
-    }
-
-
-    private record NodeKey( long tableId, List<Object> key ) {
+    private record NodeKey( long tableId, List<String> columns, List<Object> values, int occurrence ) {
     }
 
 
@@ -72,32 +71,8 @@ public class ForeignKeyGraph {
     }
 
 
-    private record KeylessTable( List<PolyString> columns, List<Row> rows ) {
-
-        Enumerable<Row> project( List<PolyString> requested ) {
-            Enumerable<Row> source = Linq4j.asEnumerable( rows );
-            if ( columns.equals( requested ) ) {
-                return source;
-            }
-            // A replayed physical input can expose the same columns in a different order.
-            List<Integer> ordinals = requested.stream().map( columns::indexOf ).toList();
-            if ( ordinals.contains( -1 ) ) {
-                throw new IllegalArgumentException( "Incompatible columns in repeated keyless table input" );
-            }
-            return source.select( row -> {
-                PolyValue[] values = new PolyValue[ordinals.size()];
-                for ( int i = 0; i < values.length; i++ ) {
-                    values[i] = row.values[ordinals.get( i )];
-                }
-                return new Row( row.nodeId, values );
-            } );
-        }
-    }
-
-
-    static final class StatementIdentities {
+    public static final class StatementIdentities {
         private final Map<Object, PolyString> ids = new ConcurrentHashMap<>();
-        private final Map<Long, KeylessTable> keylessTables = new ConcurrentHashMap<>();
 
 
         private PolyString id( Object key ) {
@@ -106,7 +81,7 @@ public class ForeignKeyGraph {
     }
 
 
-    ForeignKeyGraph( List<String> labels, List<List<String>> columns, List<Link> links, List<TableIdentity> tables, StatementIdentities identities ) {
+    ForeignKeyGraph( List<String> labels, List<List<String>> columns, List<Link> links, List<Long> tables, StatementIdentities identities ) {
         this.labels = labels.stream().map( PolyString::of ).toList();
         this.columns = columns.stream().map( names -> names.stream().map( PolyString::of ).toList() ).toList();
         this.links = List.copyOf( links );
@@ -115,17 +90,15 @@ public class ForeignKeyGraph {
     }
 
 
-    public static ForeignKeyGraph bind( DataContext context, String namespace, List<String> names, List<List<String>> columns, boolean nodesOnly ) {
+    public static ForeignKeyGraph bind( DataContext context, String namespace, List<String> names, List<List<String>> columns, boolean nodesOnly, StatementIdentities identities ) {
         Snapshot snapshot = context.getSnapshot();
-        List<TableIdentity> tables = new ArrayList<>();
+        List<Long> tables = new ArrayList<>();
         Map<Long, Integer> inputs = new HashMap<>();
         long namespaceId = snapshot.getNamespace( namespace ).orElseThrow().id;
         for ( int i = 0; i < names.size(); i++ ) {
             var table = snapshot.rel().getTable( namespaceId, names.get( i ) ).orElseThrow();
             inputs.put( table.id, i );
-            List<Integer> key = table.primaryKey == null ? List.of()
-                    : ordinals( snapshot, columns.get( i ), snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds );
-            tables.add( new TableIdentity( table.id, key ) );
+            tables.add( table.id );
         }
         List<Link> links = new ArrayList<>();
         for ( LogicalForeignKey fk : nodesOnly ? List.<LogicalForeignKey>of() : snapshot.rel().getForeignKeys() ) {
@@ -137,23 +110,7 @@ public class ForeignKeyGraph {
                 links.add( new Link( fk.id, PolyString.of( fk.name ), from, to ) );
             }
         }
-        return new ForeignKeyGraph( names, columns, links, tables, statementIdentities( context ) );
-    }
-
-
-    /** Independent MATCH inputs in one statement must agree on graph IDs for repeated bindings. */
-    private static StatementIdentities statementIdentities( DataContext context ) {
-        DataContext owner = context.getStatement().getDataContext();
-        synchronized ( owner ) {
-            String name = "_foreignKeyGraphIdentities";
-            Object existing = owner.get( name );
-            if ( existing != null ) {
-                return (StatementIdentities) existing;
-            }
-            StatementIdentities ids = new StatementIdentities();
-            owner.addAll( Map.of( name, ids ) );
-            return ids;
-        }
+        return new ForeignKeyGraph( names, columns, links, tables, identities );
     }
 
 
@@ -173,9 +130,18 @@ public class ForeignKeyGraph {
         for ( int i = 0; i < inputs.size(); i++ ) {
             List<Row> table = new ArrayList<>();
             rows.add( table );
-            try ( Enumerator<Row> input = identifyRows( tables.get( i ), columns.get( i ), inputs.get( i ) ).enumerator() ) {
+            List<PolyString> fields = columns.get( i );
+            List<Integer> order = IntStream.range( 0, fields.size() ).boxed().sorted( Comparator.comparing( n -> fields.get( n ).value ) ).toList();
+            List<String> names = order.stream().map( n -> fields.get( n ).value ).toList();
+            Map<List<Object>, Integer> counts = new HashMap<>();
+            try ( Enumerator<?> input = inputs.get( i ).enumerator() ) {
                 while ( input.moveNext() ) {
-                    Row row = input.current();
+                    PolyValue[] values = rowValues( input.current() );
+                    // Even a declared key may contain duplicates. A rank among indistinguishable
+                    // tuples survives row and column reordering, and preserves the input bag.
+                    List<Object> tuple = order.stream().map( n -> occurrenceValue( values[n] ) ).toList();
+                    int occurrence = counts.merge( tuple, 1, Integer::sum );
+                    Row row = new Row( identities.id( new NodeKey( tables.get( i ), names, tuple, occurrence ) ), values );
                     PolyNode node = CrossModelFunctions.tableRowToNode( row.values, labels.get( i ), columns.get( i ), row.nodeId );
                     nodes.put( node.id, node );
                     if ( !links.isEmpty() ) {
@@ -201,30 +167,43 @@ public class ForeignKeyGraph {
     }
 
 
-    private Enumerable<Row> identifyRows( TableIdentity table, List<PolyString> names, Enumerable<?> input ) {
-        if ( !table.primaryKey.isEmpty() ) {
-            return input.select( item -> {
-                PolyValue[] values = rowValues( item );
-                return new Row( identities.id( new NodeKey( table.tableId, keyValues( values, table.primaryKey ) ) ), values );
-            } );
+    private static Object occurrenceValue( PolyValue value ) {
+        if ( value == null || value.isNull() ) {
+            return null;
         }
-        // Independently scanning a bag gives no stable ordinal to distinguish equal row occurrences.
-        // All scans of a keyless table use the same complete input, with one ID assigned to each occurrence.
-        KeylessTable snapshot = identities.keylessTables.computeIfAbsent( table.tableId, ignored -> {
-            List<Row> occurrences = new ArrayList<>();
-            try ( Enumerator<?> cursor = input.enumerator() ) {
-                while ( cursor.moveNext() ) {
-                    occurrences.add( new Row( PolyString.of( UUID.randomUUID().toString() ), rowValues( cursor.current() ) ) );
-                }
-            }
-            return new KeylessTable( names, occurrences );
-        } );
-        return snapshot.project( names );
+        if ( value.isBinary() ) {
+            return new ByteString( value.asBinary().value );
+        }
+        if ( value.isBlob() ) {
+            return new ByteString( value.asBlob().asByteArray() );
+        }
+        if ( value.isList() ) {
+            return value.asList().stream().map( ForeignKeyGraph::occurrenceValue ).toList();
+        }
+        if ( value.isMap() || value.isDocument() ) {
+            Map<Object, Object> fields = new HashMap<>();
+            value.asMap().forEach( ( key, field ) -> fields.put( occurrenceValue( key ), occurrenceValue( field ) ) );
+            return fields;
+        }
+        if ( value.isInterval() ) {
+            return List.of( value.asInterval().months, value.asInterval().millis );
+        }
+        if ( value.isGeometry() ) {
+            return value.asGeometry().toWKT();
+        }
+        return value.toJava();
     }
 
 
     private static PolyValue[] rowValues( Object item ) {
-        return item instanceof PolyValue[] array ? array.clone() : new PolyValue[]{ (PolyValue) item };
+        PolyValue[] values = item instanceof PolyValue[] array ? array.clone() : new PolyValue[]{ (PolyValue) item };
+        for ( int i = 0; i < values.length; i++ ) {
+            if ( values[i] != null && values[i].isBlob() && !values[i].isNull() ) {
+                // A stream-backed property must remain readable after computing the row identity.
+                values[i] = PolyBlob.of( values[i].asBlob().asByteArray() );
+            }
+        }
+        return values;
     }
 
 

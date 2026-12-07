@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.NonNull;
 import org.polypheny.db.adapter.AdapterManager;
@@ -36,6 +37,8 @@ import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.type.entity.PolyString;
 
 public class EntityArg implements PolyAlgArg {
+
+    public static final String GRAPH_TABLE = "GRAPH_TABLE";
 
     @Getter
     private final Entity entity;
@@ -100,9 +103,6 @@ public class EntityArg implements PolyAlgArg {
             return getAdapterName( e.adapterId ) + "." + e.id;
         }
         String name = getFullName( context );
-        if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph && entity.name.contains( "->" ) ) {
-            return PolyString.of( name ).toQuotedJson();
-        }
         if ( entity instanceof AllocationEntity e ) {
             return name + "@" + getAdapterName( e.adapterId ) + "." + e.partitionId;
         }
@@ -116,15 +116,12 @@ public class EntityArg implements PolyAlgArg {
 
 
     private String getFullName( AlgNode context ) {
-        if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph && entity.name.contains( "->" ) ) {
-            if ( entity instanceof EdgeTable edge ) {
-                if ( edge.sourceLabel.contains( "->" ) || edge.targetLabel.contains( "->" ) || edge.sourceLabel.isEmpty() || edge.targetLabel.isEmpty() ) {
-                    String pair = "[" + PolyString.of( edge.sourceLabel ).toQuotedJson() + "," + PolyString.of( edge.targetLabel ).toQuotedJson() + "]";
-                    return namespaceName + ".edgePair." + pair;
-                }
-                return namespaceName + ".edges." + entity.name;
-            }
-            return namespaceName + ".nodes." + entity.name;
+        if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph ) {
+            List<String> components = entity instanceof EdgeTable edge
+                    ? List.of( namespaceName, edge.sourceLabel, edge.targetLabel )
+                    : List.of( namespaceName, entity.name );
+            return components.stream().map( part -> PolyString.of( part ).toQuotedJson() )
+                    .collect( Collectors.joining( ", ", GRAPH_TABLE + "(", ")" ) );
         }
         if ( entityName == null ) {
             return namespaceName;

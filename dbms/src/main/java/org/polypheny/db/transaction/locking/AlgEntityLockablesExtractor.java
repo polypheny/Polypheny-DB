@@ -59,8 +59,7 @@ public class AlgEntityLockablesExtractor extends AlgVisitor {
                 && snapshot.getNamespace( graph.namespaceId ).orElseThrow().dataModel == DataModel.RELATIONAL ) {
             LogicalLpgMatch match = parentNode instanceof LogicalLpgMatch m ? m : null;
             boolean nodesOnly = scan.isNodesOnly() || (match != null && match.matchesOnlyNodes());
-            boolean onlyIncidentNodes = match != null && match.requiresIncidentNodes();
-            RelationalGraphInputs.tables( snapshot, graph, nodesOnly, onlyIncidentNodes )
+            RelationalGraphInputs.tables( snapshot, graph, nodesOnly, match )
                     .forEach( table -> LockableUtils.updateMapEntry( table, LockType.SHARED, result ) );
             return;
         }

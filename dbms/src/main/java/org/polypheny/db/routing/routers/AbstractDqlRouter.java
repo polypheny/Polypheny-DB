@@ -183,9 +183,8 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
                     return alg;
                 }
             }
-            boolean onlyIncidentNodes = match.requiresIncidentNodes();
-            if ( nodesOnly || onlyIncidentNodes ) {
-                AlgNode routedScan = handleGraphScan( scan, statement, null, null, Set.of(), null, onlyIncidentNodes );
+            if ( nodesOnly || match.requiresIncidentNodes() ) {
+                AlgNode routedScan = handleGraphScan( scan, statement, null, null, Set.of(), null, match );
                 AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
                 builder.push( project == null ? routedMatch : project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
                 return alg;
@@ -228,7 +227,8 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
     }
 
 
-    /** Returns the property keys in result order, including repeated projections and aliases. */
+    /** Column pruning is safe only when every projected expression consumes a scalar property.
+     * A node passed to another MATCH needs its full row to distinguish occurrences with the same declared key. */
     private static List<String> projectedNodeProperties( LogicalLpgProject project ) {
         List<String> keys = new ArrayList<>();
         for ( RexNode expression : project.getProjects() ) {

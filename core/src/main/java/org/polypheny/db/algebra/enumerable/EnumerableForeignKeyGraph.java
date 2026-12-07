@@ -68,7 +68,7 @@ public class EnumerableForeignKeyGraph extends EnumerableTransformer {
             columns.add( strings( input.getTupleType().getFieldNames() ) );
         }
         Expression view = Expressions.call( ForeignKeyGraph.class, "bind", DataContext.ROOT, Expressions.constant( namespace ),
-                strings( names ), EnumUtils.expressionList( columns ), Expressions.constant( nodesOnly ) );
+                strings( names ), EnumUtils.expressionList( columns ), Expressions.constant( nodesOnly ), implementor.foreignKeyGraphIdentities() );
         builder.add( Expressions.return_( null, Expressions.call( view, "build", EnumUtils.expressionList( tables ) ) ) );
         return implementor.result( PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), JavaTupleFormat.ARRAY ), builder.toBlock() );
     }

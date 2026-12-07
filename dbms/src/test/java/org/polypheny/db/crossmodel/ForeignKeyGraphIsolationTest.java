@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.prepare.Prepare.PreparedResultImpl;
 import org.polypheny.db.transaction.ConcurrencyTestUtils;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.transaction.locking.LockableImpl;
@@ -92,6 +93,69 @@ class ForeignKeyGraphIsolationTest {
             } finally {
                 sql.executeUpdate( "DROP TABLE IF EXISTS fkisolation.orders" );
                 sql.executeUpdate( "DROP SCHEMA " + SCHEMA );
+            }
+        }
+    }
+
+
+    @Test
+    void fixedPathsReadAndLockOnlyMatchingForeignKeyComponents() throws Exception {
+        String schema = "fkcomponents";
+        var helper = TestHelper.getInstance();
+        List<String> isolated = List.of( "currencies", "taxes" );
+        List<String> buyer = List.of( "customers", "sales" );
+        try ( var jdbc = new JdbcConnection( true ); var sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                for ( String table : List.of( "customers", "sales", "currencies", "taxes", "isolated" ) ) {
+                    sql.executeUpdate( "CREATE TABLE " + schema + "." + table + "(id INTEGER PRIMARY KEY, code INTEGER)" );
+                    sql.executeUpdate( "INSERT INTO " + schema + "." + table + " VALUES (1,1)" );
+                }
+                sql.executeUpdate( "ALTER TABLE fkcomponents.sales ADD CONSTRAINT buyer FOREIGN KEY(code) REFERENCES fkcomponents.customers(id)" );
+                sql.executeUpdate( "ALTER TABLE fkcomponents.taxes ADD CONSTRAINT converted FOREIGN KEY(code) REFERENCES fkcomponents.currencies(id)" );
+                assertInputs( helper, schema, "MATCH ()-[:buyer]->() RETURN count(*)", 1, buyer, isolated );
+                assertInputs( helper, schema, "MATCH (:customers)<-[]-(:sales) RETURN count(*)", 1, buyer, isolated );
+                assertInputs( helper, schema, "MATCH (:customers)-[:buyer]-(:sales) RETURN count(*)", 1, buyer, isolated );
+                var incident = List.of( "customers", "sales", "currencies", "taxes" );
+                var all = List.of( "customers", "sales", "currencies", "taxes", "isolated" );
+                assertInputs( helper, schema, "MATCH ()-[]->() RETURN count(*)", 2, incident, List.of( "isolated" ) );
+                assertInputs( helper, schema, "MATCH ()-[:buyer*1..2]->() RETURN count(*)", 1, incident, List.of( "isolated" ) );
+                assertInputs( helper, schema, "MATCH ()-[:buyer*0..1]->() RETURN count(*)", 6, all, List.of() );
+                assertInputs( helper, schema, "MATCH (n) OPTIONAL MATCH (n)-[:buyer]->() RETURN count(n)", 5, all, List.of() );
+
+                // The first hop fits both components. Only one component can continue through the second hop.
+                sql.executeUpdate( "ALTER TABLE fkcomponents.customers ADD CONSTRAINT located FOREIGN KEY(code) REFERENCES fkcomponents.isolated(id)" );
+                assertInputs( helper, schema, "MATCH ()-[]->()-[:located]->() RETURN count(*)", 1,
+                        List.of( "customers", "sales", "isolated" ), isolated );
+            } finally {
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkcomponents.sales" );
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkcomponents.taxes" );
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkcomponents.customers" );
+                sql.executeUpdate( "DROP SCHEMA " + schema );
+            }
+        }
+    }
+
+
+    private static void assertInputs( TestHelper helper, String schema, String query, int count, List<String> expected, List<String> excluded ) throws Exception {
+        var reader = helper.getTransaction();
+        try {
+            var result = ConcurrencyTestUtils.executeStatement( query, "cypher", schema, reader, helper ).get( 0 );
+            result.getException().ifPresent( error -> fail( query, error ) );
+            assertEquals( count, result.getIterator().getAllRowsAndClose().get( 0 ).get( 0 ).asNumber().IntValue() );
+            String plan = ((PreparedResultImpl<?>) result.getImplementation().getPreparedResult()).getRootAlg().buildPolyAlgebra( "" );
+            for ( String table : List.of( "customers", "sales", "currencies", "taxes", "isolated" ) ) {
+                var entity = Catalog.snapshot().rel().getTable( schema, table ).orElseThrow();
+                var lock = (LockableImpl) LockableUtils.deriveLockable( entity );
+                assertEquals( expected.contains( table ), lock.getCopyOfOwners().contains( reader ), query + " lock on " + table );
+            }
+            for ( String table : excluded ) {
+                assertFalse( plan.contains( table ), plan );
+            }
+            reader.commit();
+        } finally {
+            if ( reader.isActive() ) {
+                reader.rollback( "Release reader locks" );
             }
         }
     }

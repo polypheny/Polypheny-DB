@@ -19,6 +19,7 @@ package org.polypheny.db.crossmodel;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -27,10 +28,12 @@ import com.google.common.collect.ImmutableMultiset;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
 import org.polypheny.db.languages.LanguageManager;
 import org.polypheny.db.languages.QueryLanguage;
@@ -39,6 +42,8 @@ import org.polypheny.db.prepare.Prepare.PreparedResultImpl;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.webui.PolyPlanBuilder;
+import org.polypheny.jdbc.PolyConnection;
+import org.polypheny.jdbc.multimodel.RelationalResult;
 
 
 class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
@@ -177,6 +182,89 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 assertEquals( 2, cypher( schema, "MATCH (c:children) MATCH (c:children) RETURN count(*)" ).scalarCount() );
             } finally {
                 sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphidentity.children" );
+                sql.executeUpdate( "DROP SCHEMA " + schema );
+            }
+        } );
+    }
+
+
+    @Test
+    void unenforcedKeysPreserveNodeAndEdgeOccurrencesAcrossMatchBindings() {
+        String schema = "fkgraphbag";
+        boolean enforce = RuntimeConfig.UNIQUE_CONSTRAINT_ENFORCEMENT.getBoolean();
+        boolean prune = RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean();
+        boolean elide = RuntimeConfig.CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION.getBoolean();
+        try {
+            RuntimeConfig.UNIQUE_CONSTRAINT_ENFORCEMENT.setBoolean( false );
+            RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.setBoolean( true );
+            executeStatements( ( sql, connection ) -> {
+                sql.executeUpdate( "CREATE SCHEMA " + schema );
+                try {
+                    sql.executeUpdate( "CREATE TABLE fkgraphbag.parents (id INTEGER PRIMARY KEY, tag INTEGER)" );
+                    sql.executeUpdate( "CREATE TABLE fkgraphbag.children (id INTEGER PRIMARY KEY, pid INTEGER, qty INTEGER)" );
+                    sql.executeUpdate( "ALTER TABLE fkgraphbag.children ADD CONSTRAINT buyer FOREIGN KEY(pid) REFERENCES fkgraphbag.parents(id)" );
+                    sql.executeUpdate( "INSERT INTO fkgraphbag.parents VALUES (1,11),(1,12)" );
+                    sql.executeUpdate( "INSERT INTO fkgraphbag.children VALUES (7,1,51),(7,1,52),(7,1,51)" );
+                    var expected = idPairs( sql, "SELECT c.qty,p.tag FROM fkgraphbag.children c JOIN fkgraphbag.parents p ON c.pid=p.id" );
+                    assertEquals( 6, expected.size() );
+                    var nodes = cypher( schema, "MATCH (c:children) RETURN c" ).rows;
+                    assertEquals( 3, nodes.size() );
+                    assertEquals( 3, nodes.stream().map( row -> row.get( 0 ).asNode().id ).distinct().count() );
+                    String path = "(c:children)-[:buyer]->(p:parents)";
+                    assertEquals( expected, cypher( schema, "MATCH " + path + " RETURN c.qty,p.tag" ).integerRows() );
+                    assertEquals( expected, cypher( schema, "MATCH (c:children), " + path + " RETURN c.qty,p.tag" ).integerRows() );
+                    assertEquals( expected, cypher( schema, "MATCH (c:children) MATCH " + path + " RETURN c.qty,p.tag" ).integerRows() );
+                    for ( boolean materialize : List.of( true, false ) ) {
+                        RuntimeConfig.CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION.setBoolean( !materialize );
+                        // Projection of a scalar alone may trim the input, but carrying c into the
+                        // second MATCH exposes its identity and therefore requires all its properties.
+                        var scalar = cypher( schema, "MATCH (c:children {id:7}) RETURN c.qty" );
+                        assertEquals( materialize, scalar.plan.contains( "E_FOREIGN_KEY_GRAPH" ), scalar.plan );
+                        assertEquals( ImmutableMultiset.of( List.of( 51 ), List.of( 51 ), List.of( 52 ) ), scalar.integerRows() );
+                        assertEquals( expected, cypher( schema, "MATCH (c:children {id:7}) WITH c,c.qty AS qty MATCH "
+                                + path + " RETURN qty,p.tag" ).integerRows() );
+                    }
+                } finally {
+                    sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphbag.children" );
+                    sql.executeUpdate( "DROP SCHEMA " + schema );
+                }
+            } );
+        } finally {
+            RuntimeConfig.CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION.setBoolean( elide );
+            RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.setBoolean( prune );
+            RuntimeConfig.UNIQUE_CONSTRAINT_ENFORCEMENT.setBoolean( enforce );
+        }
+    }
+
+
+    @Test
+    void preparedGraphReadsStartANewOccurrenceScopeOnEveryExecution() {
+        String schema = "fkprepared";
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkprepared.orders (id INTEGER PRIMARY KEY, qty INTEGER)" );
+                sql.executeUpdate( "INSERT INTO fkprepared.orders VALUES (7,50)" );
+                sql.executeUpdate( "ALTER TABLE fkprepared.orders DROP PRIMARY KEY" );
+                try ( var jdbc = new TestHelper.JdbcConnection( false ); var update = jdbc.getConnection().createStatement();
+                        var query = jdbc.getConnection().unwrap( PolyConnection.class ).createPolyStatement() ) {
+                    query.prepareNamed( schema, "cypher", "MATCH (o:orders), (o:orders) RETURN id(o),o.qty" );
+                    var first = query.executePrepared( Map.of() ).unwrap( RelationalResult.class ).iterator();
+                    var row = first.next();
+                    String id = row.getValue( 0 ).asString();
+                    assertEquals( 50, row.getValue( 1 ).asLong() );
+                    assertFalse( first.hasNext() );
+
+                    var again = query.executePrepared( Map.of() ).unwrap( RelationalResult.class ).iterator();
+                    assertNotEquals( id, again.next().getValue( 0 ).asString() );
+                    assertFalse( again.hasNext() );
+                    assertEquals( 1, update.executeUpdate( "UPDATE fkprepared.orders SET qty=51 WHERE id=7" ) );
+                    var updated = query.executePrepared( Map.of() ).unwrap( RelationalResult.class ).iterator();
+                    assertEquals( 51, updated.next().getValue( 1 ).asLong() );
+                    assertFalse( updated.hasNext() );
+                    jdbc.getConnection().rollback();
+                }
+            } finally {
                 sql.executeUpdate( "DROP SCHEMA " + schema );
             }
         } );
