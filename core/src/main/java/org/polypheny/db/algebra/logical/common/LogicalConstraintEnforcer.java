@@ -122,9 +122,9 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
         LogicalRelSnapshot snapshot = Catalog.snapshot().rel();
 
         EnforcementTime enforcementTime = EnforcementTime.ON_QUERY;
-        final List<LogicalConstraint> constraints = new ArrayList<>( snapshot.getConstraints( table.id ) )
+        final List<LogicalConstraint> constraints = snapshot.getConstraints( table.id )
                 .stream()
-                .filter( f -> f.key.enforcementTime == enforcementTime )
+                .filter( c -> c.type == ConstraintType.UNIQUE && c.key.enforcementTime == enforcementTime )
                 .collect( Collectors.toCollection( ArrayList::new ) );
         final List<LogicalForeignKey> foreignKeys = snapshot
                 .getForeignKeys( table.id )
@@ -165,9 +165,9 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
 
                 builder.aggregate( builder.groupKey( builder.fields() ), builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count$" + pos ) );
 
-                builder.project( builder.field( "count$" + pos ) );
+                builder.project( builder.field( keys.size() ) );
 
-                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( "count$" + pos ), builder.literal( 1 ) ) );
+                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( 0 ), builder.literal( 1 ) ) );
                 // we attach constant to later retrieve the corresponding constraint, which was violated
                 builder.projectPlus( builder.literal( pos ) );
                 filters.add( builder.build() );
@@ -255,7 +255,7 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
         final List<LogicalConstraint> constraints = snapshot
                 .getConstraints( table.id )
                 .stream()
-                .filter( c -> c.key.enforcementTime == enforcementTime )
+                .filter( c -> c.type == ConstraintType.UNIQUE && c.key.enforcementTime == enforcementTime )
                 .collect( Collectors.toCollection( ArrayList::new ) );
         final List<LogicalForeignKey> foreignKeys = snapshot.getForeignKeys( table.id )
                 .stream()
@@ -296,9 +296,9 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
 
                 builder.aggregate( builder.groupKey( builder.fields() ), builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count$" + pos ) );
 
-                builder.project( builder.field( "count$" + pos ) );
+                builder.project( builder.field( keys.size() ) );
 
-                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( "count$" + pos ), builder.literal( 1 ) ) );
+                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( 0 ), builder.literal( 1 ) ) );
                 // we attach constant to later retrieve the corresponding constraint, which was violated
                 builder.projectPlus( builder.literal( pos ) );
                 filters.add( builder.build() );

@@ -301,6 +301,9 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
                 && implementation.getResultKind() == ResultKind.ROWS && root.kind.belongsTo( Kind.QUERY ) ) {
             implementation.setIdentityFields( root.fields.stream().map( field -> isIdentityField( root, field.left ) ).toList() );
         }
+        if ( !isSubquery && statement.getMaterializedDmlRowCount() != null && IdentityDmlMaterializer.hasKeyedGraphInput( root, statement ) ) {
+            return implementation.withMatchedRowCount( statement.getMaterializedDmlRowCount() );
+        }
         return implementation;
     }
 
@@ -413,7 +416,7 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
             if ( usePolystoreIndexes ) {
                 IndexManager.getInstance().barrier( statement.getTransaction().getXid() );
             }
-            boolean materializedUpdate = IdentityDmlMaterializer.usesIdentityUpdate( logicalRoot );
+            boolean materializedUpdate = IdentityDmlMaterializer.usesMaterializedUpdate( logicalRoot, statement );
             boolean enforceConstraints = RuntimeConfig.UNIQUE_CONSTRAINT_ENFORCEMENT.getBoolean() || RuntimeConfig.FOREIGN_KEY_ENFORCEMENT.getBoolean();
             boolean validateBeforeRouting = materializedUpdate && enforceConstraints
                     && RuntimeConfig.CONSTRAINT_ENFORCEMENT_STRATEGY.getEnum() == ConstraintStrategy.BEFORE_QUERY_EXECUTION;
@@ -660,7 +663,7 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
         if ( stores.isEmpty() ) {
             return Optional.empty();
         }
-        List<Long> keyIds = snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds;
+        List<Long> keyIds = IdentityDmlMaterializer.rowKey( table, snapshot.rel() );
         List<InsertSourceBranch> branches = placements.size() > 1
                 ? insertSourceBranches( insert.getInput(), snapshot ) : List.of( InsertSourceBranch.STABLE );
         List<AlgDataTypeField> identityFields = branches.stream().filter( InsertSourceBranch::variableSelection )

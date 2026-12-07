@@ -3132,9 +3132,12 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             sources.add( column.getIdentity() == null
                     ? columnDefault( column, field.getType() )
                     : rexBuilder.makeCall( field.getType(), OperatorRegistry.get( OperatorName.DEFAULT ), List.of() ) );
-            if ( column.getIdentity() == null && sourceRel instanceof LogicalRelProject project ) {
+            if ( sourceRel instanceof LogicalRelProject project ) {
                 List<RexNode> projected = new ArrayList<>( project.getProjects() );
-                projected.set( targetRowType.getFieldCount() + i, sources.get( i ) );
+                // The coordinator replaces the identity slot after reading the matched rows.
+                // Carry the original typed value instead of a nullable SQL DEFAULT placeholder.
+                RexNode value = column.getIdentity() == null ? sources.get( i ) : projected.get( field.getIndex() );
+                projected.set( targetRowType.getFieldCount() + i, value );
                 sourceRel = LogicalRelProject.create( project.getInput(), projected, project.getTupleType().getFieldNames() );
             }
         }
