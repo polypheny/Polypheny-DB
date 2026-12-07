@@ -26,6 +26,7 @@ import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.dbcp2.BasicDataSource;
 import org.polypheny.db.adapter.DeployMode;
+import org.polypheny.db.adapter.FragmentReadCosts;
 import org.polypheny.db.adapter.annotations.AdapterProperties;
 import org.polypheny.db.adapter.annotations.AdapterSettingInteger;
 import org.polypheny.db.adapter.annotations.AdapterSettingList;
@@ -61,6 +62,12 @@ import org.polypheny.db.util.PolyphenyHomeDirManager;
 @AdapterSettingList(name = "trxControlMode", options = { "locks", "mvlocks", "mvcc" }, defaultValue = "mvcc")
 @AdapterSettingList(name = "trxIsolationLevel", options = { "read_committed", "serializable" }, defaultValue = "read_committed")
 @AdapterSettingList(name = "type", options = { "Memory", "File" }, defaultValue = "Memory")
+@AdapterSettingInteger(name = FragmentReadCosts.REQUEST_MICROS, defaultValue = FragmentReadCosts.DEFAULT_REQUEST_MICROS, required = false, modifiable = true,
+        description = "Estimated fixed cost of a fragment read request in microseconds.")
+@AdapterSettingInteger(name = FragmentReadCosts.SCAN_ROW_NANOS, defaultValue = FragmentReadCosts.DEFAULT_SCAN_ROW_NANOS, required = false, modifiable = true,
+        description = "Estimated transfer and processing cost per scanned fragment row in nanoseconds.")
+@AdapterSettingInteger(name = FragmentReadCosts.LOOKUP_KEY_NANOS, defaultValue = FragmentReadCosts.DEFAULT_LOOKUP_KEY_NANOS, required = false, modifiable = true,
+        description = "Estimated cost per fetched primary key, including transfer, in nanoseconds.")
 public class HsqldbStore extends AbstractJdbcStore {
 
 
@@ -188,7 +195,7 @@ public class HsqldbStore extends AbstractJdbcStore {
 
     @Override
     protected void reloadSettings( List<String> updatedSettings ) {
-        // There is no modifiable setting for this store
+        // The router reads fragment cost settings when constructing each adaptive plan.
     }
 
 

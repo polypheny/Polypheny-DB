@@ -27,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.dbcp2.BasicDataSource;
 import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.adapter.DeployMode.DeploySetting;
+import org.polypheny.db.adapter.FragmentReadCosts;
 import org.polypheny.db.adapter.annotations.AdapterProperties;
 import org.polypheny.db.adapter.annotations.AdapterSettingInteger;
 import org.polypheny.db.adapter.annotations.AdapterSettingString;
@@ -69,6 +70,12 @@ import org.polypheny.db.util.PasswordGenerator;
 @AdapterSettingString(name = "username", defaultValue = "polypheny", description = "Username to be used for authenticating at the remote instance.", position = 4, appliesTo = DeploySetting.REMOTE)
 @AdapterSettingString(name = "password", defaultValue = "polypheny", description = "Password to be used for authenticating at the remote instance.", appliesTo = DeploySetting.REMOTE)
 @AdapterSettingInteger(name = "maxConnections", defaultValue = 25, description = "Maximum number of concurrent connections opened by Polypheny-DB to this data store.")
+@AdapterSettingInteger(name = FragmentReadCosts.REQUEST_MICROS, defaultValue = FragmentReadCosts.DEFAULT_REQUEST_MICROS, required = false, modifiable = true,
+        description = "Estimated fixed cost of a fragment read request in microseconds.")
+@AdapterSettingInteger(name = FragmentReadCosts.SCAN_ROW_NANOS, defaultValue = FragmentReadCosts.DEFAULT_SCAN_ROW_NANOS, required = false, modifiable = true,
+        description = "Estimated transfer and processing cost per scanned fragment row in nanoseconds.")
+@AdapterSettingInteger(name = FragmentReadCosts.LOOKUP_KEY_NANOS, defaultValue = FragmentReadCosts.DEFAULT_LOOKUP_KEY_NANOS, required = false, modifiable = true,
+        description = "Estimated cost per fetched primary key, including transfer, in nanoseconds.")
 public class MonetdbStore extends AbstractJdbcStore {
 
     private static final int DOCKER_PROBE_SOCKET_TIMEOUT_MS = 2_000;

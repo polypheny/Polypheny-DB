@@ -439,6 +439,9 @@ public class ResultSetEnumerable extends AbstractEnumerable<PolyValue[]> {
 
     @Override
     public Enumerator<PolyValue[]> enumerator() {
+        if ( Hook.JDBC_QUERY_START.hasHandlers() ) {
+            Hook.JDBC_QUERY_START.run( sql );
+        }
         if ( preparedStatementEnricher == null ) {
             return enumeratorBasedOnStatement();
         } else {

@@ -39,6 +39,7 @@ import org.pf4j.ExtensionPoint;
 import org.polypheny.db.adapter.DataContext.ParameterValue;
 import org.polypheny.db.adapter.DataStore;
 import org.polypheny.db.adapter.DeployMode;
+import org.polypheny.db.adapter.FragmentReadCosts;
 import org.polypheny.db.adapter.RelationalModifyDelegate;
 import org.polypheny.db.adapter.jdbc.JdbcImplementor;
 import org.polypheny.db.adapter.jdbc.JdbcRules.JdbcProjectRule;
@@ -117,6 +118,18 @@ public abstract class AbstractJdbcStore extends DataStore<RelAdapterCatalog> imp
     protected int dockerInstanceId;
 
 
+    private static Map<String, String> validateFragmentCosts( Map<String, String> settings ) {
+        FragmentReadCosts.fromSettings( settings );
+        return settings;
+    }
+
+
+    @Override
+    public void updateSettings( Map<String, String> newSettings ) {
+        super.updateSettings( validateFragmentCosts( newSettings ) );
+    }
+
+
     public AbstractJdbcStore(
             final long storeId,
             final String uniqueName,
@@ -124,7 +137,7 @@ public abstract class AbstractJdbcStore extends DataStore<RelAdapterCatalog> imp
             final DeployMode mode,
             final SqlDialect dialect,
             final boolean persistent ) {
-        super( storeId, uniqueName, settings, mode, persistent, new RelAdapterCatalog( storeId ) );
+        super( storeId, uniqueName, validateFragmentCosts( settings ), mode, persistent, new RelAdapterCatalog( storeId ) );
         this.dialect = dialect;
 
         if ( deployMode == DeployMode.DOCKER ) {

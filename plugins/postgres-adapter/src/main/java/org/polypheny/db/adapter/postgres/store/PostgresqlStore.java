@@ -32,6 +32,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.dbcp2.BasicDataSource;
 import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.adapter.DeployMode.DeploySetting;
+import org.polypheny.db.adapter.FragmentReadCosts;
 import org.polypheny.db.adapter.annotations.AdapterProperties;
 import org.polypheny.db.adapter.annotations.AdapterSettingInteger;
 import org.polypheny.db.adapter.annotations.AdapterSettingList;
@@ -116,6 +117,12 @@ import org.polypheny.db.util.PasswordGenerator;
         settings = { @AdapterSettingsPreset.Setting(name = "imageVariant", value = "pgvector & PostGIS"),
                 @AdapterSettingsPreset.Setting(name = "maxConnections", value = "25") }
 )
+@AdapterSettingInteger(name = FragmentReadCosts.REQUEST_MICROS, defaultValue = FragmentReadCosts.DEFAULT_REQUEST_MICROS, required = false, modifiable = true,
+        description = "Estimated fixed cost of a fragment read request in microseconds.")
+@AdapterSettingInteger(name = FragmentReadCosts.SCAN_ROW_NANOS, defaultValue = FragmentReadCosts.DEFAULT_SCAN_ROW_NANOS, required = false, modifiable = true,
+        description = "Estimated transfer and processing cost per scanned fragment row in nanoseconds.")
+@AdapterSettingInteger(name = FragmentReadCosts.LOOKUP_KEY_NANOS, defaultValue = FragmentReadCosts.DEFAULT_LOOKUP_KEY_NANOS, required = false, modifiable = true,
+        description = "Estimated cost per fetched primary key, including transfer, in nanoseconds.")
 public class PostgresqlStore extends AbstractJdbcStore {
 
     private static final int POSTGRESQL_TEXT_VARCHAR_PRECISION = 10 * 1024 * 1024;

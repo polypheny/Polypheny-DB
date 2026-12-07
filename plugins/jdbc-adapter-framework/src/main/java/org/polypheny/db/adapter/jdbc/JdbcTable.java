@@ -93,7 +93,7 @@ import org.polypheny.db.util.Util;
  * applying Queryable operators such as {@link org.apache.calcite.linq4j.Queryable#where(org.apache.calcite.linq4j.function.Predicate2)}.
  * The resulting queryable can then be converted to a SQL query, which can be executed efficiently on the JDBC server.
  */
-public class JdbcTable extends PhysicalTable implements TranslatableEntity, ScannableEntity, ModifiableTable, QueryableEntity, BatchedKeyLookup {
+public class JdbcTable extends PhysicalTable implements TranslatableEntity, ScannableEntity, ModifiableTable, QueryableEntity, BatchedKeyLookup.Scannable {
 
     private JdbcSchema jdbcSchema;
 
@@ -215,6 +215,24 @@ public class JdbcTable extends PhysicalTable implements TranslatableEntity, Scan
     }
 
 
+    private String fragmentSelect( List<PhysicalColumn> projection ) {
+        var dialect = jdbcSchema.dialect;
+        String fields = projection.stream().map( c -> dialect.quoteIdentifier( c.name ) ).collect( Collectors.joining( ", " ) );
+        String table = dialect.quoteIdentifier( new StringBuilder(), List.of( namespaceName, name ) ).toString();
+        return "SELECT " + fields + " FROM " + table;
+    }
+
+
+    @Override
+    public Enumerable<PolyValue[]> scanFragment( DataContext context, List<Integer> ordinals ) {
+        List<PhysicalColumn> projection = ordinals.stream().map( columns::get ).toList();
+        ResultSetEnumerable result = ResultSetEnumerable.of( jdbcSchema.getConnectionHandler( context ), fragmentSelect( projection ),
+                rs -> () -> lookupRow( rs, projection ) );
+        result.setTimeout( context );
+        return result;
+    }
+
+
     @Override
     public List<PolyValue[]> lookup( DataContext context, List<Integer> ordinals, int rightKey, List<PolyValue> keys ) {
         if ( keys.isEmpty() ) {
@@ -223,13 +241,10 @@ public class JdbcTable extends PhysicalTable implements TranslatableEntity, Scan
         if ( keys.size() > BATCH_SIZE || !supportsKeyLookup( ordinals, rightKey ) ) {
             throw new IllegalArgumentException( "Unsupported JDBC fragment lookup" );
         }
-        var dialect = jdbcSchema.dialect;
         List<PhysicalColumn> projection = ordinals.stream().map( columns::get ).toList();
-        String fields = projection.stream().map( c -> dialect.quoteIdentifier( c.name ) ).collect( Collectors.joining( ", " ) );
-        String table = dialect.quoteIdentifier( new StringBuilder(), List.of( namespaceName, name ) ).toString();
         PhysicalColumn key = projection.get( rightKey );
         String placeholders = String.join( ", ", Collections.nCopies( keys.size(), "?" ) );
-        String sql = "SELECT " + fields + " FROM " + table + " WHERE " + dialect.quoteIdentifier( key.name ) + " IN (" + placeholders + ")";
+        String sql = fragmentSelect( projection ) + " WHERE " + jdbcSchema.dialect.quoteIdentifier( key.name ) + " IN (" + placeholders + ")";
         AlgDataType keyType = key.getAlgDataType( context.getTypeFactory() );
         ResultSetEnumerable result = ResultSetEnumerable.of( jdbcSchema.getConnectionHandler( context ), sql,
                 rs -> () -> lookupRow( rs, projection ), (statement, connection) -> {

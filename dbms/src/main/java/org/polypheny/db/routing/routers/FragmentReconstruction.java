@@ -20,8 +20,10 @@ package org.polypheny.db.routing.routers;
 import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
+import org.polypheny.db.StatisticsManager;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.BatchedKeyLookup;
+import org.polypheny.db.adapter.FragmentReadCosts;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.JoinInfo;
@@ -94,28 +96,39 @@ final class FragmentReconstruction {
         }
         int driverKey = (driveRight ? keys.rightKeys : keys.leftKeys).get( 0 );
         int payloadKey = (driveRight ? keys.leftKeys : keys.rightKeys).get( 0 );
-        var snapshot = join.getCluster().getSnapshot().rel();
-        var table = snapshot.getTable( driverFragment.table.logicalId ).orElseThrow();
+        var snapshot = join.getCluster().getSnapshot();
+        var table = snapshot.rel().getTable( driverFragment.table.logicalId ).orElseThrow();
         Long key = driverFragment.columns.get( driverKey );
         if ( table.primaryKey == null || key == null || !key.equals( payloadFragment.columns.get( payloadKey ) )
-                || !snapshot.getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds.equals( List.of( key ) ) ) {
+                || !snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds.equals( List.of( key ) ) ) {
             return null;
         }
         AlgNode filtered = LogicalLpgFilter.create( driver, driveRight ? RexUtil.shift( condition, -leftWidth ) : condition );
         if ( mode == LateReconstruction.FILTER_ONLY ) {
-            return join.copy( join.getTraitSet(), driveRight ? List.of( payload, filtered ) : List.of( filtered, payload ) );
+            return filteredJoin( join, filtered, payload, driveRight );
         }
         var adapter = AdapterManager.getInstance().getAdapter( payloadFragment.table.adapterId ).orElseThrow();
         var physicals = adapter.getCatalog().getPhysicalsFromAllocs( payloadFragment.table.id );
         if ( physicals == null || physicals.size() != 1 || !(physicals.get( 0 ) instanceof PhysicalTable target) || !(target instanceof BatchedKeyLookup capable) ) {
-            return null;
+            return mode == LateReconstruction.AUTO ? filteredJoin( join, filtered, payload, driveRight ) : null;
         }
         List<Long> physicalIds = target.getColumnIds();
         List<Integer> ordinals = payloadFragment.columns.stream().map( physicalIds::indexOf ).toList();
         if ( ordinals.contains( -1 ) || !capable.supportsKeyLookup( ordinals, payloadKey ) ) {
-            return null;
+            return mode == LateReconstruction.AUTO ? filteredJoin( join, filtered, payload, driveRight ) : null;
         }
-        AlgNode lookup = LogicalBatchLookupJoin.create( filtered, payload, target, driverKey, payloadKey, ordinals );
+        AlgNode lookup;
+        if ( mode == LateReconstruction.AUTO ) {
+            if ( !(capable instanceof BatchedKeyLookup.Scannable) ) {
+                return filteredJoin( join, filtered, payload, driveRight );
+            }
+            int partitions = snapshot.alloc().getPartitionsFromLogical( table.id ).size();
+            Long rows = StatisticsManager.getInstance().tupleCountPerEntity( table.id );
+            int threshold = FragmentReadCosts.fromSettings( snapshot.getAdapter( target.adapterId ).orElseThrow().settings ).threshold( rows, partitions );
+            lookup = LogicalBatchLookupJoin.createAdaptive( filtered, payload, target, driverKey, payloadKey, ordinals, threshold );
+        } else {
+            lookup = LogicalBatchLookupJoin.create( filtered, payload, target, driverKey, payloadKey, ordinals );
+        }
         if ( !driveRight ) {
             return lookup;
         }
@@ -127,6 +140,11 @@ final class FragmentReconstruction {
             ordered.add( join.getCluster().getRexBuilder().makeInputRef( lookup, index ) );
         }
         return LogicalRelProject.create( lookup, ordered, join.getTupleType() );
+    }
+
+
+    private static AlgNode filteredJoin( LogicalRelJoin join, AlgNode filtered, AlgNode payload, boolean driveRight ) {
+        return join.copy( join.getTraitSet(), driveRight ? List.of( payload, filtered ) : List.of( filtered, payload ) );
     }
 
 

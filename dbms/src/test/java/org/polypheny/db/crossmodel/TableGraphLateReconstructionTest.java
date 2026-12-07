@@ -18,6 +18,7 @@ package org.polypheny.db.crossmodel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -33,16 +34,22 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.StatisticsManager;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.adapter.BatchedKeyLookup;
+import org.polypheny.db.adapter.BatchedKeyLookup.Access;
 import org.polypheny.db.adapter.BatchedKeyLookup.Batch;
+import org.polypheny.db.adapter.BatchedKeyLookup.Decision;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.config.RuntimeConfig.LateReconstruction;
+import org.polypheny.db.information.Information;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
+import org.polypheny.db.information.InformationTable;
 import org.polypheny.db.languages.LanguageManager;
 import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.QueryLanguage;
+import org.polypheny.db.monitoring.events.MonitoringType;
 import org.polypheny.db.prepare.Prepare.PreparedResultImpl;
 import org.polypheny.db.processing.ImplementationContext.ExecutedContext;
 import org.polypheny.db.processing.QueryContext;
@@ -226,6 +233,107 @@ class TableGraphLateReconstructionTest extends CrossModelTestTemplate {
 
 
     @Test
+    void adaptsIndependentlyToDenseAndSparsePartitionsOfOneMatch() {
+        var catalog = Catalog.snapshot();
+        long tableId = catalog.rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, TABLE ).orElseThrow().id;
+        StatisticsManager.getInstance().updateRowCountPerEntity( tableId, MATCHES + 2, MonitoringType.SET_ROW_COUNT );
+        String query = "MATCH (n:" + TABLE + " {quantity:7}) RETURN n.product_name AS product, n.quantity AS qty";
+        RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.FILTER_ONLY );
+        var forcedScan = execute( query );
+        var expected = ImmutableMultiset.<List<Object>>builder().addCopies( List.of( "Aa", 7 ), MATCHES - 1 ).add( List.of( "C", 7 ) ).build();
+        assertEquals( expected, forcedScan.rows );
+        assertTrue( forcedScan.decisions.isEmpty() );
+        RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.AUTO );
+        var adaptive = execute( query );
+        assertEquals( expected, adaptive.rows );
+        assertEquals( forcedScan.fields, adaptive.fields );
+        assertEquals( 2, adaptive.plan.lines().filter( line -> line.contains( "scanThreshold=" ) ).count(), adaptive.plan );
+        assertEquals( ImmutableMultiset.of( Access.SCAN, Access.BATCHED ),
+                adaptive.decisions.stream().map( Decision::access ).collect( ImmutableMultiset.toImmutableMultiset() ) );
+        var dense = adaptive.decisions.stream().filter( d -> d.access() == Access.SCAN ).findFirst().orElseThrow();
+        var sparse = adaptive.decisions.stream().filter( d -> d.access() == Access.BATCHED ).findFirst().orElseThrow();
+        assertNotEquals( dense.partitionId(), sparse.partitionId() );
+        assertEquals( catalog.getAdapter( DETAILS ).orElseThrow().id, dense.adapterId() );
+        assertEquals( dense.adapterId(), sparse.adapterId() );
+        assertEquals( dense.threshold() + 1, dense.bufferedRows() );
+        assertEquals( 1, sparse.bufferedRows() );
+        assertEquals( 1, adaptive.batches.size() );
+        assertEquals( sparse.allocationId(), adaptive.batches.get( 0 ).allocationId() );
+        assertEquals( List.of( -2 ), adaptive.batches.get( 0 ).keys().stream().map( key -> key.asInteger().value ).toList() );
+
+        String missing = QUANTITIES_QUERY.formatted( "aa" );
+        var empty = execute( missing );
+        assertTrue( empty.rows.isEmpty() );
+        assertEquals( List.of( Access.EMPTY ), empty.decisions.stream().map( Decision::access ).toList() );
+        assertTrue( empty.batches.isEmpty() );
+        assertEquals( 1, empty.scans.size(), "An empty candidate stream must read only the driver" );
+
+        RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.BATCHED );
+        var forcedLookup = execute( query );
+        assertEquals( adaptive.rows, forcedLookup.rows );
+        assertTrue( forcedLookup.decisions.isEmpty() );
+        assertFalse( forcedLookup.plan.contains( "scanThreshold=" ), forcedLookup.plan );
+    }
+
+
+    @Test
+    void replansTheSameMatchWithNewStatisticsAndReplaysTheCapturedThreshold() throws NodeParseException {
+        var table = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, TABLE ).orElseThrow();
+        var statistics = StatisticsManager.getInstance();
+        String query = MATCH.formatted( "BB" ) + "n.order_id AS oid, n.quantity AS qty";
+        RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.AUTO );
+        Observation original;
+        // A pessimistic estimate makes even one lookup more expensive than the scan.
+        statistics.updateRowCountPerEntity( table.id, 2, MonitoringType.SET_ROW_COUNT );
+        try {
+            original = execute( query );
+            assertEquals( List.of( Access.SCAN ), original.decisions.stream().map( Decision::access ).toList() );
+            assertTrue( original.plan.contains( "scanThreshold=0" ), original.plan );
+        } finally {
+            statistics.updateRowCountPerEntity( table.id, MATCHES + 2, MonitoringType.SET_ROW_COUNT );
+        }
+        var refreshed = execute( query );
+        assertEquals( List.of( Access.BATCHED ), refreshed.decisions.stream().map( Decision::access ).toList() );
+        assertTrue( refreshed.decisions.get( 0 ).threshold() > 0 );
+        assertEquals( original.rows, refreshed.rows );
+
+        // A saved physical plan retains its captured decision boundary even with AUTO disabled.
+        RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.OFF );
+        var tx = TestHelper.getInstance().getTransaction();
+        try {
+            var statement = tx.createStatement();
+            var root = PolyPlanBuilder.buildFromPolyAlg( original.plan, PlanType.PHYSICAL, statement );
+            assertEquals( original.plan, root.alg.buildPolyAlgebra( "" ) );
+            var decisions = new ConcurrentLinkedQueue<Decision>();
+            try ( var hook = Hook.FRAGMENT_RECONSTRUCTION.add( (Decision d) -> decisions.add( d ) ) ) {
+                var physical = statement.getQueryProcessor().prepareQuery( root, true, true, false );
+                var rows = physical.execute( statement, -1 ).getAllRowsAndClose();
+                assertEquals( original.rows, values( rows ) );
+                assertEquals( original.cellTypes, cellTypes( rows ) );
+                assertEquals( original.decisions, List.copyOf( decisions ) );
+            }
+            tx.getQueryAnalyzer().visitInformationTarget( manager -> {
+                var labels = Information.mapper.valueToTree( List.of( "Partition", "Adapter", "Allocation", "Scan threshold", "Buffered candidates", "Access" ) );
+                var decisionTables = Arrays.stream( manager.getInformationArray() ).filter( InformationTable.class::isInstance )
+                        .filter( info -> labels.equals( Information.mapper.valueToTree( info ).get( "labels" ) ) ).toList();
+                assertEquals( 1, decisionTables.size() );
+                var info = decisionTables.get( 0 );
+                assertEquals( "Physical Query Plan", manager.getPage( manager.getGroup( info.getGroup() ).getPageId() ).getName() );
+                Decision d = original.decisions.get( 0 );
+                var expected = List.of( Long.toString( d.partitionId() ), Long.toString( d.adapterId() ), Long.toString( d.allocationId() ),
+                        Integer.toString( d.threshold() ), Integer.toString( d.bufferedRows() ), d.access().name() );
+                assertEquals( Information.mapper.valueToTree( List.of( expected ) ), Information.mapper.valueToTree( info ).get( "rows" ) );
+            } );
+            tx.commit();
+        } finally {
+            if ( tx.isActive() ) {
+                tx.rollback( "Adaptive replay failed" );
+            }
+        }
+    }
+
+
+    @Test
     void retainsTheCompleteJoinOnCompositePrimaryKeys() {
         RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.BATCHED );
         String table = "late_composite";
@@ -352,7 +460,30 @@ class TableGraphLateReconstructionTest extends CrossModelTestTemplate {
     }
 
 
-    private record Observation( List<List<String>> fields, ImmutableMultiset<List<Object>> rows, ImmutableMultiset<List<String>> cellTypes, String plan, List<Batch> batches, List<JdbcRead> scans ) {
+    @Test
+    void adaptiveScanReadsTheRequestingTransactionsUncommittedPayload() {
+        var table = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, TABLE ).orElseThrow();
+        StatisticsManager.getInstance().updateRowCountPerEntity( table.id, MATCHES + 2, MonitoringType.SET_ROW_COUNT );
+        RuntimeConfig.CROSS_MODEL_LATE_RECONSTRUCTION.setEnum( LateReconstruction.AUTO );
+        String query = QUANTITIES_QUERY.formatted( "Aa" );
+        var tx = TestHelper.getInstance().getTransaction();
+        try {
+            executeStatement( tx, "sql", "UPDATE " + TABLE + " SET quantity=99 WHERE order_id=1" ).getIterator().getAllRowsAndClose();
+            var read = readCypher( tx, query );
+            assertEquals( List.of( Access.SCAN ), read.decisions.stream().map( Decision::access ).toList() );
+            assertEquals( ImmutableMultiset.<List<Object>>builder().addCopies( Arrays.asList( 7, null ), MATCHES - 2 )
+                    .add( Arrays.asList( 99, null ) ).add( Arrays.asList( null, null ) ).build(), read.rows );
+        } finally {
+            if ( tx.isActive() ) {
+                tx.rollback( "Discard adaptive scan test update" );
+            }
+        }
+        assertEquals( ImmutableMultiset.<List<Object>>builder().addCopies( Arrays.asList( 7, null ), MATCHES - 1 )
+                .add( Arrays.asList( null, null ) ).build(), execute( query ).rows );
+    }
+
+
+    private record Observation( List<List<String>> fields, ImmutableMultiset<List<Object>> rows, ImmutableMultiset<List<String>> cellTypes, String plan, List<Batch> batches, List<JdbcRead> scans, List<Decision> decisions ) {
     }
 
 
@@ -373,14 +504,16 @@ class TableGraphLateReconstructionTest extends CrossModelTestTemplate {
     private static Observation readCypher( Transaction tx, String query ) {
         var batches = new ConcurrentLinkedQueue<Batch>();
         var scans = new ConcurrentLinkedQueue<JdbcRead>();
-        try ( var lookupHook = Hook.BATCH_KEY_LOOKUP.add( (Batch batch) -> batches.add( batch ) );
+        var decisions = new ConcurrentLinkedQueue<Decision>();
+        try ( var decisionHook = Hook.FRAGMENT_RECONSTRUCTION.add( (Decision d) -> decisions.add( d ) );
+                var lookupHook = Hook.BATCH_KEY_LOOKUP.add( (Batch batch) -> batches.add( batch ) );
                 var scanHook = Hook.JDBC_RESULT_SET.add( (JdbcRead scan) -> scans.add( scan ) ) ) {
             var result = executeStatement( tx, "cypher", query );
             var impl = result.getImplementation();
             var fields = impl.tupleType.getFields().stream().map( f -> List.of( f.getName(), f.getType().getFullTypeString() ) ).toList();
             var rows = result.getIterator().getAllRowsAndClose();
             String plan = ((PreparedResultImpl<?>) impl.getPreparedResult()).getRootAlg().buildPolyAlgebra( "" );
-            return new Observation( fields, values( rows ), cellTypes( rows ), plan, List.copyOf( batches ), List.copyOf( scans ) );
+            return new Observation( fields, values( rows ), cellTypes( rows ), plan, List.copyOf( batches ), List.copyOf( scans ), List.copyOf( decisions ) );
         }
     }
 
