@@ -277,6 +277,8 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
      * Fields used in name resolution for correlated sub-queries.
      */
     private final Map<CorrelationId, DeferredLookup> mapCorrelToDeferred = new HashMap<>();
+    /** FROM inputs by validator scope, for the column lineage of correlated references. */
+    private final Map<SqlValidatorScope, List<AlgNode>> scopeInputs = new HashMap<>();
     /**
      * Stack of names of datasets requested by the <code>TABLE(SAMPLE(&lt;datasetName&gt;, &lt;query&gt;))</code> construct.
      */
@@ -691,6 +693,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
      */
     protected void convertSelectImpl( final Blackboard bb, SqlSelect select ) {
         convertFrom( bb, select.getSqlFrom() );
+        scopeInputs.put( bb.scope, bb.inputs );
         convertWhere( bb, select.getWhere() );
 
         final List<SqlNode> orderExprList = new ArrayList<>();
@@ -2112,6 +2115,11 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
 
         final Join originalJoin = (Join) AlgFactories.DEFAULT_JOIN_FACTORY.createJoin( leftRel, rightRel, joinCond, ImmutableSet.of(), joinType, false );
 
+        // Keep the FROM namespaces intact while the SELECT list and correlated references are
+        // bound. JoinPushExpressionsRule projects the normalized keys during optimization.
+        if ( RexUtil.findOperatorCall( OperatorRegistry.get( OperatorName.CASE_INSENSITIVE_KEY ), joinCond ) != null ) {
+            return originalJoin;
+        }
         return AlgOptUtil.pushDownJoinConditions( originalJoin, algBuilder );
     }
 
@@ -2158,13 +2166,24 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
 
     private Collation keyCollation( RexNode key, List<AlgNode> inputs ) {
         if ( key instanceof RexFieldAccess access ) {
-            return fieldCollation( access.getField() );
+            Collation declared = fieldCollation( access.getField() );
+            if ( declared == null && access.getReferenceExpr() instanceof RexCorrelVariable variable ) {
+                DeferredLookup lookup = mapCorrelToDeferred.get( variable.id );
+                if ( lookup != null && lookup.outerInputs != null ) {
+                    return inputCollation( lookup.outerInputs, access.getField().getIndex() );
+                }
+            }
+            return declared;
         }
         if ( !(key instanceof RexIndexRef ref) ) {
             // Literals and parameters inherit the other operand's declared comparison mode.
             return null;
         }
-        int index = ref.getIndex();
+        return inputCollation( inputs, ref.getIndex() );
+    }
+
+
+    private Collation inputCollation( List<AlgNode> inputs, int index ) {
         for ( AlgNode input : inputs ) {
             if ( index < input.getTupleType().getFieldCount() ) {
                 return columnCollation( input, index );
@@ -2358,6 +2377,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             return rexBuilder.makeLiteral( true );
         }
         bb.setRoot( ImmutableList.of( leftRel, rightRel ) );
+        scopeInputs.put( bb.scope, bb.inputs );
         replaceSubQueries( bb, condition, AlgOptUtil.Logic.UNKNOWN_AS_FALSE );
         switch ( conditionType ) {
             case ON:
@@ -3683,11 +3703,13 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
         Blackboard bb;
         @Getter
         String originalRelName;
+        final List<AlgNode> outerInputs;
 
 
-        DeferredLookup( Blackboard bb, String originalRelName ) {
+        DeferredLookup( Blackboard bb, String originalRelName, List<AlgNode> outerInputs ) {
             this.bb = bb;
             this.originalRelName = originalRelName;
+            this.outerInputs = outerInputs;
         }
 
 
@@ -4086,7 +4108,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             } else {
                 // We're referencing a relational expression which has not been converted yet. This occurs when from items are correlated, e.g. "select from emp as emp join emp.getDepts() as dept".
                 // Create a temporary expression.
-                DeferredLookup lookup = new DeferredLookup( this, qualified.identifier.names.get( 0 ) );
+                DeferredLookup lookup = new DeferredLookup( this, qualified.identifier.names.get( 0 ), scopeInputs.get( ancestorScope ) );
                 final CorrelationId correlId = cluster.createCorrel();
                 mapCorrelToDeferred.put( correlId, lookup );
                 cluster.getMapCorrelToAlg().put( correlId, lookup.bb.root );

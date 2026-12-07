@@ -419,6 +419,9 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 for ( String comparison : List.of( "p.ci=b.cs", "b.cs=p.ci" ) ) {
                     assertEquals( exactCi, idPairs( sql, join + comparison ), comparison );
                 }
+                String correlated = "SELECT b.id,b.id FROM (SELECT id,cs AS tag FROM fkgraphmixed.buyers) b "
+                        + "WHERE EXISTS (SELECT 1 FROM (SELECT ci AS tag FROM fkgraphmixed.purchases WHERE id=12) p WHERE p.tag=b.tag)";
+                assertTrue( idPairs( sql, correlated ).isEmpty(), "The outer alias retains its case-sensitive declaration" );
                 for ( String edge : List.of( "insensitive_target", "per_component" ) ) {
                     assertEquals( exactCs, cypher( schema, "MATCH (p:purchases)-[:" + edge + "]->(b:buyers) RETURN p.id,b.id" ).integerRows(), edge );
                 }
