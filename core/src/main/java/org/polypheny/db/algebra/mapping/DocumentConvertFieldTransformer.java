@@ -16,8 +16,10 @@
 
 package org.polypheny.db.algebra.mapping;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
@@ -48,10 +50,14 @@ public final class DocumentConvertFieldTransformer implements DocumentFieldMappi
 
     public static PolyList<PolyValue> convert( PolyList<PolyValue> input, PolyList<PolyString> path, PolyString targetType,
             PolyNumber precision, PolyNumber scale, PolyString mappingName, PolyList<PolyValue> defaultValue, PolyBoolean errorAsDefault, DataContext context ) {
-        if ( input.isEmpty() || ScalarConversions.isNull( input.get( 0 ) ) ) {
+        if ( input.isEmpty() || ScalarConversions.isNull( input.get( 0 ) ) || input.get( 0 ).isDocument() && input.get( 0 ).asDocument().isUnset ) {
             return input;
         }
         PolyValue value = input.get( 0 );
+        var arrayResult = traverseArray( value, path, targetType, precision, scale, mappingName, defaultValue, errorAsDefault, context );
+        if ( arrayResult.isPresent() ) {
+            return arrayResult.get();
+        }
         try {
             return PolyList.of( ScalarConversions.convert( value, value.type, PolyType.valueOf( targetType.value ), precision.intValue(), scale.intValue(), context ) );
         } catch ( RuntimeException e ) {
@@ -60,7 +66,7 @@ public final class DocumentConvertFieldTransformer implements DocumentFieldMappi
                 return defaultValue;
             }
             List<String> segments = path.stream().map( segment -> segment.value ).toList();
-            var error = MappingError.Execution.conversionFailed( mappingName.value, "document", String.join( ".", segments ), value,
+            var error = MappingError.Execution.conversionFailed( mappingName.value, "document", String.join( ".", segments ).replace( ".[", "[" ), value,
                     value.type.name(), targetType.value, e );
             if ( errorAsDefault.value ) {
                 // Keep conversion errors distinct from configured scalar defaults in normal query results.
@@ -68,6 +74,36 @@ public final class DocumentConvertFieldTransformer implements DocumentFieldMappi
             }
             throw error;
         }
+    }
+
+
+    private static Optional<PolyList<PolyValue>> traverseArray( PolyValue value, PolyList<PolyString> path, PolyString targetType,
+            PolyNumber precision, PolyNumber scale, PolyString mappingName, PolyList<PolyValue> defaultValue, PolyBoolean errorAsDefault, DataContext context ) {
+        // stores the position of the next "*" array step in the source path
+        int traversal = -1;
+        for ( int i = 0; i < path.size(); i++ ) {
+            if ( path.get( i ).value.equals( "*" ) ) {
+                traversal = i;
+                break;
+            }
+        }
+        if ( traversal >= 0 && value.isList() ) {
+            return Optional.of( convertArrayElements( value.asList(), path, traversal, targetType, precision, scale, mappingName, defaultValue, errorAsDefault, context ) );
+        }
+        return Optional.empty();
+    }
+
+
+    private static PolyList<PolyValue> convertArrayElements( PolyList<PolyValue> values, PolyList<PolyString> path, int traversal, PolyString targetType,
+            PolyNumber precision, PolyNumber scale, PolyString mappingName, PolyList<PolyValue> defaultValue, PolyBoolean errorAsDefault, DataContext context ) {
+        List<PolyValue> elements = new ArrayList<>();
+        for ( int i = 0; i < values.size(); i++ ) {
+            var elementPath = new ArrayList<>( path );
+            elementPath.set( traversal, PolyString.of( "[" + i + "]" ) );
+            elements.add( convert( PolyList.of( values.get( i ) ), PolyList.copyOf( elementPath ), targetType,
+                    precision, scale, mappingName, defaultValue, errorAsDefault, context ).get( 0 ) );
+        }
+        return PolyList.ofElements( PolyList.copyOf( elements ) );
     }
 
 }

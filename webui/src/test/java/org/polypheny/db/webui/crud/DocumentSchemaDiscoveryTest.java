@@ -45,7 +45,7 @@ class DocumentSchemaDiscoveryTest {
 
 
     @Test
-    void discoversHeterogeneousDocumentsSubtreesNullsAndLiteralKeysWithoutTraversingArrays() {
+    void discoversHeterogeneousDocumentsSubtreesNullsLiteralKeysAndArrayElements() {
         var rows = rows( "{\"customer\":{\"name\":\"Ada\"},\"empty\":{},\"items\":[{\"secret\":1}],\"a.b\":null}",
                 "{\"customer\":{\"name\":null,\"city\":\"Basel\"},\"flag\":true}" );
         var original = rows.get( 0 ).get( 0 ).toJson();
@@ -57,6 +57,8 @@ class DocumentSchemaDiscoveryTest {
         assertEquals( List.of( "NULL" ), fields.get( List.of( "a.b" ) ) );
         assertEquals( List.of( "ARRAY" ), fields.get( List.of( "items" ) ) );
         assertFalse( fields.containsKey( List.of( "items", "secret" ) ) );
+        assertEquals( List.of( "DOCUMENT" ), fields.get( List.of( "items", "*" ) ) );
+        assertEquals( List.of( "INTEGER" ), fields.get( List.of( "items", "*", "secret" ) ) );
         assertTrue( fields.containsKey( List.of( "customer", "city" ) ) );
         assertEquals( 2, schema.sampledDocuments() );
         assertFalse( schema.truncated() );
@@ -113,6 +115,34 @@ class DocumentSchemaDiscoveryTest {
         assertFalse( json.get( "truncated" ).asBoolean() );
         assertEquals( "a.b", json.get( "fields" ).get( 0 ).get( "path" ).get( 0 ).asText() );
         assertEquals( "DOCUMENT", json.get( "fields" ).get( 0 ).get( "types" ).get( 0 ).asText() );
+    }
+
+
+    @Test
+    void combinesElementTypesAndFieldsAcrossNestedAndMixedArrays() {
+        var schema = DocumentSchemaDiscovery.buildSchema( rows( "{\"addresses\":[{\"city\":\"Bern\",\"number\":1},{\"city\":null,\"number\":\"2\"},null,7],\"matrix\":[[1,\"2\"],[]],\"empty\":[]}" ), 1, 32, 1000, 10000 );
+        var fields = schema.fields().stream().collect( Collectors.toMap( DocumentSchemaField::path, DocumentSchemaField::types ) );
+        assertEquals( List.of( "DOCUMENT", "INTEGER", "NULL" ), fields.get( List.of( "addresses", "*" ) ) );
+        assertEquals( List.of( "NULL", "VARCHAR" ), fields.get( List.of( "addresses", "*", "city" ) ) );
+        assertEquals( List.of( "INTEGER", "VARCHAR" ), fields.get( List.of( "addresses", "*", "number" ) ) );
+        assertEquals( List.of( "ARRAY" ), fields.get( List.of( "matrix", "*" ) ) );
+        assertEquals( List.of( "INTEGER", "VARCHAR" ), fields.get( List.of( "matrix", "*", "*" ) ) );
+        assertEquals( List.of( "ARRAY" ), fields.get( List.of( "empty" ) ) );
+        assertFalse( schema.truncated() );
+    }
+
+
+    @Test
+    void boundsWorkAndDepthWhenInspectingArrayElements() {
+        var rows = rows( "{\"items\":[{\"city\":\"Bern\"},{\"city\":\"Zurich\"}]}" );
+        var bounded = DocumentSchemaDiscovery.buildSchema( rows, 1, 32, 1000, 3 );
+        assertTrue( bounded.truncated() );
+        var depth = DocumentSchemaDiscovery.buildSchema( rows, 1, 2, 1000, 10000 );
+        assertEquals( 2, depth.fields().size() );
+        assertTrue( depth.truncated() );
+        var paths = DocumentSchemaDiscovery.buildSchema( rows, 1, 32, 2, 10000 );
+        assertEquals( 2, paths.fields().size() );
+        assertTrue( paths.truncated() );
     }
 
 

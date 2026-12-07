@@ -78,6 +78,12 @@ public final class DocumentMappingRulesValidator {
             if ( field.supportsSourcePath() ) {
                 validatePath( sourcePath, key + ".sourcePath", errors );
             }
+            if ( field instanceof DocumentUnwindFieldMappingRule && (sourcePath.contains( "*" ) || targetPath.contains( "*" )) ) {
+                errors.put( key + ".sourcePath", "Unwind requires a field path without array traversal." );
+            }
+            if ( targetPath.stream().filter( "*"::equals ).count() > sourcePath.stream().filter( "*"::equals ).count() ) {
+                errors.put( key + ".targetPath", "A target cannot traverse more arrays than its source." );
+            }
             if ( field instanceof DocumentConstantMappingRule constant ) {
                 validateDocumentConstantMappingRule( constant, key, errors );
             }
@@ -109,8 +115,8 @@ public final class DocumentMappingRulesValidator {
 
     private static void validatePath( List<String> path, String key, Map<String, String> errors ) {
         if ( path.isEmpty() || path.size() > 32 || path.stream().anyMatch( segment -> segment.isEmpty() || segment.length() > 255
-                || segment.indexOf( '\0' ) >= 0 || segment.equals( "*" ) || segment.matches( "[0-9]+" ) ) ) {
-            errors.put( key, "Enter a field path with 1–32 nonempty segments. Array traversal is not supported." );
+                || segment.indexOf( '\0' ) >= 0 || segment.matches( "[0-9]+" ) ) || path.get( 0 ).equals( "*" ) ) {
+            errors.put( key, "Enter a field path with 1–32 nonempty segments. Use [] to traverse an array." );
         }
     }
 
@@ -180,8 +186,15 @@ public final class DocumentMappingRulesValidator {
 
 
     private static boolean overlaps( List<String> left, List<String> right ) {
-        return !left.isEmpty() && !right.isEmpty() && left.subList( 0, Math.min( left.size(), right.size() ) )
-                .equals( right.subList( 0, Math.min( left.size(), right.size() ) ) );
+        if ( left.isEmpty() || right.isEmpty() ) {
+            return false;
+        }
+        for ( int i = 0; i < Math.min( left.size(), right.size() ); i++ ) {
+            if ( !left.get( i ).equals( right.get( i ) ) ) {
+                return left.get( i ).equals( "*" ) || right.get( i ).equals( "*" );
+            }
+        }
+        return true;
     }
 
 }

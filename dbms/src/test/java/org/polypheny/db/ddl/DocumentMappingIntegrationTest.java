@@ -230,6 +230,109 @@ class DocumentMappingIntegrationTest {
     }
 
 
+    @Test
+    void discoversAndMapsArrayFieldsWithRestorationAndWholeArrayExclusion( @TempDir Path directory ) throws Exception {
+        String adapter = "arrayjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "addresses.json" );
+        String contents = "[{\"addresses\":[{\"city\":\"Zurich\",\"street\":\"Main\",\"number\":\"10\"},{\"city\":\"Bern\",\"street\":\"Park\",\"number\":\"5\"}],\"other\":true}]";
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "addresses" ).orElseThrow();
+            var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+            var schema = post( "/discoverDocumentMappingSchema", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                    "sourceAllocationId", draft.get( "sourceAllocationId" ).asLong(), "sampleSize", 10 ) );
+            assertTrue( java.util.stream.StreamSupport.stream( schema.get( "fields" ).spliterator(), false )
+                    .anyMatch( field -> field.get( "path" ).equals( HttpServer.mapper.valueToTree( List.of( "addresses", "*", "city" ) ) )
+                            && field.get( "types" ).get( 0 ).asText().equals( "VARCHAR" ) ) );
+            var cities = Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "addresses", "*", "city" ), "targetPath", List.of( "cities" ) );
+            var restore = Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "addresses", "*", "city" ), "targetPath", List.of( "addresses", "*", "city" ) );
+            var numbers = Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "addresses", "*", "number" ), "targetPath", List.of( "numbers" ), "targetType", "INTEGER" );
+            var exclude = Map.of( "type", "DOCUMENT_EXCLUDE_FIELD", "sourcePath", List.of( "addresses" ) );
+            var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                    "expectedRevision", draft.get( "revision" ).asText(), "mappingName", "Array fields " + adapter,
+                    "logicalCollectionName", "mapped_addresses", "targetNamespaceId", source.namespaceId,
+                    "documentRules", Map.of( "mode", "ENTIRE_DOCUMENT", "fields", List.of( cities ) ) ) );
+            var output = documents( adapter, "mapped_addresses" ).get( 0 );
+            assertEquals( HttpServer.mapper.valueToTree( List.of( "Zurich", "Bern" ) ), output.get( "cities" ) );
+            assertFalse( output.get( "addresses" ).get( 0 ).has( "city" ) );
+            assertEquals( "Main", output.get( "addresses" ).get( 0 ).get( "street" ).asText() );
+            assertEquals( created.get( "documentRules" ), post( "/getMapping", Map.of( "mappingId", created.get( "mappingId" ).asLong() ) ).get( "documentRules" ) );
+            for ( var fields : List.of( List.of( cities, restore ), List.of( cities, numbers, exclude ) ) ) {
+                created = post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.get( "mappingId" ).asLong(),
+                        "expectedRevision", created.get( "revision" ).asText(), "mappingName", "Array fields " + adapter, "logicalCollectionName", "mapped_addresses",
+                        "documentRules", Map.of( "mode", "ENTIRE_DOCUMENT", "fields", fields ) ) );
+                output = documents( adapter, "mapped_addresses" ).get( 0 );
+                assertEquals( HttpServer.mapper.valueToTree( List.of( "Zurich", "Bern" ) ), output.get( "cities" ) );
+                if ( fields.size() == 2 ) {
+                    assertEquals( HttpServer.mapper.readTree( contents ).get( 0 ).get( "addresses" ), output.get( "addresses" ) );
+                } else {
+                    assertFalse( output.has( "addresses" ) );
+                    assertEquals( HttpServer.mapper.valueToTree( List.of( 10, 5 ) ), output.get( "numbers" ) );
+                    assertTrue( output.get( "other" ).asBoolean() );
+                }
+            }
+            post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.get( "mappingId" ).asLong(),
+                    "expectedRevision", created.get( "revision" ).asText(), "mappingName", "Array fields " + adapter, "logicalCollectionName", "mapped_addresses",
+                    "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", List.of( cities, numbers ) ) ) );
+            output = documents( adapter, "mapped_addresses" ).get( 0 );
+            assertEquals( 2, output.size() );
+            assertEquals( HttpServer.mapper.valueToTree( List.of( 10, 5 ) ), output.get( "numbers" ) );
+            assertEquals( HttpServer.mapper.readTree( contents ), HttpServer.mapper.valueToTree( documents( adapter, "addresses" ) ) );
+            assertEquals( contents, Files.readString( file ) );
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
+    void queriesArrayCopyDefaultsOnlyForFieldsInsideExistingElements( @TempDir Path directory ) throws Exception {
+        String adapter = "arraydefaults" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "people.json" );
+        String contents = """
+                [{"_id":"missing"},{"_id":"empty","people":[]},
+                 {"_id":"mixed","people":[{}, {"email":"bob@example.com"}, {"email":null}]},
+                 {"_id":"null","people":null}]
+                """;
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "people" ).orElseThrow();
+            for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+                String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "entire_emails" : "selected_emails";
+                var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                var copy = Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "people", "*", "email" ), "targetPath", List.of( "emails" ), "defaultValue", "not provided" );
+                var fields = mode.equals( "ENTIRE_DOCUMENT" ) ? List.of( copy, Map.of( "type", "DOCUMENT_EXCLUDE_FIELD", "sourcePath", List.of( "people" ) ) ) : List.of( copy );
+                post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                        "expectedRevision", draft.get( "revision" ).asText(), "mappingName", target + adapter,
+                        "logicalCollectionName", target, "targetNamespaceId", source.namespaceId,
+                        "documentRules", Map.of( "mode", mode, "fields", fields ) ) );
+                var output = documents( adapter, target );
+                assertEquals( 4, output.size() );
+                assertFalse( output.get( 0 ).has( "emails" ) );
+                assertTrue( output.get( 1 ).get( "emails" ).isArray() );
+                assertEquals( 0, output.get( 1 ).get( "emails" ).size() );
+                assertEquals( HttpServer.mapper.readTree( "[\"not provided\",\"bob@example.com\",null]" ), output.get( 2 ).get( "emails" ) );
+                assertTrue( output.get( 3 ).get( "emails" ).isNull() );
+                assertTrue( output.stream().noneMatch( document -> document.has( "people" ) ) );
+            }
+            assertEquals( HttpServer.mapper.readTree( contents ), HttpServer.mapper.valueToTree( documents( adapter, "people" ) ) );
+            assertEquals( contents, Files.readString( file ) );
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
     private static List<JsonNode> documents( String namespace, String collection ) throws Exception {
         var result = query( "db." + collection + ".find({})", namespace );
         var rows = new java.util.ArrayList<JsonNode>();

@@ -95,33 +95,34 @@ final class DocumentSchemaDiscovery {
 
     /**
      * Builds a schema description from the sampled rows
+     * Converts paths into the final schema
      */
     static MappingModel.DocumentSchema buildSchema( List<List<PolyValue>> rows, int sampleSize, int maxDepth, int maxPaths, int maxVisitedValues ) {
         validateSampleSize( sampleSize );
-        // Creates a DocumentSchemaAnalyzer with limits for nesting depth, distinct paths, and inspected values
-        var documentSchemaAnalyzer = new DocumentSchemaAnalyzer( maxDepth, maxPaths, maxVisitedValues );
+        // Creates a DocumentSchemaBuilder with limits for nesting depth, distinct paths, and inspected values
+        var documentSchemaBuilder = new DocumentSchemaBuilder( maxDepth, maxPaths, maxVisitedValues );
         int count = Math.min( sampleSize, rows.size() );
-        for ( int i = 0; i < count && !documentSchemaAnalyzer.analysisLimitReached; i++ ) {
+        for ( int i = 0; i < count && !documentSchemaBuilder.analysisLimitReached; i++ ) {
             var row = rows.get( i );
             // Each row first value is expected to contain the document
             // empty rows and null or non-document values are skipped
             if ( !row.isEmpty() && !ScalarConversions.isNull( row.get( 0 ) ) && row.get( 0 ).isDocument() ) {
-                // walk each document recursively
-                documentSchemaAnalyzer.children( row.get( 0 ), List.of() );
+                // walk each document recursively and build path
+                documentSchemaBuilder.inspectChildren( row.get( 0 ), List.of() );
             }
         }
         // Combine the observations into a list of field paths and their types
-        // documentSchemaAnalyzer stores observations as Map<List<String>, Set<String>> paths
-        var fields = documentSchemaAnalyzer.paths.entrySet().stream()
+        // documentSchemaBuilder stores observations as Map<List<String>, Set<String>> paths
+        var fields = documentSchemaBuilder.paths.entrySet().stream()
                 .map( entry -> new MappingModel.DocumentSchemaField( entry.getKey(), List.copyOf( entry.getValue() ) ) ).toList();
-        return new MappingModel.DocumentSchema( fields, count, documentSchemaAnalyzer.truncated );
+        return new MappingModel.DocumentSchema( fields, count, documentSchemaBuilder.truncated );
     }
 
 
     /**
      * Builds schema
      */
-    private static final class DocumentSchemaAnalyzer {
+    private static final class DocumentSchemaBuilder {
 
         private final int maxDepth;
         private final int maxPaths;
@@ -132,37 +133,62 @@ final class DocumentSchemaDiscovery {
         private boolean analysisLimitReached; // analyzer has reached a limit that requires it to stop processing further fields and documents
 
 
-        private DocumentSchemaAnalyzer( int maxDepth, int maxPaths, int maxVisitedValues ) {
+        private DocumentSchemaBuilder( int maxDepth, int maxPaths, int maxVisitedValues ) {
             this.maxDepth = maxDepth;
             this.maxPaths = maxPaths;
             this.maxVisitedValues = maxVisitedValues;
         }
 
 
-        private void children( PolyValue value, List<String> parent ) {
-            for ( var entry : value.asDocument().entrySet() ) {
-                if ( analysisLimitReached || ++visited > maxVisitedValues ) {
-                    truncated = true;
-                    analysisLimitReached = true;
-                    return;
-                }
-                var path = new ArrayList<>( parent );
-                path.add( entry.getKey().value );
-                var key = List.copyOf( path );
-                if ( !paths.containsKey( key ) && paths.size() >= maxPaths ) {
-                    truncated = true;
-                    analysisLimitReached = true;
-                    return;
-                }
-                PolyValue child = entry.getValue();
-                paths.computeIfAbsent( key, ignored -> new TreeSet<>() ).add( ScalarConversions.isNull( child ) ? "NULL" : child.type.name() );
-                // Arrays are selectable values; rules do not traverse array elements.
-                if ( !ScalarConversions.isNull( child ) && child.isDocument() && !child.asDocument().isEmpty() ) {
-                    if ( path.size() >= maxDepth ) {
-                        truncated = true;
-                    } else {
-                        children( child, key );
+        /**
+         * builds child paths
+         * For an object field appends the field name to the parent path.
+         * For an array element appends "*", representing []
+         * @param value object field
+         * @param parent parent path
+         */
+        private void inspectChildren( PolyValue value, List<String> parent ) {
+            if ( !ScalarConversions.isNull( value ) && value.isDocument() ) {
+                // value is a non-null document object
+                for ( var entry : value.asDocument().entrySet() ) {
+                    var path = new ArrayList<>( parent );
+                    path.add( entry.getKey().value );
+                    inspectValue( entry.getValue(), List.copyOf( path ) );
+                    if ( analysisLimitReached ) {
+                        return;
                     }
+                }
+            } else if ( !ScalarConversions.isNull( value ) && value.isList() ) {
+                // list
+                var path = new ArrayList<>( parent );
+                path.add( "*" );
+                var key = List.copyOf( path );
+                for ( PolyValue element : value.asList() ) {
+                    inspectValue( element, key );
+                    if ( analysisLimitReached ) {
+                        return;
+                    }
+                }
+            }
+        }
+
+
+        /**
+         * Records one inspected value and its type in path
+         */
+        private void inspectValue( PolyValue value, List<String> path ) {
+            if ( analysisLimitReached || ++visited > maxVisitedValues || !paths.containsKey( path ) && paths.size() >= maxPaths ) {
+                truncated = true;
+                analysisLimitReached = true;
+                return;
+            }
+            // record "DOCUMENT" for PolyType.DOCUMENT and "ARRAY" for PolyType.ARRAY
+            paths.computeIfAbsent( path, ignored -> new TreeSet<>() ).add( ScalarConversions.isNull( value ) ? "NULL" : value.type.name() );
+            if ( !ScalarConversions.isNull( value ) && (value.isDocument() && !value.asDocument().isEmpty() || value.isList() && !value.asList().isEmpty()) ) {
+                if ( path.size() >= maxDepth ) {
+                    truncated = true;
+                } else {
+                    inspectChildren( value, path );
                 }
             }
         }

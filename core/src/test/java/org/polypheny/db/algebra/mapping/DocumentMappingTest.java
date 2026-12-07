@@ -514,6 +514,150 @@ class DocumentMappingTest {
     }
 
 
+    @Test
+    void extractsArrayFieldsInBothModesWithoutMutatingTheSource() {
+        var source = document( "{\"addresses\":[{\"city\":\"Zurich\",\"street\":\"Main\",\"number\":10},{\"city\":\"Bern\",\"street\":\"Park\",\"number\":5}]}" );
+        String original = source.toJson();
+        var cities = field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.city", "cities", null );
+        assertEquals( document( "{\"cities\":[\"Zurich\",\"Bern\"]}" ), projection( List.of( cities ) ).transform( source, null ) );
+        assertEquals( document( "{\"addresses\":[{\"street\":\"Main\",\"number\":10},{\"street\":\"Park\",\"number\":5}],\"cities\":[\"Zurich\",\"Bern\"]}" ),
+                projection( List.of( new DocumentCopyEntireMappingRule(), cities ) ).transform( source, null ) );
+        assertEquals( original, source.toJson() );
+    }
+
+
+    @Test
+    void restoresArrayFieldsAndExcludesArraysIndependentlyOfRuleOrder() {
+        var source = document( "{\"addresses\":[{\"city\":\"Zurich\",\"street\":\"Main\"},{\"city\":\"Bern\",\"street\":\"Park\"}],\"other\":true}" );
+        var cities = field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.city", "cities", null );
+        var restore = field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.city", "addresses.*.city", null );
+        var exclude = field( DocumentExcludeFieldMappingRule.DEFINITION, "addresses", "", null );
+        for ( var rules : List.of( List.of( cities, restore ), List.of( restore, cities ) ) ) {
+            var configured = new ArrayList<MappingRule>( rules );
+            configured.add( new DocumentCopyEntireMappingRule() );
+            assertEquals( document( "{\"addresses\":[{\"city\":\"Zurich\",\"street\":\"Main\"},{\"city\":\"Bern\",\"street\":\"Park\"}],\"other\":true,\"cities\":[\"Zurich\",\"Bern\"]}" ),
+                    projection( configured ).transform( source, null ) );
+        }
+        for ( var rules : List.of( List.of( cities, exclude ), List.of( exclude, cities ) ) ) {
+            var configured = new ArrayList<MappingRule>( rules );
+            configured.add( new DocumentCopyEntireMappingRule() );
+            assertEquals( document( "{\"other\":true,\"cities\":[\"Zurich\",\"Bern\"]}" ), projection( configured ).transform( source, null ) );
+        }
+    }
+
+
+    @Test
+    void mergesProjectedFieldsIntoCorrespondingTargetElements() {
+        var rules = List.<MappingRule>of( field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.city", "locations.*.name", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.number", "locations.*.number", null ) );
+        var source = document( "{\"addresses\":[{\"city\":\"Zurich\",\"number\":10},{\"city\":\"Bern\",\"number\":5}]}" );
+        var expected = document( "{\"locations\":[{\"name\":\"Zurich\",\"number\":10},{\"name\":\"Bern\",\"number\":5}]}" );
+        assertEquals( expected, projection( rules ).transform( source, null ) );
+        var reversed = new ArrayList<>( rules );
+        Collections.reverse( reversed );
+        assertEquals( expected, projection( reversed ).transform( source, null ) );
+        var missing = document( "{\"addresses\":[{\"number\":10},{\"city\":null,\"number\":5}]}" );
+        assertEquals( projection( rules ).transform( missing, null ), projection( reversed ).transform( missing, null ) );
+        assertEquals( document( "{\"locations\":[{\"number\":10},{\"name\":null,\"number\":5}]}" ), projection( rules ).transform( missing, null ) );
+        var restore = field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.city", "addresses.*.city", null );
+        var heterogeneous = document( "{\"addresses\":[{},null,{\"city\":null},{\"city\":\"Bern\"}]}" );
+        assertEquals( heterogeneous, projection( List.of( new DocumentCopyEntireMappingRule(), restore ) ).transform( heterogeneous, null ) );
+    }
+
+
+    @Test
+    void preservesNestedArrayShapeEmptyArraysNullsMissingValuesAndDuplicates() {
+        var copy = field( DocumentCopyFieldMappingRule.DEFINITION, "groups.*.addresses.*.city", "cities", null );
+        var source = document( "{\"groups\":[{\"addresses\":[{\"city\":\"Bern\"},{},{\"city\":null},{\"city\":\"Bern\"}]},{\"addresses\":[]},{\"addresses\":null}]}" );
+        assertEquals( document( "{\"cities\":[[\"Bern\",null,null,\"Bern\"],[],null]}" ), projection( List.of( copy ) ).transform( source, null ) );
+        assertEquals( document( "{}" ), projection( List.of( copy ) ).transform( document( "{}" ), null ) );
+        assertEquals( document( "{\"cities\":[]}" ), projection( List.of( copy ) ).transform( document( "{\"groups\":[]}" ), null ) );
+        var defaults = new DocumentCopyFieldMappingRule( List.of( "addresses", "*", "city" ), List.of( "cities" ), PolyString.of( "unknown" ) );
+        assertEquals( document( "{\"cities\":[\"unknown\",null,\"Bern\"]}" ), projection( List.of( defaults ) )
+                .transform( document( "{\"addresses\":[{},{\"city\":null},{\"city\":\"Bern\"}]}" ), null ) );
+    }
+
+
+    @Test
+    void appliesArrayCopyDefaultsOnlyToMissingFieldsWithinExistingElements() {
+        for ( boolean entire : List.of( false, true ) ) {
+            var copy = new DocumentCopyFieldMappingRule( List.of( "people", "*", "email" ), List.of( "emails" ), PolyString.of( "not provided" ) );
+            var rules = entire ? List.<MappingRule>of( new DocumentCopyEntireMappingRule(), copy, new DocumentExcludeFieldMappingRule( List.of( "people" ) ) )
+                    : List.<MappingRule>of( copy );
+            var projection = projection( rules );
+            assertEquals( document( "{}" ), projection.transform( document( "{}" ), null ) );
+            assertEquals( document( "{\"emails\":[]}" ), projection.transform( document( "{\"people\":[]}" ), null ) );
+            assertEquals( document( "{\"emails\":[\"not provided\"]}" ), projection.transform( document( "{\"people\":[{}]}" ), null ) );
+            assertEquals( document( "{\"emails\":[\"not provided\",null,\"bob@example.com\"]}" ),
+                    projection.transform( document( "{\"people\":[{},{\"email\":null},{\"email\":\"bob@example.com\"}]}" ), null ) );
+            assertEquals( document( "{\"emails\":null}" ), projection.transform( document( "{\"people\":null}" ), null ) );
+            for ( String invalidArray : List.of( "{}", "\"not an array\"", "7", "false" ) ) {
+                assertEquals( document( "{}" ), projection.transform( document( "{\"people\":" + invalidArray + "}" ), null ) );
+            }
+        }
+    }
+
+
+    @Test
+    void doesNotDefaultMissingArrayParentsOrNestedArrays() {
+        var copy = new DocumentCopyFieldMappingRule( List.of( "wrapper", "groups", "*", "people", "*", "email" ), List.of( "emails" ), PolyString.of( "not provided" ) );
+        var projection = projection( List.of( copy ) );
+        for ( String source : List.of( "{}", "{\"wrapper\":null}", "{\"wrapper\":{}}", "{\"wrapper\":{\"groups\":{}}}" ) ) {
+            assertEquals( document( "{}" ), projection.transform( document( source ), null ) );
+        }
+        assertEquals( document( "{\"emails\":[]}" ), projection.transform( document( "{\"wrapper\":{\"groups\":[]}}" ), null ) );
+        assertEquals( document( "{\"emails\":[null,[],null,[\"not provided\",\"bob@example.com\"]]}" ), projection.transform(
+                document( "{\"wrapper\":{\"groups\":[{},{\"people\":[]},{\"people\":null},{\"people\":[{},{\"email\":\"bob@example.com\"}]}]}}" ), null ) );
+    }
+
+
+    @Test
+    void convertsTraversedValuesWithPerElementDefaultsAndIndexedErrors() {
+        var conversion = new DocumentConvertFieldMappingRule( List.of( "addresses", "*", "number" ), List.of( "numbers" ), PolyType.INTEGER, null, null, null, false );
+        var source = document( "{\"addresses\":[{\"number\":\"10\"},{\"number\":null},{\"number\":\"bad\"}]}" );
+        var failure = assertThrows( MappingExecutionException.class, () -> projection( List.of( conversion ) ).transform( source, null ) );
+        assertTrue( failure.getMessage().contains( "addresses[2].number" ) );
+        var fallback = new DocumentConvertFieldMappingRule( conversion.sourcePath(), conversion.targetPath(), PolyType.INTEGER, null, null,
+                org.polypheny.db.type.entity.numerical.PolyInteger.of( -1 ), false );
+        assertEquals( document( "{\"numbers\":[10,null,-1]}" ), projection( List.of( fallback ) ).transform( source, null ) );
+        var errorDefault = new DocumentConvertFieldMappingRule( conversion.sourcePath(), conversion.targetPath(), PolyType.INTEGER, null, null, null, true );
+        var errors = projection( List.of( errorDefault ) ).transform( source, null ).get( PolyString.of( "numbers" ) ).asList();
+        assertTrue( errors.get( 2 ).asDocument().get( PolyString.of( "$conversionError" ) ).asString().value.contains( "addresses[2].number" ) );
+        var samePath = field( DocumentConvertFieldMappingRule.DEFINITION, "addresses.*.number", "addresses.*.number", PolyType.INTEGER );
+        assertEquals( document( "{\"addresses\":[{\"city\":\"Bern\",\"number\":5}]}" ), projection( List.of( new DocumentCopyEntireMappingRule(), samePath ) )
+                .transform( document( "{\"addresses\":[{\"city\":\"Bern\",\"number\":\"5\"}]}" ), null ) );
+        var nested = field( DocumentConvertFieldMappingRule.DEFINITION, "groups.*.values.*", "numbers", PolyType.INTEGER );
+        assertEquals( document( "{\"numbers\":[[1,2],[],null]}" ), projection( List.of( nested ) )
+                .transform( document( "{\"groups\":[{\"values\":[\"1\",\"2\"]},{\"values\":[]},{\"values\":null}]}" ), null ) );
+    }
+
+
+    @Test
+    void excludesFieldsInsideArraysAndConsumesWholeScalarArrays() {
+        var exclude = field( DocumentExcludeFieldMappingRule.DEFINITION, "addresses.*.city", "", null );
+        assertEquals( document( "{\"addresses\":[{},null,{\"street\":\"Main\"}]}" ), projection( List.of( new DocumentCopyEntireMappingRule(), exclude ) )
+                .transform( document( "{\"addresses\":[{\"city\":\"Bern\"},null,{\"street\":\"Main\"}]}" ), null ) );
+        var conversion = field( DocumentConvertFieldMappingRule.DEFINITION, "values.*", "numbers", PolyType.INTEGER );
+        assertEquals( document( "{\"numbers\":[1,2]}" ), projection( List.of( new DocumentCopyEntireMappingRule(), conversion ) )
+                .transform( document( "{\"values\":[\"1\",\"2\"]}" ), null ) );
+    }
+
+
+    @Test
+    void validatesArrayTraversalShapesAndRejectsMismatchedTargetLengths() {
+        assertThrows( MappingValidationException.class, () -> projection( List.of(
+                field( DocumentCopyFieldMappingRule.DEFINITION, "city", "cities.*.name", null ) ) ) );
+        assertThrows( MappingValidationException.class, () -> projection( List.of(
+                field( DocumentUnwindFieldMappingRule.DEFINITION, "addresses.*.city", "city", null ) ) ) );
+        assertThrows( MappingValidationException.class, () -> projection( List.of(
+                field( DocumentCopyFieldMappingRule.DEFINITION, "addresses.*.city", "locations.*.city", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "other", "locations.name", null ) ) ) );
+        var rules = List.<MappingRule>of( field( DocumentCopyFieldMappingRule.DEFINITION, "cities.*", "locations.*.city", null ),
+                field( DocumentCopyFieldMappingRule.DEFINITION, "numbers.*", "locations.*.number", null ) );
+        assertThrows( MappingExecutionException.class, () -> projection( rules ).transform( document( "{\"cities\":[\"Bern\"],\"numbers\":[1,2]}" ), null ) );
+    }
+
+
     private static DocProjectionTestSupport.Projection projection( List<MappingRule> rules ) {
         return DocProjectionTestSupport.compile( new SchemaMapping( 1, "Customers", MappingKind.PHYSICAL_TO_LOGICAL, null, 2,
                 DataModel.DOCUMENT, DataModel.DOCUMENT, rules, 3L, Map.of(), true ) );
