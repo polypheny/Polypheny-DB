@@ -210,7 +210,7 @@ class MappingSourceRefreshTest {
     @Test
     void sourceDeletionPublishesOnceAfterCommitAndCleansExcludedFields() {
         catalog.updateSchemaMapping( new SchemaMapping( original.id(), original.name(), original.kind(), original.sourceEntityId(),
-                original.targetEntityId(), original.sourceModel(), original.targetModel(), original.rules().subList( 0, 1 ), null ) );
+                original.targetEntityId(), original.sourceModel(), original.targetModel(), original.rules().subList( 0, 1 ), null, original.excludedColumnRules(), original.includeEmptyDocuments() ) );
         catalog.commit();
         var before = catalog.getSnapshot();
         assertEquals( 1, before.rel().getColumns( table.id ).size() );
@@ -373,7 +373,7 @@ class MappingSourceRefreshTest {
                 physical.name, physicalColumns, physical.namespaceId, physical.namespaceName, List.of(), source.adapterId ) );
         catalog.updateSchemaMapping( original.withSourceAllocation( first.id ) );
         catalog.addSchemaMapping( new SchemaMapping( IdBuilder.getInstance().getNewMappingId(), "Additional source", original.kind(), null,
-                table.id, original.sourceModel(), original.targetModel(), original.rules(), second.id ) );
+                table.id, original.sourceModel(), original.targetModel(), original.rules(), second.id, Map.of(), true ) );
         doAnswer( invocation -> {
             AllocationTable allocation = invocation.getArgument( 0 );
             List<PhysicalEntity> entities = invocation.getArgument( 1 );

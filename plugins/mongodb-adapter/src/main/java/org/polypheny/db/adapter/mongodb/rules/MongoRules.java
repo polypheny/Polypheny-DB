@@ -227,6 +227,23 @@ public class MongoRules {
     }
 
 
+    static boolean isDocumentRoot( RexNode node ) {
+        return node instanceof RexIndexRef input && input.getIndex() == 0 && input.getType().getPolyType() == PolyType.DOCUMENT;
+    }
+
+
+    private static boolean supportsDocumentMappingPredicate( RexNode node ) {
+        if ( !(node instanceof RexCall call) ) {
+            return true;
+        }
+        if ( call.getKind() == Kind.DOCUMENT_MAPPING_NOT_EMPTY
+                && !isDocumentRoot( call.operands.get( 0 ) ) ) {
+            return false;
+        }
+        return call.operands.stream().allMatch( MongoRules::supportsDocumentMappingPredicate );
+    }
+
+
     /**
      * Base class for planner rules that convert a relational expression to MongoDB calling convention.
      */
@@ -365,7 +382,7 @@ public class MongoRules {
         private MongoDocumentFilterRule() {
             super(
                     LogicalDocumentFilter.class,
-                    project -> MongoConvention.mapsDocuments || !DocumentRules.containsDocument( project ),
+                    filter -> (MongoConvention.mapsDocuments || !DocumentRules.containsDocument( filter )) && supportsDocumentMappingPredicate( filter.condition ),
                     Convention.NONE,
                     MongoAlg.CONVENTION,
                     MongoDocumentFilterRule.class.getSimpleName() );
@@ -478,6 +495,7 @@ public class MongoRules {
                     || operator.getOperatorName() == OperatorName.REL_MAPPING_CONVERT
                     || operator.getOperatorName() == OperatorName.DOCUMENT_MAPPING_CONVERT
                     || operator.getOperatorName() == OperatorName.DOCUMENT_MAPPING_PROJECT
+                    || operator.getKind() == Kind.DOCUMENT_MAPPING_NOT_EMPTY
                     || operator.getKind() == Kind.GEO
                     || operator.getOperatorName() == OperatorName.EXTRACT
                     || operator.getOperatorName() == OperatorName.ABS

@@ -558,6 +558,121 @@ class DocumentMappingIntegrationTest {
     }
 
 
+    @Test
+    void filtersOnlyEmptyFinalDocumentsAndPersistsOutputOptions( @TempDir Path directory ) throws Exception {
+        String adapter = "docoutput" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "output.json" );
+        String contents = """
+                [{},{"keep":null},{"keep":[]},{"keep":{}},{"keep":"bad"},{"keep":"12"},{"other":1}]
+                """;
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "output" ).orElseThrow();
+            for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
+                Files.writeString( file, contents );
+                String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "entire_output" : "selected_output";
+                var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                assertTrue( draft.path( "documentRules" ).path( "includeEmptyDocuments" ).asBoolean() );
+                String copy = """
+                        [{"type":"DOCUMENT_COPY_FIELD","sourcePath":["keep"],"targetPath":["keep"]}]
+                        """;
+                String fields = mode.equals( "ENTIRE_DOCUMENT" ) ? "[]" : copy;
+                var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                        "expectedRevision", draft.path( "revision" ).asText(), "mappingName", target + adapter, "logicalCollectionName", target,
+                        "targetNamespaceId", source.namespaceId, "documentRules", Map.of( "mode", mode, "fields", HttpServer.mapper.readTree( fields ) ) ) );
+                long mappingId = created.path( "mappingId" ).asLong();
+                long targetId = created.path( "targetEntityId" ).asLong();
+                assertEquals( 7, documents( adapter, target ).size() );
+                Map<String, Object> request = new java.util.HashMap<>( Map.of( "adapterId", adapterId, "mappingId", mappingId,
+                        "expectedRevision", created.path( "revision" ).asText(), "mappingName", target + adapter, "logicalCollectionName", target ) );
+                var filtered = updateDocumentOutput( request, mode, false, fields );
+                assertFalse( filtered.path( "documentRules" ).path( "includeEmptyDocuments" ).asBoolean() );
+                assertFalse( Catalog.snapshot().mappings().getMapping( mappingId ).orElseThrow().includeEmptyDocuments() );
+                assertFalse( created.path( "revision" ).asText().equals( filtered.path( "revision" ).asText() ) );
+                int nonempty = mode.equals( "ENTIRE_DOCUMENT" ) ? 6 : 5;
+                var output = documents( adapter, target );
+                assertEquals( nonempty, output.size() );
+                assertTrue( output.stream().noneMatch( JsonNode::isEmpty ) );
+                assertTrue( output.stream().anyMatch( value -> value.path( "keep" ).isNull() ) );
+                assertTrue( output.stream().anyMatch( value -> value.path( "keep" ).isArray() && value.path( "keep" ).isEmpty() ) );
+                assertTrue( output.stream().anyMatch( value -> value.path( "keep" ).isObject() && value.path( "keep" ).isEmpty() ) );
+                var shown = showDocuments( adapter, targetId, 1, true );
+                assertNull( shown.error );
+                assertEquals( nonempty, shown.getData().length );
+                request.remove( "documentRules" );
+                request.put( "mappingName", "Renamed " + target + adapter );
+                var renamed = post( "/updateDocumentMapping", request );
+                request.put( "expectedRevision", renamed.path( "revision" ).asText() );
+                assertFalse( renamed.path( "documentRules" ).path( "includeEmptyDocuments" ).asBoolean() );
+                assertEquals( nonempty, documents( adapter, target ).size() );
+                updateDocumentOutput( request, mode, false, """
+                        [{"type":"DOCUMENT_COPY_FIELD","sourcePath":["keep"],"targetPath":["keep"],"defaultValue":"unknown"}]
+                        """ );
+                assertEquals( 7, documents( adapter, target ).size() );
+                updateDocumentOutput( request, mode, false, """
+                        [{"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"CRM"}]
+                        """ );
+                assertEquals( 7, documents( adapter, target ).size() );
+                String conversion = """
+                        [{"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["keep"],"targetPath":["converted"],"targetType":"INTEGER"%s}]
+                        """;
+                updateDocumentOutput( request, mode, false, conversion.formatted( ",\"errorAsDefault\":true" ) );
+                output = documents( adapter, target );
+                assertEquals( nonempty, output.size() );
+                assertTrue( output.stream().anyMatch( value -> value.path( "converted" ).has( "$conversionError" ) ) );
+                assertTrue( output.stream().anyMatch( value -> value.path( "converted" ).isNull() ) );
+                updateDocumentOutput( request, mode, false, conversion.formatted( ",\"defaultValue\":\"failed\"" ) );
+                assertTrue( documents( adapter, target ).stream().anyMatch( value -> value.path( "converted" ).asText().equals( "failed" ) ) );
+                updateDocumentOutput( request, mode, false, conversion.formatted( "" ) );
+                var failure = Unirest.post( "http://127.0.0.1:" + queryPort + "/mongo" ).header( "Content-Type", "application/json" ).basicAuth( "pa", "" )
+                        .body( HttpServer.mapper.writeValueAsString( Map.of( "query", "db." + target + ".find({})", "namespace", adapter ) ) ).asString();
+                assertTrue( HttpServer.mapper.readValue( failure.getBody(), DocResult[].class )[0].error.contains( "cannot convert" ) );
+                fields = mode.equals( "ENTIRE_DOCUMENT" ) ? """
+                        [{"type":"DOCUMENT_EXCLUDE_FIELD","sourcePath":["keep"]},{"type":"DOCUMENT_EXCLUDE_FIELD","sourcePath":["other"]}]
+                        """ : "[]";
+                updateDocumentOutput( request, mode, false, fields );
+                assertTrue( documents( adapter, target ).isEmpty() );
+                updateDocumentOutput( request, mode, true, fields );
+                output = documents( adapter, target );
+                assertEquals( 7, output.size() );
+                assertTrue( output.stream().allMatch( JsonNode::isEmpty ) );
+                assertEquals( contents, Files.readString( file ) );
+                Files.writeString( file, """
+                        [{},{"items":[]},{"items":[null,{},1]}]
+                        """ );
+                updateDocumentOutput( request, mode, false, """
+                        [{"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["items"],"targetPath":["item"]}]
+                        """ );
+                output = documents( adapter, target );
+                assertEquals( 3, output.size() );
+                assertTrue( output.stream().noneMatch( JsonNode::isEmpty ) );
+                assertTrue( output.stream().anyMatch( value -> value.path( "item" ).isNull() ) );
+                assertTrue( output.stream().anyMatch( value -> value.path( "item" ).isObject() && value.path( "item" ).isEmpty() ) );
+                Files.writeString( file, "[]" );
+                updateDocumentOutput( request, mode, false, """
+                        [{"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"CRM"}]
+                        """ );
+                assertTrue( documents( adapter, target ).isEmpty() );
+            }
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    private static JsonNode updateDocumentOutput( Map<String, Object> request, String mode, boolean includeEmptyDocuments, String fields ) throws Exception {
+        request.put( "documentRules", Map.of( "mode", mode, "fields", HttpServer.mapper.readTree( fields ), "includeEmptyDocuments", includeEmptyDocuments ) );
+        var result = post( "/updateDocumentMapping", request );
+        request.put( "expectedRevision", result.path( "revision" ).asText() );
+        return result;
+    }
+
+
     private static DocResult showDocuments( String namespace, long entityId, int page, boolean noLimit ) throws Exception {
         var result = new CompletableFuture<DocResult>();
         var listener = new WebSocket.Listener() {

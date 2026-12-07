@@ -373,7 +373,7 @@ class CsvMappingIntegrationTest {
         var input = factory.builder().add( column.id, column.logicalName, column.name, column.getAlgDataType( factory ) ).build();
         var rule = new RelConvertColumnMappingRule( column.id );
         var mapping = new SchemaMapping( 5, "Amount conversion", MappingKind.PHYSICAL_TO_LOGICAL, null, 3,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( rule ), 2L );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( rule ), 2L, Map.of(), true );
         var binding = new RelMappingBinding( 2, 3, 4, 6, Map.of( column.id, column ) );
         var snapshot = mock( Snapshot.class );
         var relational = mock( LogicalRelSnapshot.class );

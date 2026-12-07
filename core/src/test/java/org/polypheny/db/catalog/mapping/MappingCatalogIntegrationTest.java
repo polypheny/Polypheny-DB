@@ -137,16 +137,16 @@ class MappingCatalogIntegrationTest {
         fixture.catalog.addSchemaMapping( original );
         fixture.catalog.commit();
         SchemaMapping renamed = new SchemaMapping( original.id(), "renamed", MappingKind.PHYSICAL_TO_LOGICAL, null, original.targetEntityId(),
-                DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null, original.excludedColumnRules(), original.includeEmptyDocuments() );
         fixture.catalog.updateSchemaMapping( renamed );
         assertEquals( renamed, fixture.catalog.getSnapshot().mappings().getMapping( original.id() ).orElseThrow() );
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.updateSchemaMapping(
                 new SchemaMapping( original.id(), "invalid", MappingKind.PHYSICAL_TO_LOGICAL, null, original.targetEntityId(),
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null ) ) );
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null, original.excludedColumnRules(), original.includeEmptyDocuments() ) ) );
         assertEquals( renamed, fixture.catalog.getSchemaMappings().get( original.id() ) );
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.updateSchemaMapping(
                 new SchemaMapping( -1, "missing", MappingKind.PHYSICAL_TO_LOGICAL, null, original.targetEntityId(),
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null ) ) );
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null, Map.of(), true ) ) );
     }
 
 
@@ -265,7 +265,7 @@ class MappingCatalogIntegrationTest {
                 new RelMappingUpdate( adapterId, mapping.id(), state.revision(), "Renamed", "customers", List.of() ), snapshot ) );
         assertThrows( MappingMissingException.class, () -> RelMappingState.load( fixture.catalog, -1, mapping.id() ) );
         fixture.catalog.updateSchemaMapping( new SchemaMapping( mapping.id(), "Another user's label", MappingKind.PHYSICAL_TO_LOGICAL, null, fixture.table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, mapping.rules(), null ) );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, mapping.rules(), null, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() ) );
         RelMappingState changed = RelMappingState.load( fixture.catalog, adapterId, mapping.id() );
         assertNotEquals( state.revision(), changed.revision() );
         assertEquals( "REVISION", assertThrows( MappingRevisionException.class,
@@ -315,10 +315,10 @@ class MappingCatalogIntegrationTest {
         fixture.allocate();
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.addSchemaMapping(
                 new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "missing entity", MappingKind.PHYSICAL_TO_LOGICAL, null, -1,
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null ) ) );
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null, Map.of(), true ) ) );
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.addSchemaMapping(
                 new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "missing column", MappingKind.PHYSICAL_TO_LOGICAL, null, fixture.table.id,
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( -1 ) ), null ) ) );
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( -1 ) ), null, Map.of(), true ) ) );
 
         var placement = fixture.catalog.getSnapshot().alloc().getPlacementsFromLogical( fixture.table.id ).get( 0 );
         fixture.catalog.getAllocRel( fixture.namespaceId ).deleteColumn( placement.id, fixture.column.id );
@@ -328,7 +328,7 @@ class MappingCatalogIntegrationTest {
         fixture.catalog.addSchemaMapping( valid );
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.addSchemaMapping(
                 new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "duplicate", MappingKind.PHYSICAL_TO_LOGICAL, null, fixture.table.id,
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null ) ) );
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null, Map.of(), true ) ) );
         assertEquals( Map.of( valid.id(), valid ), fixture.catalog.getSchemaMappings() );
     }
 
@@ -412,13 +412,13 @@ class MappingCatalogIntegrationTest {
         var snapshot = fixture.catalog.getSnapshot();
         for ( SchemaMapping invalid : List.of(
                 new SchemaMapping( original.id(), original.name(), MappingKind.LOGICAL_TO_LOGICAL, 999L, original.targetEntityId(),
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null ),
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null, original.excludedColumnRules(), original.includeEmptyDocuments() ),
                 new SchemaMapping( original.id(), original.name(), MappingKind.LOGICAL_TO_EXPOSED, 999L, original.targetEntityId(),
-                        DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null ),
+                        DataModel.RELATIONAL, DataModel.RELATIONAL, original.rules(), null, original.excludedColumnRules(), original.includeEmptyDocuments() ),
                 new SchemaMapping( original.id(), original.name(), MappingKind.PHYSICAL_TO_LOGICAL, null, original.targetEntityId(),
-                        DataModel.DOCUMENT, DataModel.RELATIONAL, original.rules(), null ),
+                        DataModel.DOCUMENT, DataModel.RELATIONAL, original.rules(), null, original.excludedColumnRules(), original.includeEmptyDocuments() ),
                 new SchemaMapping( original.id(), original.name(), MappingKind.PHYSICAL_TO_LOGICAL, null, original.targetEntityId(),
-                        DataModel.RELATIONAL, DataModel.GRAPH, original.rules(), null ) ) ) {
+                        DataModel.RELATIONAL, DataModel.GRAPH, original.rules(), null, original.excludedColumnRules(), original.includeEmptyDocuments() ) ) ) {
             assertThrows( GenericRuntimeException.class, () -> fixture.catalog.updateSchemaMapping( invalid ) );
             assertEquals( Map.of( original.id(), original ), fixture.catalog.getSchemaMappings() );
             assertSame( snapshot, fixture.catalog.getSnapshot() );
@@ -468,7 +468,7 @@ class MappingCatalogIntegrationTest {
         Fixture fixture = fixture( false );
         long graphId = fixture.catalog.createNamespace( "mapping_graph", DataModel.GRAPH, false, false );
         SchemaMapping mapping = new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "graph", MappingKind.PHYSICAL_TO_LOGICAL, null, graphId,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), null, Map.of(), true );
 
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.addSchemaMapping( mapping ) );
         assertTrue( fixture.catalog.getSchemaMappings().isEmpty() );
@@ -505,7 +505,7 @@ class MappingCatalogIntegrationTest {
         fixture.allocate( List.of( secondColumn ), true );
 
         SchemaMapping mapping = new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "partial", MappingKind.PHYSICAL_TO_LOGICAL, null, fixture.table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( fixture.column.id ), new RelCopyColumnMappingRule( secondColumn.id ) ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( fixture.column.id ), new RelCopyColumnMappingRule( secondColumn.id ) ), null, Map.of(), true );
         fixture.catalog.addSchemaMapping( mapping );
 
         assertEquals( mapping, fixture.catalog.getSnapshot().mappings().getMapping( mapping.id() ).orElseThrow() );
@@ -522,7 +522,7 @@ class MappingCatalogIntegrationTest {
         fixture.allocate( List.of( secondColumn ), true, 2 );
 
         SchemaMapping mapping = new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "incomplete", MappingKind.PHYSICAL_TO_LOGICAL, null, fixture.table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( fixture.column.id ), new RelCopyColumnMappingRule( secondColumn.id ) ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( fixture.column.id ), new RelCopyColumnMappingRule( secondColumn.id ) ), null, Map.of(), true );
         assertThrows( GenericRuntimeException.class, () -> fixture.catalog.addSchemaMapping( mapping ) );
     }
 
@@ -583,7 +583,7 @@ class MappingCatalogIntegrationTest {
         adapter.addPhysical( allocation, new PhysicalTable( table.id, table.allocationId, table.logicalId, table.name,
                 List.of( table.columns.get( 0 ), secondPhysical ), table.namespaceId, table.namespaceName, table.uniqueFieldIds, table.adapterId ) );
         SchemaMapping mapping = new SchemaMapping( fixture.catalog.idBuilder.getNewMappingId(), "ambiguous", MappingKind.PHYSICAL_TO_LOGICAL, null, fixture.table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( fixture.column.id ), new RelCopyColumnMappingRule( secondColumn.id ) ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( fixture.column.id ), new RelCopyColumnMappingRule( secondColumn.id ) ), null, Map.of(), true );
 
         GenericRuntimeException error = assertThrows( GenericRuntimeException.class, () -> fixture.catalog.addSchemaMapping( mapping ) );
         assertTrue( error.getMessage().contains( "duplicate physical column position" ) );
@@ -639,7 +639,7 @@ class MappingCatalogIntegrationTest {
 
         private SchemaMapping mapping() {
             return new SchemaMapping( catalog.idBuilder.getNewMappingId(), "direct_" + table.id, MappingKind.PHYSICAL_TO_LOGICAL, null, table.id,
-                    DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id ) ), null );
+                    DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id ) ), null, Map.of(), true );
         }
 
 

@@ -76,7 +76,7 @@ class RelMappingConversionValidatorTest {
         var physical = new PhysicalColumn( "source_amount", 50, 60, 7, 0, column );
         return new RelMappingState( new LogicalAdapter( 7, "csv_source", "CSV", AdapterType.SOURCE, DeployMode.EMBEDDED, Map.of() ),
                 new SchemaMapping( 31, "Import", MappingKind.PHYSICAL_TO_LOGICAL, null, 50, DataModel.RELATIONAL, DataModel.RELATIONAL,
-                        List.of( new RelCopyColumnMappingRule( column.id ) ), 60L ),
+                        List.of( new RelCopyColumnMappingRule( column.id ) ), 60L, Map.of(), true ),
                 new LogicalNamespace( 1, "public", DataModel.RELATIONAL, false, false ),
                 new LogicalTable( 50, "amounts", 1, EntityType.SOURCE, null, false ), List.of( column ),
                 List.of( new PhysicalTable( 70, 60, 50, "amounts.csv", List.of( physical ), 1, "files", List.of(), 7 ) ), "original", null, null );

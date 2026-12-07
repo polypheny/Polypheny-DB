@@ -321,7 +321,7 @@ public final class MappingModel {
                     List.of( new PhysicalSource( p.allocationId, p.id, p.namespaceName, p.name ) ),
                     state.mapping().rules().stream().map( Rule::from ).toList(), state.revision(), state.editable(), state.readOnlyReason(),
                     state.removable(), state.removalBlockedReason(), state.fixedTargetEntityId(), Validation.current(),
-                    DocumentMappingUpdate.Rules.from( state.mapping().rules() ), DocumentMappingRulesValidator.TARGET_TYPES,
+                    DocumentMappingUpdate.Rules.from( state.mapping() ), DocumentMappingRulesValidator.TARGET_TYPES,
                     DocumentMappingRulesValidator.TARGET_TYPES.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( Enum::name, TypeParameters::from ) ),
                     RuleRepository.definitions().stream().filter( definition -> DocumentFieldMappingRule.class.isAssignableFrom( definition.ruleClass() ) )
                             .map( definition -> new RuleOption( definition.id(), definition.label() ) ).toList() );

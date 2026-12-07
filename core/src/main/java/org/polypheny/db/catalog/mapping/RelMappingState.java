@@ -156,7 +156,7 @@ public record RelMappingState(
         var rules = catalog.getLogicalRel( table.namespaceId ).getColumns().values().stream().filter( c -> c.tableId == table.id )
                 .sorted( Comparator.comparingInt( c -> c.position ) ).<MappingRule>map( column -> new RelCopyColumnMappingRule( column.id ) ).toList();
         var mapping = new SchemaMapping( -1, "New mapping", MappingKind.PHYSICAL_TO_LOGICAL, null, table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, rules, null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, rules, null, Map.of(), true );
         long allocationId = snapshot.alloc().getFromLogical( table.id ).stream().filter( allocation -> allocation.adapterId == adapterId
                 && (sourceAllocationId == null || sourceAllocationId == allocation.id) ).min( Comparator.comparingLong( allocation -> allocation.id ) ).orElseThrow( MappingError.Missing::resource ).id;
         mapping = mapping.withSourceAllocation( allocationId );
@@ -179,7 +179,7 @@ public record RelMappingState(
                 column.id, column.name, table.id, table.namespaceId, column.position + 1, column.type, column.collectionsType,
                 column.length, column.scale, column.dimension, column.cardinality, column.nullable, column.elementsNullable, column.collation, column.defaultValue ) ).toList();
         rules = draftColumns.stream().<MappingRule>map( column -> new RelCopyColumnMappingRule( column.id ) ).toList();
-        mapping = new SchemaMapping( -1, mapping.name(), mapping.kind(), null, table.id, mapping.sourceModel(), mapping.targetModel(), rules, allocationId );
+        mapping = new SchemaMapping( -1, mapping.name(), mapping.kind(), null, table.id, mapping.sourceModel(), mapping.targetModel(), rules, allocationId, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         if ( existingTargetEntityId != null ) {
             var target = snapshot.rel().getTable( existingTargetEntityId ).orElseThrow( MappingError.Missing::resource );
             validateExistingTarget( catalog, target );
@@ -194,7 +194,7 @@ public record RelMappingState(
                 return match.<LogicalColumn>map( targetColumn -> column.toBuilder().name( targetColumn.name ).build() ).orElse( column );
             } ).toList();
             return new RelMappingState( source.adapter(), new SchemaMapping( -1, name, mapping.kind(), null, target.id,
-                    mapping.sourceModel(), mapping.targetModel(), rules, allocationId ), targetNamespace, target, proposed,
+                    mapping.sourceModel(), mapping.targetModel(), rules, allocationId, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() ), targetNamespace, target, proposed,
                     source.physicalTables(), source.revision() + ":" + targetRevision( catalog, target ), source.readOnlyReason(), source.removalBlockedReason(), target.id, targetColumns );
         }
         return new RelMappingState( source.adapter(), SchemaMappingManager.renameMapping( mapping, name ), source.namespace(),

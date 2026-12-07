@@ -65,7 +65,11 @@ public record DocumentMappingUpdate( long adapterId, long mappingId, String expe
     }
 
 
-    public record Rules( @JsonProperty Mode mode, @JsonProperty List<Field> fields ) {
+    public record Rules( @JsonProperty Mode mode, @JsonProperty List<Field> fields, @JsonProperty Boolean includeEmptyDocuments ) {
+
+        public Rules {
+            includeEmptyDocuments = includeEmptyDocuments == null || includeEmptyDocuments;
+        }
 
         public List<MappingRule> toMappingRules() {
             if ( mode == null || fields == null || fields.stream().anyMatch( java.util.Objects::isNull ) ) {
@@ -83,9 +87,19 @@ public record DocumentMappingUpdate( long adapterId, long mappingId, String expe
         }
 
 
+        public static Rules from( SchemaMapping mapping ) {
+            return from( mapping.rules(), mapping.includeEmptyDocuments() );
+        }
+
+
         public static Rules from( List<MappingRule> rules ) {
+            return from( rules, true );
+        }
+
+
+        public static Rules from( List<MappingRule> rules, boolean includeEmptyDocuments ) {
             return new Rules( SchemaMapping.hasRule( rules, DocumentCopyEntireMappingRule.class ) ? Mode.ENTIRE_DOCUMENT : Mode.SELECTED_FIELDS,
-                    rules.stream().filter( DocumentFieldMappingRule.class::isInstance ).map( Field::from ).toList() );
+                    rules.stream().filter( DocumentFieldMappingRule.class::isInstance ).map( Field::from ).toList(), includeEmptyDocuments );
         }
     }
 

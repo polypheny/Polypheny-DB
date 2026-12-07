@@ -129,7 +129,7 @@ class MappingSnapshotTest {
     @Test
     void rejectsDifferentRuleTypesForTheSameLogicalColumn() {
         SchemaMapping mapping = new SchemaMapping( 101, "mapping_101", MappingKind.PHYSICAL_TO_LOGICAL, null, 201,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( FIRST_RULE, new RelConvertColumnMappingRule( FIRST_RULE.targetLogicalColumnId() ) ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( FIRST_RULE, new RelConvertColumnMappingRule( FIRST_RULE.targetLogicalColumnId() ) ), null, Map.of(), true );
 
         assertInvalid( () -> new MappingSnapshotImpl( List.of( mapping ) ),
                 "duplicate logical column ID", Long.toString( FIRST_RULE.targetLogicalColumnId() ) );
@@ -140,7 +140,7 @@ class MappingSnapshotTest {
     void rejectsUnsupportedRuleImplementations() {
         RelColumnMappingRule unknownRule = () -> 302;
         SchemaMapping mapping = new SchemaMapping( 101, "mapping_101", MappingKind.PHYSICAL_TO_LOGICAL, null, 201,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( unknownRule ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( unknownRule ), null, Map.of(), true );
 
         assertInvalid( () -> new MappingSnapshotImpl( List.of( mapping ) ), "rule type" );
     }
@@ -149,7 +149,7 @@ class MappingSnapshotTest {
     @Test
     void acceptsSelectedFieldsMappingWithOnlyTheImplicitIdentifier() {
         SchemaMapping mapping = new SchemaMapping( 101, "mapping_101", MappingKind.PHYSICAL_TO_LOGICAL, null, 201,
-                DataModel.DOCUMENT, DataModel.DOCUMENT, List.of(), null );
+                DataModel.DOCUMENT, DataModel.DOCUMENT, List.of(), null, Map.of(), true );
 
         assertEquals( mapping, new MappingSnapshotImpl( List.of( mapping ) ).getMapping( mapping.id() ).orElseThrow() );
     }
@@ -174,7 +174,7 @@ class MappingSnapshotTest {
 
     private static SchemaMapping mapping( long mappingId, long targetEntityId ) {
         return new SchemaMapping( mappingId, "mapping_" + mappingId, MappingKind.PHYSICAL_TO_LOGICAL, null, targetEntityId,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( SECOND_RULE, FIRST_RULE ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( SECOND_RULE, FIRST_RULE ), null, Map.of(), true );
     }
 
 

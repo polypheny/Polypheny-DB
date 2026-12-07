@@ -217,8 +217,8 @@ public final class SchemaMappingManager {
         long id = IdBuilder.getInstance().getNewMappingId();
         List<MappingRule> rules = dataModel == DataModel.DOCUMENT ? List.of( new DocumentCopyEntireMappingRule() )
                 : columnIds.stream().map( SchemaMappingManager::defaultColumnRule ).toList();
-
-        return new SchemaMapping( id, name, MappingKind.PHYSICAL_TO_LOGICAL, null, logicalEntityId, dataModel, dataModel, rules, null );
+        // include empty documents indicator set to true by default
+        return new SchemaMapping( id, name, MappingKind.PHYSICAL_TO_LOGICAL, null, logicalEntityId, dataModel, dataModel, rules, null, Map.of(), true );
     }
 
 
@@ -361,7 +361,7 @@ public final class SchemaMappingManager {
 
     private static SchemaMapping withRules( SchemaMapping mapping, List<MappingRule> rules, Long allocationId, Map<Long, String> excluded ) {
         return new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), mapping.sourceEntityId(),
-                mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), rules, allocationId, excluded );
+                mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), rules, allocationId, excluded, mapping.includeEmptyDocuments() );
     }
 
 
@@ -420,7 +420,7 @@ public final class SchemaMappingManager {
      */
     public static SchemaMapping renameMapping( SchemaMapping mapping, String name ) {
         return new SchemaMapping( mapping.id(), name, mapping.kind(), mapping.sourceEntityId(),
-                mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), mapping.rules(), mapping.sourceAllocationId(), mapping.excludedColumnRules() );
+                mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), mapping.rules(), mapping.sourceAllocationId(), mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
     }
 
 

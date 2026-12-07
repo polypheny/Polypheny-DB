@@ -69,7 +69,7 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
             throw MappingError.Missing.sourceAllocation( -1, sourceAllocationId );
         }
         var mapping = new SchemaMapping( -1, "New mapping", MappingKind.PHYSICAL_TO_LOGICAL, null, source.id,
-                DataModel.DOCUMENT, DataModel.DOCUMENT, List.of( new DocumentCopyEntireMappingRule() ), allocations.get( 0 ).id );
+                DataModel.DOCUMENT, DataModel.DOCUMENT, List.of( new DocumentCopyEntireMappingRule() ), allocations.get( 0 ).id, Map.of(), true );
         var state = resolve( catalog, mapping );
         String name = SchemaMappingManager.availableDefaultMappingName( snapshot.mappings().getMappings(), state.adapter.uniqueName, state.physical.name );
         if ( existingTargetEntityId != null ) {
@@ -84,7 +84,7 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
             var revision = newRevision( state.revision, namespace.id, namespace.name, namespace.caseSensitive,
                     target.id, target.name, snapshot.mappings().getMappingsForLogicalEntity( target.id ) );
             var targetMapping = new SchemaMapping( -1, name, mapping.kind(), null, target.id, mapping.sourceModel(),
-                    mapping.targetModel(), mapping.rules(), mapping.sourceAllocationId() );
+                    mapping.targetModel(), mapping.rules(), mapping.sourceAllocationId(), mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
             return new DocumentMappingState( state.adapter, targetMapping, namespace, target, state.physical, revision,
                     state.readOnlyReason, null, target.id );
         }
@@ -194,7 +194,8 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
         }
         Map<String, String> errors = new LinkedHashMap<>();
         var rules = update.documentRules() == null ? mapping.rules() : update.documentRules().toMappingRules();
-        boolean changesRules = !rules.equals( mapping.rules() );
+        boolean includeEmptyDocuments = update.documentRules() == null ? mapping.includeEmptyDocuments() : update.documentRules().includeEmptyDocuments();
+        boolean changesRules = !rules.equals( mapping.rules() ) || includeEmptyDocuments != mapping.includeEmptyDocuments();
         if ( fixedTargetEntityId != null && changesRules ) {
             errors.put( "rules", "The mapping rules for a shared target collection are fixed." );
         }
@@ -232,7 +233,7 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
             }
         }
         return new DocumentMappingUpdate( adapter.id, mapping.id(), update.expectedRevision(), label, name,
-                namespaceId, update.existingTargetEntityId(), physical.allocationId, DocumentMappingUpdate.Rules.from( rules ) );
+                namespaceId, update.existingTargetEntityId(), physical.allocationId, DocumentMappingUpdate.Rules.from( rules, includeEmptyDocuments ) );
     }
 
 

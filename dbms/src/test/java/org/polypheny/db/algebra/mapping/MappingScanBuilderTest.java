@@ -30,6 +30,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -223,7 +224,7 @@ class MappingScanBuilderTest {
 
     private static SchemaMapping mapping( long id, Long allocationId ) {
         return new SchemaMapping( id, "mapping_" + id, MappingKind.PHYSICAL_TO_LOGICAL, null, TARGET_ID,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( COLUMN_ID ) ), allocationId );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( COLUMN_ID ) ), allocationId, Map.of(), true );
     }
 
 

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
@@ -515,7 +516,7 @@ class DocumentMappingTest {
 
     private static DocProjectionTestSupport.Projection projection( List<MappingRule> rules ) {
         return DocProjectionTestSupport.compile( new SchemaMapping( 1, "Customers", MappingKind.PHYSICAL_TO_LOGICAL, null, 2,
-                DataModel.DOCUMENT, DataModel.DOCUMENT, rules, 3L ) );
+                DataModel.DOCUMENT, DataModel.DOCUMENT, rules, 3L, Map.of(), true ) );
     }
 
 

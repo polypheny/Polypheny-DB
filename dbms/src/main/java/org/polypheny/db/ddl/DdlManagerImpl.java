@@ -4157,7 +4157,7 @@ public class DdlManagerImpl extends DdlManager {
                 AdapterManager.getInstance().getAdapter( source.adapter().id ).orElseThrow( () -> MappingError.Missing.adapter( source.adapter().id ) )
                         .restoreCollection( allocation, List.of( physical ), statement.getPrepareContext() );
                 catalog.addSchemaMapping( new SchemaMapping( mappingId, validated.mappingName(), MappingKind.PHYSICAL_TO_LOGICAL, null, target.id,
-                        DataModel.DOCUMENT, DataModel.DOCUMENT, validated.documentRules().toMappingRules(), allocation.id ) );
+                        DataModel.DOCUMENT, DataModel.DOCUMENT, validated.documentRules().toMappingRules(), allocation.id, Map.of(), validated.documentRules().includeEmptyDocuments() ) );
             } );
             return DocumentMappingState.load( catalog, mappingId );
         }
@@ -4178,7 +4178,8 @@ public class DdlManagerImpl extends DdlManager {
                 }
                 var mapping = state.mapping();
                 catalog.updateSchemaMapping( new SchemaMapping( mapping.id(), validated.mappingName(), mapping.kind(), mapping.sourceEntityId(),
-                        mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), validated.documentRules().toMappingRules(), mapping.sourceAllocationId() ) );
+                        mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), validated.documentRules().toMappingRules(), mapping.sourceAllocationId(),
+                        mapping.excludedColumnRules(), validated.documentRules().includeEmptyDocuments() ) );
             } );
             return DocumentMappingState.load( catalog, update.mappingId() );
         }
@@ -4347,7 +4348,7 @@ public class DdlManagerImpl extends DdlManager {
         // Store allocation.id for every new target
         // This binds the mapping to its allocation so source refresh preserves the target schema.
         catalog.addSchemaMapping( new SchemaMapping( mappingId, update.mappingName(), source.mapping().kind(), null, target.id,
-                source.mapping().sourceModel(), source.mapping().targetModel(), rules, allocation.id ) );
+                source.mapping().sourceModel(), source.mapping().targetModel(), rules, allocation.id, Map.of(), true ) );
     }
 
 
@@ -4394,7 +4395,7 @@ public class DdlManagerImpl extends DdlManager {
                 .restoreTable( allocation, List.of( physical ), statement.getPrepareContext() );
         var rules = targetColumns.stream().map( column -> SchemaMappingManager.defaultColumnRule( column.id ) ).toList();
         catalog.addSchemaMapping( new SchemaMapping( mappingId, update.mappingName(), source.mapping().kind(), null, target.id,
-                source.mapping().sourceModel(), source.mapping().targetModel(), rules, allocation.id ) );
+                source.mapping().sourceModel(), source.mapping().targetModel(), rules, allocation.id, Map.of(), true ) );
     }
 
 

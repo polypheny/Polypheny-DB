@@ -40,6 +40,14 @@ public final class DocumentMappingRuntimeFunctions {
     }
 
 
+    /**
+     * Apply filter to implement Include empty documents indication unchecked
+     */
+    public static PolyBoolean isNotEmpty( PolyValue document ) {
+        return PolyBoolean.of( !document.asDocument().isEmpty() );
+    }
+
+
     public static PolyDocument project( PolyValue source, PolyBoolean entire, PolyList<PolyList<PolyString>> pathsToRemove,
             PolyList<PolyList<PolyString>> targetPaths, PolyString mappingName, PolyValue... fields ) {
         PolyDocument result = entire.value ? copy( source ).asDocument() : PolyDocument.ofDocument( new LinkedHashMap<>() );

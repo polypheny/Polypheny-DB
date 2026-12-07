@@ -278,7 +278,7 @@ class DocumentMappingTest {
     void savesAndExecutesFieldRulesAndInvalidatesPlansWhenOnlyRulesChange() throws Exception {
         var draft = DocumentMappingState.draft( catalog, adapterId, source.id, physical.allocationId );
         var field = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "payment", "total" ), PolyType.DECIMAL, 12, 2, null, false );
-        var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, List.of( DocumentMappingUpdate.Field.from( field ) ) );
+        var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT, List.of( DocumentMappingUpdate.Field.from( field ) ), true );
         var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), "Payments", "payments",
                 targetNamespaceId, null, physical.allocationId, rules ), statement );
         assertEquals( rules, MappingModel.DocumentDetail.from( created ).documentRules() );
@@ -335,14 +335,14 @@ class DocumentMappingTest {
         assertTrue( plan.buildPolyAlgebra( "" ).contains( "E_CALC" ) );
 
         var selected = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
-                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), field.targetType(), 12, 2, null, false ) ) ) );
+                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), field.targetType(), 12, 2, null, false ) ) ), true );
         var updated = ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, created.mapping().id(), created.revision(), created.mapping().name(),
                 created.collection().name, null, null, null, selected ), statement );
         assertNotEquals( created.revision(), updated.revision() );
         assertEquals( selected, MappingModel.DocumentDetail.from( updated ).documentRules() );
         verify( statement.getQueryProcessor(), atLeastOnce() ).resetCaches();
         var invalid = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS,
-                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), null, 12, 2, null, false ) ) ) );
+                List.of( DocumentMappingUpdate.Field.from( new DocumentConvertFieldMappingRule( field.sourcePath(), field.targetPath(), null, 12, 2, null, false ) ) ), true );
         assertThrows( MappingValidationException.class, () -> ddl.updateDocumentMapping( new DocumentMappingUpdate( adapterId, updated.mapping().id(), updated.revision(),
                 updated.mapping().name(), updated.collection().name, null, null, null, invalid ), statement ) );
         assertEquals( updated.mapping(), catalog.getSnapshot().mappings().getMapping( updated.mapping().id() ).orElseThrow() );
@@ -359,7 +359,7 @@ class DocumentMappingTest {
                     new DocumentCopyFieldMappingRule( List.of( "items", "name" ), List.of( "extracted", "name" ), null ),
                     new DocumentCopyFieldMappingRule( List.of( "order_id" ), List.of( "order_id" ), null ),
                     new DocumentConvertFieldMappingRule( List.of( "quantity" ), List.of( "total" ), PolyType.INTEGER, null, null, null, false ) );
-            var rules = new DocumentMappingUpdate.Rules( mode, fields.stream().map( DocumentMappingUpdate.Field::from ).toList() );
+            var rules = new DocumentMappingUpdate.Rules( mode, fields.stream().map( DocumentMappingUpdate.Field::from ).toList(), true );
             String name = "expanded_" + mode.name().toLowerCase( java.util.Locale.ROOT );
             var created = ddl.createDocumentMapping( source.id, new DocumentMappingUpdate( adapterId, -1, draft.revision(), name, name,
                     targetNamespaceId, null, physical.allocationId, rules ), statement );

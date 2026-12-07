@@ -17,18 +17,27 @@
 package org.polypheny.db.algebra.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentExcludeFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
@@ -38,7 +47,12 @@ import org.polypheny.db.catalog.exceptions.MappingDuplicateException;
 import org.polypheny.db.catalog.exceptions.MappingMissingException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
+import org.polypheny.db.plan.AlgCluster;
+import org.polypheny.db.plan.ConventionTraitDef;
+import org.polypheny.db.plan.volcano.VolcanoPlanner;
+import org.polypheny.db.schema.trait.ModelTraitDef;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
@@ -136,6 +150,31 @@ class DocumentFieldMappingTransformersTest {
     }
 
 
+    @Test
+    void filtersAfterProjectionAndUnwindIncludingIdentityMappings() {
+        var planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+        var cluster = AlgCluster.createDocument( planner, DocProjectionTestSupport.REX, null );
+        var input = LogicalDocumentValues.create( cluster, List.of( document( "{}" ) ) );
+        var binding = new DocumentMappingBinding( 3, 2, 4, 5 );
+        var identity = mapping( List.of( new DocumentCopyEntireMappingRule() ) );
+        assertSame( input, MappingTransformRule.DOC_INSTANCE.apply( LogicalDocumentMappingTransform.create( input, identity, binding ) ) );
+        var omitEmpty = new SchemaMapping( identity.id(), identity.name(), identity.kind(), identity.sourceEntityId(), identity.targetEntityId(),
+                identity.sourceModel(), identity.targetModel(), identity.rules(), identity.sourceAllocationId(), identity.excludedColumnRules(), false );
+        var filteredIdentity = MappingTransformRule.DOC_INSTANCE.apply( LogicalDocumentMappingTransform.create( input, omitEmpty, binding ) );
+        assertSame( input, assertInstanceOf( LogicalDocumentFilter.class, filteredIdentity ).getInput() );
+        var transformed = new SchemaMapping( 1, "Customers", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT,
+                List.of( new DocumentCopyEntireMappingRule(),
+                        new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "item" ) ),
+                        new DocumentConstantMappingRule( List.of( "system" ), PolyString.of( "CRM" ) ) ), 3L, Map.of(), false );
+        var filter = assertInstanceOf( LogicalDocumentFilter.class,
+                MappingTransformRule.DOC_INSTANCE.apply( LogicalDocumentMappingTransform.create( input, transformed, binding ) ) );
+        var projection = assertInstanceOf( LogicalDocumentProject.class, filter.getInput() );
+        assertSame( input, assertInstanceOf( LogicalDocumentUnwind.class, projection.getInput() ).getInput() );
+    }
+
+
     private static DocumentCopyFieldMappingRule copy() {
         return new DocumentCopyFieldMappingRule( List.of( "name" ), List.of( "buyer" ), null );
     }
@@ -143,7 +182,7 @@ class DocumentFieldMappingTransformersTest {
 
     private static SchemaMapping mapping( List<MappingRule> rules ) {
         return new SchemaMapping( 1, "Customers", MappingKind.PHYSICAL_TO_LOGICAL, null, 2,
-                DataModel.DOCUMENT, DataModel.DOCUMENT, rules, 3L );
+                DataModel.DOCUMENT, DataModel.DOCUMENT, rules, 3L, Map.of(), true );
     }
 
 

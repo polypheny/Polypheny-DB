@@ -69,7 +69,7 @@ class MappingSerializationTest {
         var out = new BinaryOutput( bytes );
         var first = new SchemaMapping( 10, "Bound mapping", MappingKind.PHYSICAL_TO_LOGICAL, null, 20,
                 DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConvertColumnMappingRule( 30 ), new RelCopyColumnMappingRule( 31 ) ), 25L,
-                Map.of( 32L, RelConvertColumnMappingRule.DEFINITION.id(), 33L, RelCopyColumnMappingRule.DEFINITION.id() ) );
+                Map.of( 32L, RelConvertColumnMappingRule.DEFINITION.id(), 33L, RelCopyColumnMappingRule.DEFINITION.id() ), true );
         var second = mapping( 11, "Unbound mapping" );
         serializer.encode( out, first );
         serializer.encode( out, second );
@@ -81,7 +81,7 @@ class MappingSerializationTest {
 
     private static SchemaMapping mapping( long id, String name ) {
         return new SchemaMapping( id, name, MappingKind.PHYSICAL_TO_LOGICAL, null, 20,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 30 ) ), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 30 ) ), null, Map.of(), true );
     }
 
 
@@ -103,13 +103,32 @@ class MappingSerializationTest {
             var original = new SchemaMapping( 1, "Constants", MappingKind.PHYSICAL_TO_LOGICAL, null, 2,
                     DataModel.DOCUMENT, DataModel.DOCUMENT, List.of( rule,
                             new DocumentCopyFieldMappingRule( List.of( "status" ), List.of( "status" ), value ),
-                            new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "count" ), PolyType.VARCHAR, 100, null, value, false ) ), 3L );
+                            new DocumentConvertFieldMappingRule( List.of( "count" ), List.of( "count" ), PolyType.VARCHAR, 100, null, value, false ) ), 3L, Map.of(), true );
             byte[] bytes = new byte[4096];
             var out = new BinaryOutput( bytes );
             serializer.encode( out, original );
             var in = new BinaryInput( bytes );
             assertEquals( original, serializer.decode( in ) );
             assertEquals( out.pos(), in.pos() );
+        }
+    }
+
+
+    @Test
+    void persistsEmptyDocumentOutputOptionsAndPreservesThemWhenCopyingMappings() {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+        var serializer = PolySerializable.buildSerializer( SchemaMapping.class );
+        for ( boolean includeEmptyDocuments : List.of( true, false ) ) {
+            var configured = new SchemaMapping( 1, "Output options", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT,
+                    List.of( new DocumentCopyEntireMappingRule() ), 3L, Map.of(), includeEmptyDocuments );
+            byte[] bytes = new byte[4096];
+            var out = new BinaryOutput( bytes );
+            serializer.encode( out, configured );
+            assertEquals( configured, serializer.decode( new BinaryInput( bytes ) ) );
+            assertEquals( includeEmptyDocuments, configured.withSourceAllocation( 4 ).includeEmptyDocuments() );
+            assertEquals( includeEmptyDocuments, org.polypheny.db.catalog.entity.mapping.SchemaMappingManager.renameMapping( configured, "Renamed" ).includeEmptyDocuments() );
         }
     }
 
@@ -127,7 +146,7 @@ class MappingSerializationTest {
                 new DocumentConvertFieldMappingRule( List.of( "invalid" ), List.of( "error" ), PolyType.INTEGER, null, null, null, true ),
                 new DocumentExcludeFieldMappingRule( List.of( "internal" ) ),
                 new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "colors" ) ) );
-        var original = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L );
+        var original = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L, Map.of(), true );
         byte[] bytes = new byte[4096];
         var out = new BinaryOutput( bytes );
         serializer.encode( out, original );

@@ -27,6 +27,8 @@ import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.logical.common.LogicalMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
+import org.polypheny.db.algebra.mapping.DocumentMappingNotEmptyOperator;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
@@ -113,14 +115,20 @@ public final class MappingTransformRule extends AlgOptRule {
             }
         }
         // Put the projection above the updated input
-        if ( isIdentity( projections ) ) {
-            return input;
+        if ( !isIdentity( projections ) ) {
+            input = new LogicalDocumentProject(
+                    transform.getCluster(), transform.getTraitSet(), input,
+                    Collections.singletonMap( null, projections.get( 0 ) ),
+                    List.of(),
+                    Map.of() );
         }
-        return new LogicalDocumentProject(
-                transform.getCluster(), transform.getTraitSet(), input,
-                Collections.singletonMap( null, projections.get( 0 ) ),
-                List.of(),
-                Map.of() );
+        if ( !transform.getMapping().includeEmptyDocuments() ) {
+            // Check the completed mapping result, including fields supplied by constants and defaults.
+            var rexBuilder = transform.getCluster().getRexBuilder();
+            var document = rexBuilder.makeInputRef( input.getTupleType().getFields().get( 0 ).getType(), 0 );
+            input = LogicalDocumentFilter.create( input, rexBuilder.makeCall( DocumentMappingNotEmptyOperator.INSTANCE, document ) );
+        }
+        return input;
     }
 
 

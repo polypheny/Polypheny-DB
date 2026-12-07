@@ -115,7 +115,7 @@ class DocumentSchemaDiscoveryExecutionTest {
         catalog.updateSnapshot();
         var identity = SchemaMappingManager.createMapping( "Discovery mapping", collection.id, DataModel.DOCUMENT, List.of() );
         var mapping = new SchemaMapping( identity.id(), identity.name(), identity.kind(), null, collection.id, DataModel.DOCUMENT, DataModel.DOCUMENT,
-                List.of( new DocumentCopyEntireMappingRule(), new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "total" ), PolyType.INTEGER, null, null, null, false ) ), allocation.id );
+                List.of( new DocumentCopyEntireMappingRule(), new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "total" ), PolyType.INTEGER, null, null, null, false ) ), allocation.id, identity.excludedColumnRules(), identity.includeEmptyDocuments() );
         catalog.addSchemaMapping( mapping );
         catalog.commit();
         state = DocumentMappingState.load( catalog, mapping.id() );

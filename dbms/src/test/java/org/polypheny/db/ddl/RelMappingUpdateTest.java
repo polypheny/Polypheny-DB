@@ -138,7 +138,7 @@ class RelMappingUpdateTest {
                 "source_file", physicalColumns, namespaceId, "files", List.of(), adapterId ) );
         catalog.updateSnapshot();
         var mapping = new SchemaMapping( catalog.idBuilder.getNewMappingId(), "Source import", MappingKind.PHYSICAL_TO_LOGICAL, null, table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, columns.stream().<MappingRule>map( c -> new RelCopyColumnMappingRule( c.id ) ).toList(), null );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, columns.stream().<MappingRule>map( c -> new RelCopyColumnMappingRule( c.id ) ).toList(), null, Map.of(), true );
         catalog.addSchemaMapping( mapping );
         catalog.commit();
         original = RelMappingState.load( catalog, adapterId, mapping.id() );
@@ -606,7 +606,7 @@ class RelMappingUpdateTest {
         var request = request();
         var mapping = original.mapping();
         catalog.updateSchemaMapping( new SchemaMapping( mapping.id(), "Another editor", MappingKind.PHYSICAL_TO_LOGICAL, null, table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, mapping.rules(), null ) );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, mapping.rules(), null, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() ) );
         catalog.commit();
         assertEquals( "REVISION", assertThrows( MappingRevisionException.class,
                 () -> new DdlManagerImpl( catalog ).updateRelMapping( request, statement ) ).getCode() );
@@ -1054,7 +1054,7 @@ class RelMappingUpdateTest {
         physicalCatalog.addPhysical( allocation, new PhysicalTable( catalog.idBuilder.getNewPhysicalId(), allocation.id, otherTable.id,
                 "other_source", List.of( physicalColumn ), namespaceId, "files", List.of(), adapterId ) );
         catalog.addSchemaMapping( new SchemaMapping( catalog.idBuilder.getNewMappingId(), name, MappingKind.PHYSICAL_TO_LOGICAL, null, otherTable.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id ) ), null ) );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id ) ), null, Map.of(), true ) );
         catalog.commit();
     }
 

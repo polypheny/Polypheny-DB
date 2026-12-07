@@ -145,6 +145,22 @@ class MappingCrudTest {
     }
 
     @Test
+    void defaultsToIncludingEmptyDocumentsAndRoundTripsExplicitOutputOptions() throws Exception {
+        for ( String option : List.of( "", ",\"includeEmptyDocuments\":true", ",\"includeEmptyDocuments\":false" ) ) {
+            var update = MappingCrud.parseRequest( """
+                    {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Documents","logicalCollectionName":"documents",
+                     "documentRules":{"mode":"SELECTED_FIELDS","fields":[]%s}}
+                    """.formatted( option ), DocumentUpdateRequest.class );
+            boolean expected = !option.endsWith( "false" );
+            assertEquals( expected, update.documentRules().includeEmptyDocuments() );
+            var json = HttpServer.mapper.valueToTree( update.documentRules() );
+            assertEquals( expected, json.path( "includeEmptyDocuments" ).asBoolean() );
+            assertEquals( update.documentRules(), HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ) );
+        }
+    }
+
+
+    @Test
     void roundTripsConstantsWithoutSourcesAndPreservesExplicitNulls() throws Exception {
         for ( String mode : List.of( "ENTIRE_DOCUMENT", "SELECTED_FIELDS" ) ) {
             for ( String value : List.of( "\"CRM\"", "\"\"", "\"null\"", "\"{}\"", "\"[]\"", "42", "42.5", "0", "true", "false", "null" ) ) {
@@ -346,8 +362,8 @@ class MappingCrudTest {
         assertEquals( fields, restored );
         var plain = new com.fasterxml.jackson.databind.ObjectMapper();
         assertEquals( editable, plain.readValue( plain.writeValueAsString( editable ), DocumentMappingUpdate.Rules.class ) );
-        var first = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L );
-        var second = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, restored, 3L );
+        var first = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L, Map.of(), true );
+        var second = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, restored, 3L, Map.of(), true );
         var serializer = org.polypheny.db.type.PolySerializable.buildSerializer( SchemaMapping.class );
         assertEquals( org.polypheny.db.type.PolySerializable.serialize( serializer, first ), org.polypheny.db.type.PolySerializable.serialize( serializer, second ) );
     }
@@ -358,7 +374,7 @@ class MappingCrudTest {
         for ( var rule : List.<org.polypheny.db.catalog.entity.mapping.rules.MappingRule>of( new DocumentCopyEntireMappingRule(), new RelCopyColumnMappingRule( 1 ) ) ) {
             var type = org.polypheny.db.algebra.mapping.RuleRepository.definitionFor( rule.getClass() ).orElseThrow().id();
             var field = new DocumentMappingUpdate.Field( type, List.of( "a" ), List.of( "b" ), null, null, null );
-            var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS, List.of( field ) );
+            var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS, List.of( field ), true );
             var error = assertThrows( MappingValidationException.class, rules::toMappingRules );
             assertTrue( error.fieldErrors.containsKey( "rules.0.type" ) );
         }
@@ -666,7 +682,7 @@ class MappingCrudTest {
         var physicalColumns = columns.stream().map( c -> new PhysicalColumn( "source_" + c.name, 50, 60, 7, c.position - 1, c ) ).toList();
         var mapping = new SchemaMapping( 31, "Customer import", MappingKind.PHYSICAL_TO_LOGICAL, null, 50,
                 DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 102 ), new RelCopyColumnMappingRule( 101 ),
-                new RelCopyColumnMappingRule( 104 ), new RelCopyColumnMappingRule( 103 ) ), null );
+                new RelCopyColumnMappingRule( 104 ), new RelCopyColumnMappingRule( 103 ) ), null, Map.of(), true );
         var state = new RelMappingState(
                 new LogicalAdapter( 7, "csv_source", "CSV", AdapterType.SOURCE, DeployMode.EMBEDDED, Map.of() ), mapping,
                 new LogicalNamespace( 1, "analytics", DataModel.RELATIONAL, true, false ),
@@ -716,7 +732,7 @@ class MappingCrudTest {
         assertEquals( "REL_CONVERT_COLUMN", json.at( "/availableRules/1/type" ).asText() );
         assertEquals( "Convert", json.at( "/availableRules/1/label" ).asText() );
         var selectedMapping = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), mapping.sourceEntityId(), mapping.targetEntityId(),
-                mapping.sourceModel(), mapping.targetModel(), List.of( new RelCopyColumnMappingRule( 102 ) ), null );
+                mapping.sourceModel(), mapping.targetModel(), List.of( new RelCopyColumnMappingRule( 102 ) ), null, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         var selectedState = new RelMappingState( state.adapter(), selectedMapping, state.namespace(), state.table(), state.columns(), state.physicalTables(), state.revision(), null, state.removalBlockedReason() );
         var selectedJson = HttpServer.mapper.valueToTree( MappingModel.RelDetail.from( selectedState, catalog ) );
         assertEquals( 4, selectedJson.path( "columns" ).size() );

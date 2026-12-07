@@ -359,9 +359,27 @@ public class MongoFilter extends Filter implements MongoAlg {
                     // means is true
                     attachCondition( "$eq", getParamAsKey( node ), new BsonBoolean( true ) );
                     return;
+                case DOCUMENT_MAPPING_NOT_EMPTY:
+                    translateDocumentNotEmpty( (RexCall) node );
+                    return;
                 default:
                     throw new AssertionError( "cannot translate " + node );
             }
+        }
+
+
+        /**
+         * Builds the MongoDB condition that checks whether the mapped document contains any fields.
+         */
+        private void translateDocumentNotEmpty( RexCall call ) {
+            if ( !MongoRules.isDocumentRoot( call.operands.get( 0 ) ) ) {
+                throw new AssertionError( "cannot translate " + call );
+            }
+            // Inspect the current pipeline document, after all preceding mapping operations.
+            var fields = new BsonDocument( "$objectToArray", new BsonString( "$$ROOT" ) );
+            var count = new BsonDocument( "$size", fields );
+            var comparison = new BsonDocument( modifier == null ? "$gt" : "$eq", new BsonArray( List.of( count, new BsonInt32( 0 ) ) ) );
+            map.computeIfAbsent( "$expr", key -> new ArrayList<>() ).add( comparison );
         }
 
 

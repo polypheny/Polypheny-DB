@@ -127,12 +127,12 @@ class DocumentMappingCatalogTest {
                 List.of( new DocumentCopyEntireMappingRule(), new DocumentCopyEntireMappingRule() ),
                 List.of( new RelCopyColumnMappingRule( 99 ) ) ) ) {
             var invalid = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
-                    DataModel.DOCUMENT, DataModel.DOCUMENT, List.copyOf( rules ), allocation.id );
+                    DataModel.DOCUMENT, DataModel.DOCUMENT, List.copyOf( rules ), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
             assertThrows( MappingException.class, () -> catalog.addSchemaMapping( invalid ) );
             assertSame( before, catalog.getSnapshot() );
         }
         var crossModel = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
-                DataModel.RELATIONAL, DataModel.DOCUMENT, mapping.rules(), allocation.id );
+                DataModel.RELATIONAL, DataModel.DOCUMENT, mapping.rules(), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         assertThrows( MappingException.class, () -> catalog.addSchemaMapping( crossModel ) );
         assertTrue( catalog.getSchemaMappings().isEmpty() );
     }
@@ -141,7 +141,7 @@ class DocumentMappingCatalogTest {
     @Test
     void documentTargetCannotUseColumnTransformations() {
         var invalid = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
-                DataModel.RELATIONAL, DataModel.DOCUMENT, List.of( new RelConvertColumnMappingRule( 99 ) ), allocation.id );
+                DataModel.RELATIONAL, DataModel.DOCUMENT, List.of( new RelConvertColumnMappingRule( 99 ) ), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
 
         assertFalse( SchemaMappingManager.usesColumnTransformations( catalog.getSnapshot(), invalid ) );
     }
@@ -179,7 +179,7 @@ class DocumentMappingCatalogTest {
     @Test
     void fieldRulesBecomeAnOrdinaryDocumentProjection() {
         var configured = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id, DataModel.DOCUMENT, DataModel.DOCUMENT,
-                List.of( new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "name" ), null ) ), allocation.id );
+                List.of( new DocumentCopyFieldMappingRule( List.of( "customer", "name" ), List.of( "name" ), null ) ), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         catalog.addSchemaMapping( configured );
         var planner = new VolcanoPlanner();
         planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );

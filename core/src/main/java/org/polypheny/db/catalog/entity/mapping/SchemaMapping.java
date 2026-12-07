@@ -43,15 +43,11 @@ public record SchemaMapping(
         @JsonProperty @Deserialize("targetModel") DataModel targetModel,
         @JsonProperty @Deserialize("rules") List<MappingRule> rules,
         @JsonProperty @Deserialize("sourceAllocationId") Long sourceAllocationId,
-        @JsonProperty @Deserialize("excludedColumnRules") Map<Long, String> excludedColumnRules ) {
-
-    public SchemaMapping( long id, String name, MappingKind kind, Long sourceEntityId, long targetEntityId, DataModel sourceModel,
-            DataModel targetModel, List<MappingRule> rules, Long sourceAllocationId ) {
-        this( id, name, kind, sourceEntityId, targetEntityId, sourceModel, targetModel, rules, sourceAllocationId, Map.of() );
-    }
+        @JsonProperty @Deserialize("excludedColumnRules") Map<Long, String> excludedColumnRules,
+        @JsonProperty @Deserialize("includeEmptyDocuments") boolean includeEmptyDocuments ) {
 
     public SchemaMapping withSourceAllocation( long allocationId ) {
-        return new SchemaMapping( id, name, kind, sourceEntityId, targetEntityId, sourceModel, targetModel, rules, allocationId, excludedColumnRules );
+        return new SchemaMapping( id, name, kind, sourceEntityId, targetEntityId, sourceModel, targetModel, rules, allocationId, excludedColumnRules, includeEmptyDocuments );
     }
 
     public SchemaMapping {
@@ -129,5 +125,10 @@ public record SchemaMapping(
     @Serialize(order = 10)
     public Map<Long, String> excludedColumnRules() {
         return excludedColumnRules;
+    }
+
+    @Serialize(order = 11)
+    public boolean includeEmptyDocuments() {
+        return includeEmptyDocuments;
     }
 }

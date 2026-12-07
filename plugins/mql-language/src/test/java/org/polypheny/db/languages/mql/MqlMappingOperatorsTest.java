@@ -26,15 +26,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.mapping.DocumentMappingConvertOperator;
 import org.polypheny.db.algebra.mapping.DocumentMappingProjectOperator;
 import org.polypheny.db.algebra.mapping.DocumentMappingCopyOperator;
+import org.polypheny.db.algebra.mapping.DocumentMappingNotEmptyOperator;
 import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.languages.MongoLanguagePlugin;
 import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.prepare.JavaTypeFactoryImpl;
+import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.util.Litmus;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
@@ -58,6 +61,7 @@ class MqlMappingOperatorsTest {
         var document = new DocumentMappingConvertOperator();
         for ( int count = 0; count <= 8; count++ ) {
             assertEquals( count == 3, copy.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 1, DocumentMappingNotEmptyOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 4, relational.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 8, document.validRexOperands( count, Litmus.IGNORE ) );
         }
@@ -70,6 +74,20 @@ class MqlMappingOperatorsTest {
             assertEquals( PolyType.ARRAY, type.getPolyType() );
             assertEquals( PolyType.ANY, type.getComponentType().getPolyType() );
         }
+    }
+
+
+    @Test
+    void notEmptyUsesItsDedicatedKindAndPreservesFunctionClassification() {
+        var operator = DocumentMappingNotEmptyOperator.INSTANCE;
+        var factory = new JavaTypeFactoryImpl();
+        var rex = new RexBuilder( factory );
+        var call = rex.makeCall( operator, rex.makeInputRef( factory.createPolyType( PolyType.DOCUMENT ), 0 ) );
+        assertEquals( Kind.DOCUMENT_MAPPING_NOT_EMPTY, operator.getKind() );
+        assertEquals( Kind.DOCUMENT_MAPPING_NOT_EMPTY, call.getKind() );
+        assertEquals( PolyType.BOOLEAN, call.getType().getPolyType() );
+        assertEquals( Kind.OTHER_FUNCTION.belongsTo( Kind.FUNCTION ), call.isA( Kind.FUNCTION ) );
+        assertEquals( Kind.OTHER_FUNCTION.belongsTo( Kind.EXPRESSION ), call.isA( Kind.EXPRESSION ) );
     }
 
 
@@ -97,10 +115,11 @@ class MqlMappingOperatorsTest {
         }
         var mongo = QueryLanguage.from( "mongo" );
         assertSame( DocumentMappingCopyOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_COPY ) );
+        assertSame( DocumentMappingNotEmptyOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_NOT_EMPTY ) );
         assertSame( DocumentMappingConvertOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_CONVERT ) );
         assertSame( DocumentMappingProjectOperator.INSTANCE, OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT ) );
         assertNull( OperatorRegistry.get( mongo, OperatorName.REL_MAPPING_CONVERT ) );
-        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_COPY, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT ) ) {
+        for ( var name : List.of( OperatorName.DOCUMENT_MAPPING_COPY, OperatorName.DOCUMENT_MAPPING_CONVERT, OperatorName.DOCUMENT_MAPPING_PROJECT, OperatorName.DOCUMENT_MAPPING_NOT_EMPTY ) ) {
             assertNull( OperatorRegistry.get( name ) );
             assertEquals( name, OperatorRegistry.get( mongo, name ).getOperatorName() );
         }

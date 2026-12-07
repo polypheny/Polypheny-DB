@@ -1367,7 +1367,12 @@ public enum Kind {
     /**
      * Converts a document field value while preserving field presence in a schema mapping.
      */
-    DOCUMENT_MAPPING_CONVERT;
+    DOCUMENT_MAPPING_CONVERT,
+
+    /**
+     * Checks whether a completed document mapping result contains any fields.
+     */
+    DOCUMENT_MAPPING_NOT_EMPTY;
 
     // Most of the static fields are categories, aggregating several kinds into a set.
 
@@ -1518,7 +1523,7 @@ public enum Kind {
             EnumSet.complementOf(
                     concat(
                             EnumSet.of( AS, ARGUMENT_ASSIGNMENT, DEFAULT, RUNNING, FINAL, LAST, FIRST, PREV, NEXT, DESCENDING,
-                                    CUBE, ROLLUP, GROUPING_SETS, EXTEND, LATERAL, SELECT, JOIN, OTHER_FUNCTION, POSITION,
+                                    CUBE, ROLLUP, GROUPING_SETS, EXTEND, LATERAL, SELECT, JOIN, OTHER_FUNCTION, DOCUMENT_MAPPING_NOT_EMPTY, POSITION,
                                     CAST, TRIM, FLOOR, CEIL, TIMESTAMP_ADD, TIMESTAMP_DIFF, EXTRACT, LITERAL_CHAIN, JDBC_FN,
                                     PRECEDING, FOLLOWING, ORDER_BY, NULLS_FIRST, NULLS_LAST, COLLECTION_TABLE, TABLESAMPLE,
                                     VALUES, WITH, WITH_ITEM, SKIP_TO_FIRST, SKIP_TO_LAST, JSON_VALUE_EXPRESSION,
@@ -1539,6 +1544,7 @@ public enum Kind {
      */
     public static final Set<Kind> FUNCTION = EnumSet.of(
             OTHER_FUNCTION,
+            DOCUMENT_MAPPING_NOT_EMPTY,
             ROW,
             TRIM,
             LTRIM,

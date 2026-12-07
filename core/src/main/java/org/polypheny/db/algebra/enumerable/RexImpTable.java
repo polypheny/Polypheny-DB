@@ -871,6 +871,7 @@ public class RexImpTable {
         QueryLanguage mongo = QueryLanguage.from( "mongo" );
         map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_CONVERT ), new DocumentMappingConvertImplementor() );
         map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_COPY ), new DocumentMappingImplementor() );
+        map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_NOT_EMPTY ), new DocumentMappingImplementor() );
         map.put( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT ), new DocumentMappingImplementor() );
         defineBinary( OperatorRegistry.get( mongo, OperatorName.MQL_ITEM ), ExpressionType.Parameter, NullPolicy.STRICT, "docItem" );
         defineImplementor( OperatorRegistry.get( mongo, OperatorName.MQL_EQUALS ), NullPolicy.NONE, new MethodImplementor( BuiltInMethod.MQL_EQ.method ), false );
@@ -2413,7 +2414,7 @@ public class RexImpTable {
 
 
     /**
-     * Generates calls for document copies, conversions, and result construction.
+     * Generates calls for document copies, conversions, result construction, and output filtering.
      */
     private static class DocumentMappingImplementor implements CallImplementor {
 
@@ -2421,6 +2422,7 @@ public class RexImpTable {
         public Expression implement( RexToLixTranslator translator, RexCall call, NullAs nullAs ) {
             var operands = translator.translateList( call.getOperands() );
             Expression expression = switch ( call.getOperator().getOperatorName() ) {
+                case DOCUMENT_MAPPING_NOT_EMPTY -> Expressions.call( DocumentMappingRuntimeFunctions.class, "isNotEmpty", operands );
                 case DOCUMENT_MAPPING_COPY -> Expressions.call( DocumentCopyFieldTransformer.class, "copy", operands );
                 case DOCUMENT_MAPPING_PROJECT -> {
                     List<Expression> arguments = new ArrayList<>( operands.subList( 0, 5 ) );
