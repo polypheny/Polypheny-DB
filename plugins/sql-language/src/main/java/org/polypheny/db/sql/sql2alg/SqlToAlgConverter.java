@@ -637,7 +637,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             public AlgNode visit( LogicalRelFilter filter ) {
                 LogicalRelFilter bound = visitChildren( filter );
                 if ( !(bound.getInput() instanceof LogicalRelJoin join) || join.getJoinType() != JoinAlgType.INNER
-                        || !bound.getVariablesSet().isEmpty() || !comparesFoldedKeys( bound.getCondition() ) ) {
+                        || !bound.getVariablesSet().isEmpty() ) {
                     return bound;
                 }
                 // SQL also permits join equalities in WHERE. Keep one-sided restrictions in the filter.
@@ -645,15 +645,15 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
                 List<RexNode> remaining = new ArrayList<>();
                 int leftWidth = join.getLeft().getTupleType().getFieldCount();
                 for ( RexNode conjunct : AlgOptUtil.conjunctions( bound.getCondition() ) ) {
-                    ImmutableBitSet refs = AlgOptUtil.InputFinder.bits( conjunct );
-                    int first = refs.nextSetBit( 0 );
-                    if ( conjunct.getKind() == Kind.EQUALS && first >= 0 && first < leftWidth && refs.nextSetBit( leftWidth ) >= 0 ) {
+                    if ( conjunct instanceof RexCall call && call.getKind() == Kind.EQUALS
+                            && isCrossInputEquality( call, leftWidth ) ) {
                         keys.add( conjunct );
                     } else {
                         remaining.add( conjunct );
                     }
                 }
-                if ( keys.stream().noneMatch( SqlToAlgConverter::comparesFoldedKeys ) ) {
+                if ( keys.stream().map( RexCall.class::cast ).noneMatch( call ->
+                        call.operands.stream().allMatch( operand -> PolyType.TEXT_TYPES.contains( operand.getType().getPolyType() ) ) ) ) {
                     return bound;
                 }
                 keys.add( join.getCondition() );
@@ -2161,6 +2161,17 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             return originalJoin;
         }
         return AlgOptUtil.pushDownJoinConditions( originalJoin, algBuilder );
+    }
+
+
+    private static boolean isCrossInputEquality( RexCall equality, int leftWidth ) {
+        ImmutableBitSet first = AlgOptUtil.InputFinder.bits( equality.operands.get( 0 ) );
+        ImmutableBitSet second = AlgOptUtil.InputFinder.bits( equality.operands.get( 1 ) );
+        if ( first.isEmpty() || second.isEmpty() ) {
+            return false;
+        }
+        return (first.length() <= leftWidth && second.nextSetBit( 0 ) >= leftWidth)
+                || (second.length() <= leftWidth && first.nextSetBit( 0 ) >= leftWidth);
     }
 
 
