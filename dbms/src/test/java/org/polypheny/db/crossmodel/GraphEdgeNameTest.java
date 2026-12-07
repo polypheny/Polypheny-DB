@@ -134,6 +134,58 @@ class GraphEdgeNameTest {
     }
 
 
+    @Test
+    void replayKeepsTheGraphAndEachEndpointAsSeparateComponents() throws Exception {
+        TestHelper.getInstance();
+        String graphName = "edgecomp.scope";
+        try ( var jdbc = new JdbcConnection( true ); var sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE GRAPH NAMESPACE edgecomp" );
+            try {
+                sql.executeUpdate( "CREATE GRAPH NAMESPACE \"edgecomp.scope\"" );
+                try {
+                    CypherTestTemplate.execute( "CREATE (:`shop:customer`)-[:VISITS]->(:destination)", graphName );
+                    assertEquals( List.of( "VISITS" ), values( sql,
+                            "SELECT label FROM \"edgecomp.scope\".edges.\"shop:customer\".destination" ) );
+                    var snapshot = Catalog.snapshot();
+                    var graph = snapshot.graph().getGraph( snapshot.getNamespace( graphName ).orElseThrow().id ).orElseThrow();
+                    var cluster = AlgCluster.create( new VolcanoPlanner(), new RexBuilder( AlgDataTypeFactory.DEFAULT ), null, snapshot );
+                    var converter = new PolyAlgToAlgConverter( PlanType.LOGICAL, snapshot, cluster );
+                    for ( var entity : List.of( LogicalGraph.nodeTable( graph.id, graph.caseSensitive, "shop:customer" ),
+                            LogicalGraph.nodeTable( graph.id, graph.caseSensitive, "a->b" ),
+                            LogicalGraph.edgeTable( graph.id, graph.caseSensitive, "shop:customer", "destination" ),
+                            LogicalGraph.edgeTable( graph.id, graph.caseSensitive, "a->b", "c.\"d" ) ) ) {
+                        var scan = LogicalRelScan.create( cluster, entity );
+                        String plan = scan.buildPolyAlgebra( "" );
+                        var replay = converter.convert( (PolyAlgNode) PolyAlgParser.create( plan ).parseQuery() ).alg;
+                        assertEquals( entity, replay.getEntity() );
+                        assertEquals( plan, replay.buildPolyAlgebra( "" ) );
+                    }
+
+                    String oldPlan = "REL_SCAN[\"edgecomp.scope.edges.shop:customer->destination\"]";
+                    assertEquals( LogicalGraph.edgeTable( graph.id, graph.caseSensitive, "shop:customer", "destination" ),
+                            converter.convert( (PolyAlgNode) PolyAlgParser.create( oldPlan ).parseQuery() ).alg.getEntity() );
+                    var other = snapshot.getNamespace( "edgecomp" ).orElseThrow();
+                    assertEquals( LogicalGraph.nodeTable( other.id, other.caseSensitive, "shop:customer" ),
+                            converter.convert( (PolyAlgNode) PolyAlgParser.create( "REL_SCAN[edgecomp.shop:customer]" ).parseQuery() ).alg.getEntity() );
+                    // Legacy bare names used the first namespace when it existed.
+                    assertEquals( LogicalGraph.nodeTable( other.id, other.caseSensitive, "scope.shop:customer" ),
+                            converter.convert( (PolyAlgNode) PolyAlgParser.create( "REL_SCAN[edgecomp.scope.shop:customer]" ).parseQuery() ).alg.getEntity() );
+                    sql.executeUpdate( "DROP SCHEMA edgecomp" );
+                    var remaining = Catalog.snapshot();
+                    var remainingCluster = AlgCluster.create( new VolcanoPlanner(), new RexBuilder( AlgDataTypeFactory.DEFAULT ), null, remaining );
+                    assertEquals( LogicalGraph.nodeTable( graph.id, graph.caseSensitive, "shop:customer" ),
+                            new PolyAlgToAlgConverter( PlanType.LOGICAL, remaining, remainingCluster )
+                                    .convert( (PolyAlgNode) PolyAlgParser.create( "REL_SCAN[edgecomp.scope.shop:customer]" ).parseQuery() ).alg.getEntity() );
+                } finally {
+                    sql.executeUpdate( "DROP SCHEMA \"edgecomp.scope\"" );
+                }
+            } finally {
+                sql.executeUpdate( "DROP SCHEMA IF EXISTS edgecomp" );
+            }
+        }
+    }
+
+
     private static List<String> values( Statement sql, String query ) throws SQLException {
         List<String> values = new ArrayList<>();
         try ( ResultSet rows = sql.executeQuery( query ) ) {

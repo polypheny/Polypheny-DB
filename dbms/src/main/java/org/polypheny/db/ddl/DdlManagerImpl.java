@@ -3123,7 +3123,7 @@ public class DdlManagerImpl extends DdlManager {
         }
 
         if ( oldPk != null ) {
-            dropPrimaryKey( table );
+            removePrimaryKey( table );
         }
 
         catalog.getLogicalRel( table.namespaceId ).addPrimaryKey( table.id, columnIds, statement );
@@ -3397,6 +3397,16 @@ public class DdlManagerImpl extends DdlManager {
         // Make sure that this is a table of type TABLE (and not SOURCE)
         checkIfDdlPossible( table.entityType );
         checkIfTableModifiable( table );
+        var allocations = catalog.getSnapshot().alloc();
+        int columnCount = catalog.getSnapshot().rel().getColumns( table.id ).size();
+        if ( allocations.getPlacementsFromLogical( table.id ).stream().anyMatch( placement -> allocations.getColumns( placement.id ).size() < columnCount ) ) {
+            throw new GenericRuntimeException( "Cannot drop the primary key of '%s' while vertically partitioned placements require it for row reconstruction.", table.name );
+        }
+        removePrimaryKey( table );
+    }
+
+
+    private void removePrimaryKey( LogicalTable table ) {
         catalog.getLogicalRel( table.namespaceId ).deletePrimaryKey( table.id );
         catalog.getSnapshot().rel()
                 .getConstraints( table.id )
@@ -4039,17 +4049,13 @@ public class DdlManagerImpl extends DdlManager {
         Map<Long, List<Long>> underlying = findUnderlyingTablesOfView( algRoot.alg, underlyingTables, fieldList );
 
         Snapshot snapshot = statement.getTransaction().getSnapshot();
-        LogicalRelSnapshot relSnapshot = snapshot.rel();
 
         // add check if underlying table is of model document -> mql, relational -> sql
         underlying.keySet().forEach( tableId -> checkModelLangCompatibility( language.dataModel(), namespaceId ) );
 
-        if ( materializedCriteria.getCriteriaType() == CriteriaType.UPDATE ) {
-            List<EntityType> entityTypes = new ArrayList<>();
-            underlying.keySet().forEach( t -> entityTypes.add( relSnapshot.getTable( t ).orElseThrow().entityType ) );
-            if ( !(entityTypes.contains( EntityType.ENTITY )) ) {
-                throw new GenericRuntimeException( "Not possible to use Materialized View with Update Freshness if underlying table does not include a modifiable table." );
-            }
+        if ( materializedCriteria.getCriteriaType() == CriteriaType.UPDATE && underlying.keySet().stream()
+                .noneMatch( id -> snapshot.getLogicalEntity( id ).orElseThrow().entityType == EntityType.ENTITY ) ) {
+            throw new GenericRuntimeException( "Update freshness requires a modifiable underlying entity." );
         }
 
         LogicalMaterializedView view = catalog.getLogicalRel( namespaceId ).addMaterializedView(

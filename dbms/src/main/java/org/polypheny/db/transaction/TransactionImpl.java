@@ -363,6 +363,7 @@ public class TransactionImpl implements Transaction, Comparable<Object> {
             } finally {
                 isRolledBack = true;
                 finishTransaction();
+                MaterializedViewManager.getInstance().discardRolledBackXid( xid );
             }
         }
     }

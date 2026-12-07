@@ -85,6 +85,7 @@ import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.rex.RexShuttle;
 import org.polypheny.db.routing.DmlRouter;
 import org.polypheny.db.routing.RoutingContext;
 import org.polypheny.db.routing.RoutingManager;
@@ -138,18 +139,13 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
             return LogicalRelValues.create( cluster, countType, ImmutableList.of( ImmutableList.of( zero ) ) );
         }
 
-        long pkid = table.primaryKey;
-        List<Long> pkColumnIds = catalog.getSnapshot().rel().getPrimaryKey( pkid ).orElseThrow().fieldIds;
-        LogicalColumn pkColumn = catalog.getSnapshot().rel().getColumn( pkColumnIds.get( 0 ) ).orElseThrow();
-
-        // Essentially gets a list of all stores where this table resides
-        List<AllocationPlacement> pkPlacements = catalog.getSnapshot().alloc().getPlacementsOfColumn( pkColumn.id );
+        List<AllocationPlacement> placements = catalog.getSnapshot().alloc().getPlacementsFromLogical( table.id );
         PartitionProperty property = catalog.getSnapshot().alloc().getPartitionProperty( table.id ).orElseThrow();
         HashPartitionPruning.beforeWrite( modify, table, property, columns, statement );
 
         if ( property.isPartitioned && log.isDebugEnabled() ) {
             log.debug( "\nListing all relevant stores for table: '{}' and all partitions: {}", table.name, property.partitionGroupIds );
-            for ( AllocationPlacement placement : pkPlacements ) {
+            for ( AllocationPlacement placement : placements ) {
                 log.debug(
                         "\t\t -> '{}' {}\t{}",
                         catalog.getSnapshot().getAdapter( placement.adapterId ),
@@ -158,7 +154,6 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
             }
         }
 
-        // Execute on all primary key placements
         List<AlgNode> modifies = new ArrayList<>();
 
         // Needed for partitioned updates when source partition and target partition are not equal
@@ -167,9 +162,9 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
 
         List<Map<Long, PolyValue>> allValues = statement.getDataContext().getParameterValues();
 
-        for ( AllocationPlacement pkPlacement : pkPlacements ) {
+        for ( AllocationPlacement placement : placements ) {
             // Get placements on storeId
-            List<AllocationColumn> placementsOnAdapter = catalog.getSnapshot().alloc().getColumns( pkPlacement.id );
+            List<AllocationColumn> placementsOnAdapter = catalog.getSnapshot().alloc().getColumns( placement.id );
 
             // If this is an update, check whether we need to execute on this storeId at all
             List<String> updateColumns = modify.getUpdateColumns();
@@ -189,7 +184,7 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
                         if ( optionalColumn.isEmpty() ) {
                             throw new GenericRuntimeException( "Could not find the column with the name %s", columnName );
                         }
-                        if ( catalog.getSnapshot().alloc().getColumn( pkPlacement.id, optionalColumn.get().id ).isEmpty() ) {
+                        if ( catalog.getSnapshot().alloc().getColumn( placement.id, optionalColumn.get().id ).isEmpty() ) {
                             updateColumnListIterator.remove();
                             sourceExpressionListIterator.remove();
                         }
@@ -216,7 +211,10 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
                     @Override
                     public AlgNode visit( LogicalRelFilter filter ) {
                         super.visit( filter );
-                        filter.accept( whereClauseVisitor );
+                        // Field ordinals in a read-side subquery belong to its own scan.
+                        if ( filter.getInput() instanceof LogicalRelScan scan && scan.getEntity().id == table.id ) {
+                            filter.accept( whereClauseVisitor );
+                        }
                         return filter;
                     }
                 } );
@@ -269,7 +267,7 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
                             table,
                             accessedPartitions,
                             partitionManager,
-                            pkPlacement,
+                            placement,
                             statement,
                             placementsOnAdapter,
                             cluster,
@@ -307,13 +305,13 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
             if ( !operationWasRewritten ) {
                 for ( long partitionId : accessedPartitions ) {
 
-                    if ( catalog.getSnapshot().alloc().getAlloc( pkPlacement.id, partitionId ).isEmpty() ) {
+                    if ( catalog.getSnapshot().alloc().getAlloc( placement.id, partitionId ).isEmpty() ) {
                         continue;
                     }
 
                     // Build DML
                     LogicalRelModify adjustedModify;
-                    AllocationEntity allocation = catalog.getSnapshot().alloc().getAlloc( pkPlacement.id, partitionId ).orElseThrow();
+                    AllocationEntity allocation = catalog.getSnapshot().alloc().getAlloc( placement.id, partitionId ).orElseThrow();
                     AlgNode input = buildDml(
                             super.recursiveCopy( modify.getInput( 0 ) ),
                             RoutedAlgBuilder.create( statement, cluster ),
@@ -864,6 +862,11 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
             AlgCluster cluster,
             boolean remapParameterValues,
             List<Map<Long, PolyValue>> parameterValues ) {
+        // A graph table in the read side of a modification has its own layout. Let the
+        // query router choose its edge scan while keeping target scans pinned to this allocation.
+        if ( isGraphTableRead( node ) ) {
+            return RoutingManager.getInstance().getFallbackRouter().routeFirst( node, builder, new RoutingContext( cluster, statement, null ) );
+        }
         for ( int i = 0; i < node.getInputs().size(); i++ ) {
             buildDml( node.getInput( i ), builder, table, placements, allocEntity, statement, cluster, remapParameterValues, parameterValues );
         }
@@ -893,6 +896,14 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
     }
 
 
+    private boolean isGraphTableRead( AlgNode node ) {
+        while ( node instanceof LogicalRelProject || node instanceof LogicalRelFilter ) {
+            node = node.getInput( 0 );
+        }
+        return node instanceof LogicalRelScan && node.getEntity() instanceof LogicalGraph.SubstitutionGraph;
+    }
+
+
     private Entity getParentOrCurrent( AllocationEntity allocEntity, Entity entity ) {
         if ( allocEntity == null || allocEntity.logicalId != entity.id ) {
             return entity;
@@ -904,10 +915,19 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
     private RoutedAlgBuilder handleLogicalFilter( AlgNode node, RoutedAlgBuilder builder, LogicalTable table, List<AllocationColumn> placements, Statement statement ) {
         List<LogicalColumn> columns = statement.getTransaction().getSnapshot().rel().getColumns( table.id );
         if ( columns.size() != placements.size() ) { // partitioned, check if there is a illegal condition
-            RexCall call = ((RexCall) ((LogicalRelFilter) node).getCondition());
-
-            for ( RexNode operand : call.operands ) {
-                dmlConditionCheck( (LogicalRelFilter) node, table, placements, operand );
+            LogicalRelFilter filter = (LogicalRelFilter) node;
+            dmlConditionCheck( filter, table, placements, filter.getCondition() );
+            if ( filter.getInput() instanceof LogicalRelScan ) {
+                AlgNode fragment = builder.build();
+                var condition = filter.getCondition().accept( new RexShuttle() {
+                    @Override
+                    public RexNode visitIndexRef( RexIndexRef ref ) {
+                        var field = filter.getInput().getTupleType().getFields().get( ref.getIndex() );
+                        int ordinal = fragment.getTupleType().getFieldIds().indexOf( field.getId() );
+                        return filter.getCluster().getRexBuilder().makeInputRef( fragment, ordinal );
+                    }
+                } );
+                return builder.push( filter.copy( filter.getTraitSet(), fragment, condition ) );
             }
         }
         return super.handleGeneric( node, builder );
@@ -984,32 +1004,11 @@ public class DmlRouterImpl extends BaseRouter implements DmlRouter {
 
 
     private AlgBuilder handleSelectFromOtherTable( RoutedAlgBuilder builder, LogicalTable catalogTable, Statement statement ) {
-        Snapshot snapshot = statement.getTransaction().getSnapshot();
-        // Select from other table
-        snapshot = statement.getDataContext().getSnapshot();
+        Snapshot snapshot = statement.getDataContext().getSnapshot();
         if ( snapshot.alloc().getFromLogical( catalogTable.id ).size() > 1 ) {
             throw new UnsupportedOperationException( "DMLs from other partitioned tables is not supported" );
         }
-
-        long pkid = catalogTable.primaryKey;
-        List<Long> pkColumnIds = snapshot.rel().getPrimaryKey( pkid ).orElseThrow().fieldIds;
-        LogicalColumn pkColumn = snapshot.rel().getColumn( pkColumnIds.get( 0 ) ).orElseThrow();
-        List<AllocationColumn> pkPlacements = snapshot.alloc().getColumnFromLogical( pkColumn.id ).orElseThrow();
-
-        List<AlgNode> nodes = new ArrayList<>();
-        for ( AllocationColumn pkPlacement : pkPlacements ) {
-
-            nodes.add( super.handleRelScan(
-                    builder,
-                    statement,
-                    catalogTable ).build() );
-        }
-
-        if ( nodes.size() == 1 ) {
-            return builder.push( nodes.get( 0 ) );
-        }
-
-        return builder.pushAll( nodes ).union( true );
+        return super.handleRelScan( builder, statement, catalogTable );
     }
 
 

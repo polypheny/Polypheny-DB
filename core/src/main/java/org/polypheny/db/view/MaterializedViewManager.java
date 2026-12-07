@@ -78,6 +78,10 @@ public abstract class MaterializedViewManager {
 
     public abstract void updateCommittedXid( PolyXid xid );
 
+    public void discardRolledBackXid( PolyXid xid ) {
+    }
+
+
     public abstract void updateMaterializedTime( Transaction transaction, long materializedId );
 
     public abstract void addMaterializedInfo( long materializedId, MaterializedCriteria matViewCriteria );

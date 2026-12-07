@@ -46,6 +46,7 @@ import org.polypheny.db.algebra.logical.common.LogicalForeignKeyGraph;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelUnion;
 import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
@@ -346,11 +347,11 @@ public abstract class BaseRouter implements Router {
 
 
     protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties, @Nullable PolyNode partitionPattern ) {
-        return handleGraphScan( alg, statement, targetAlloc, excludedPlacements, properties, partitionPattern, false );
+        return handleGraphScan( alg, statement, targetAlloc, excludedPlacements, properties, partitionPattern, null );
     }
 
 
-    protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties, @Nullable PolyNode partitionPattern, boolean onlyIncidentNodes ) {
+    protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties, @Nullable PolyNode partitionPattern, @Nullable LogicalLpgMatch match ) {
         Snapshot snapshot = statement.getTransaction().getSnapshot();
 
         LogicalNamespace namespace = snapshot.getNamespace( alg.entity.namespaceId ).orElseThrow();
@@ -379,7 +380,7 @@ public abstract class BaseRouter implements Router {
 
         // cross-modal?
         if ( namespace.dataModel == DataModel.DOCUMENT || namespace.dataModel == DataModel.RELATIONAL ) {
-            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties, partitionPattern, onlyIncidentNodes );
+            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties, partitionPattern, match );
         }
 
         throw new GenericRuntimeException( "Error while routing graph query." );
@@ -389,16 +390,16 @@ public abstract class BaseRouter implements Router {
 
 
     @NotNull
-    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties, @Nullable PolyNode partitionPattern, boolean onlyIncidentNodes ) {
+    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties, @Nullable PolyNode partitionPattern, @Nullable LogicalLpgMatch match ) {
         if ( graph.unwrap( SubstitutionGraph.class ).isEmpty() ) {
             throw new GenericRuntimeException( "Error while routing cross-model graph query." );
         }
         SubstitutionGraph substitutionGraph = graph.unwrap( SubstitutionGraph.class ).get();
         List<Pair<String, AlgNode>> scans = new ArrayList<>();
         if ( namespace.dataModel == DataModel.RELATIONAL ) {
-            for ( LogicalTable table : RelationalGraphInputs.tables( snapshot, substitutionGraph, alg.isNodesOnly(), onlyIncidentNodes ) ) {
+            for ( LogicalTable table : RelationalGraphInputs.tables( snapshot, substitutionGraph, alg.isNodesOnly(), match ) ) {
                 List<Long> columnIds = graphTableColumns( table, properties, snapshot );
-                // A table without a primary key supplies its complete bag to the statement-local occurrence snapshot.
+                // Reconstruct a keyless table from the entire input.
                 PolyNode prunablePattern = table.primaryKey == null ? null : partitionPattern;
                 List<Long> partitionIds = HashPartitionPruning.matchingPartition( table, PolyString.of( table.name ), prunablePattern, columnIds.size(), statement )
                         .map( List::of )

@@ -483,26 +483,20 @@ public class PolyAlgToAlgConverter {
             ctx.updateFieldNamesIfEmpty( e );
             return e;
         }
-        String identifier = exp.toIdentifier();
-        if ( exp.getLastLiteral().isDoubleQuoted() ) {
-            identifier = BsonArray.parse( "[" + exp.getLastLiteral() + "]" ).get( 0 ).asString().getValue();
+        boolean relationalScan = planType == PlanType.LOGICAL && ctx.getNonNullDataModel() == DataModel.RELATIONAL;
+        if ( relationalScan && exp.isCall() && EntityArg.GRAPH_TABLE.equals( exp.getLiteralsAsString() ) ) {
+            return graphTable( exp.getChildExps() );
         }
+        boolean quoted = exp.getLastLiteral().isDoubleQuoted();
+        String identifier = quoted ? quotedString( exp ) : exp.toIdentifier();
         String[] atSplit = planType == PlanType.ALLOCATION ? identifier.split( "@", 2 ) : new String[]{ identifier };
 
-        String[] names = atSplit[0].split( "\\.", 2 );
-        GenericRuntimeException exception = new GenericRuntimeException( "Invalid entity name: " + String.join( ".", names ) );
-
-        String namespaceName;
-        String rest = null; // contains everything after the first "."
-        if ( names.length == 2 ) {
-            namespaceName = names[0];
-            rest = names[1];
-        } else if ( names.length == 1 ) {
-            namespaceName = names[0];
-        } else {
-            throw exception; // names.length == 0
-        }
-
+        // Older graph plans quoted a whole name, including the namespace and a view-kind delimiter.
+        String name = atSplit[0];
+        int boundary = relationalScan ? legacyGraphBoundary( name, quoted ) : name.indexOf( '.' );
+        String namespaceName = boundary < 0 ? name : name.substring( 0, boundary );
+        String rest = boundary < 0 ? null : name.substring( boundary + 1 );
+        GenericRuntimeException exception = new GenericRuntimeException( "Invalid entity name: " + name );
         LogicalNamespace ns = snapshot.getNamespace( namespaceName ).orElseThrow( () -> new GenericRuntimeException( "no namespace named " + namespaceName ) );
 
         if ( planType == PlanType.ALLOCATION ) {
@@ -534,24 +528,64 @@ public class PolyAlgToAlgConverter {
                 if ( rest == null ) {
                     yield snapshot.graph().getGraph( ns.id ).orElseThrow( () -> new GenericRuntimeException( "no graph with id " + ns.id ) );
                 } else if ( ctx.getNonNullDataModel() == DataModel.RELATIONAL ) {
-                    if ( exp.getLastLiteral().isDoubleQuoted() && rest.startsWith( "nodes." ) ) {
+                    if ( quoted && rest.startsWith( "nodes." ) ) {
                         yield LogicalGraph.nodeTable( ns.id, ns.caseSensitive, rest.substring( "nodes.".length() ) );
                     }
-                    if ( exp.getLastLiteral().isDoubleQuoted() && rest.startsWith( "edgePair." ) ) {
+                    if ( quoted && rest.startsWith( "edgePair." ) ) {
                         BsonArray pair = BsonArray.parse( rest.substring( "edgePair.".length() ) );
                         if ( pair.size() != 2 ) {
                             throw exception;
                         }
                         yield LogicalGraph.edgeTable( ns.id, ns.caseSensitive, pair.get( 0 ).asString().getValue(), pair.get( 1 ).asString().getValue() );
                     }
-                    String viewName = exp.getLastLiteral().isDoubleQuoted() && rest.startsWith( "edges." )
+                    String viewName = quoted && rest.startsWith( "edges." )
                             ? rest.substring( "edges.".length() ) : rest;
-                    yield LogicalGraph.relationalView( ns.id, ns.caseSensitive, viewName );
+                    // In a legacy bare node name the grammar could read a colon in the label as a type annotation.
+                    yield LogicalGraph.relationalView( ns.id, ns.caseSensitive, exp.hasDataType() ? viewName + ":" + exp.getDataType() : viewName );
                 } else {
                     yield getSubGraph( ns, rest );
                 }
             }
         };
+    }
+
+
+    private LogicalGraph graphTable( List<PolyAlgExpression> arguments ) {
+        if ( arguments.size() != 2 && arguments.size() != 3 ) {
+            throw new GenericRuntimeException( "GRAPH_TABLE requires a graph name and one or two labels." );
+        }
+        List<String> names = arguments.stream().map( PolyAlgToAlgConverter::quotedString ).toList();
+        LogicalGraph graph = snapshot.getNamespace( names.get( 0 ) ).flatMap( ns -> snapshot.graph().getGraph( ns.id ) )
+                .orElseThrow( () -> new GenericRuntimeException( "No graph named " + names.get( 0 ) ) );
+        return names.size() == 2
+                ? LogicalGraph.nodeTable( graph.id, graph.caseSensitive, names.get( 1 ) )
+                : LogicalGraph.edgeTable( graph.id, graph.caseSensitive, names.get( 1 ), names.get( 2 ) );
+    }
+
+
+    private static String quotedString( PolyAlgExpression exp ) {
+        if ( !exp.isSingleLiteral() || exp.hasDataType() || !exp.getLastLiteral().isDoubleQuoted() ) {
+            throw new GenericRuntimeException( "Expected a double-quoted string: " + exp );
+        }
+        return BsonArray.parse( "[" + exp.getLastLiteral() + "]" ).get( 0 ).asString().getValue();
+    }
+
+
+    private int legacyGraphBoundary( String name, boolean quoted ) {
+        int first = name.indexOf( '.' );
+        if ( first == name.lastIndexOf( '.' ) ) {
+            return first;
+        }
+        // A kind marker identifies the boundary even if a shorter graph namespace also exists.
+        // Bare names keep their old interpretation when the first namespace exists.
+        boolean hasShortNamespace = snapshot.getNamespace( name.substring( 0, first ) ).isPresent();
+        for ( int dot = name.lastIndexOf( '.' ); dot >= first; dot = name.lastIndexOf( '.', dot - 1 ) ) {
+            boolean hasKind = quoted && (name.startsWith( ".edges.", dot ) || name.startsWith( ".nodes.", dot ) || name.startsWith( ".edgePair.", dot ));
+            if ( (hasKind || !hasShortNamespace) && snapshot.getNamespace( name.substring( 0, dot ) ).filter( ns -> ns.dataModel == DataModel.GRAPH ).isPresent() ) {
+                return dot;
+            }
+        }
+        return first;
     }
 
 

@@ -76,6 +76,7 @@ import org.apache.calcite.linq4j.tree.Types;
 import org.apache.calcite.linq4j.tree.VisitorImpl;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.algebra.constant.ConformanceEnum;
+import org.polypheny.db.functions.ForeignKeyGraph.StatementIdentities;
 import org.polypheny.db.plan.AlgImplementor;
 import org.polypheny.db.prepare.JavaTypeFactoryImpl.SyntheticRecordType;
 import org.polypheny.db.rex.RexBuilder;
@@ -99,6 +100,7 @@ public class EnumerableAlgImplementor extends JavaAlgImplementor {
     protected final Function1<String, RexToLixTranslator.InputGetter> allCorrelateVariables = this::getCorrelVariableGetter;
 
     private int contextCounter = -1;
+    private ParameterExpression foreignKeyGraphIdentities;
 
 
     public EnumerableAlgImplementor( RexBuilder rexBuilder, Map<String, Object> internalParameters ) {
@@ -115,6 +117,15 @@ public class EnumerableAlgImplementor extends JavaAlgImplementor {
 
     public int increaseContext() {
         return ++contextCounter;
+    }
+
+
+    /** Independent graph scans share row identities inside one bind invocation, including correlated scans. */
+    public ParameterExpression foreignKeyGraphIdentities() {
+        if ( foreignKeyGraphIdentities == null ) {
+            foreignKeyGraphIdentities = Expressions.parameter( StatementIdentities.class, "foreignKeyGraphIdentities" );
+        }
+        return foreignKeyGraphIdentities;
     }
 
 
@@ -136,6 +147,10 @@ public class EnumerableAlgImplementor extends JavaAlgImplementor {
                                         input.type ) ) );
 
         BlockStatement block = Expressions.block( Iterables.concat( stashed, result.block().statements ) );
+        if ( foreignKeyGraphIdentities != null ) {
+            Statement identities = Expressions.declare( Modifier.FINAL, foreignKeyGraphIdentities, Expressions.new_( StatementIdentities.class ) );
+            block = Expressions.block( Iterables.concat( List.of( identities ), block.statements ) );
+        }
         if ( contextCounter < 0 ) {
             // If the context was not set by ContextSwitcher we only need the initial one
             Statement assign = Expressions.declare( Modifier.FINAL, DataContext.ROOT, DataContext.INITIAL_ROOT );
