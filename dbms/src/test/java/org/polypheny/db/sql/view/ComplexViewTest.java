@@ -29,6 +29,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 
@@ -1078,6 +1080,18 @@ public class ComplexViewTest {
 
     @Test
     public void testQ8() throws SQLException {
+        checkQ8( null, true );
+    }
+
+
+    @ParameterizedTest
+    @CsvSource({ "CASE SENSITIVE, false", "CASE INSENSITIVE, true" })
+    void testQ8WithCaseVariants( String collation, boolean expectRow ) throws SQLException {
+        checkQ8( collation, expectRow );
+    }
+
+
+    private void checkQ8( String collation, boolean expectRow ) throws SQLException {
         assumeFalse( System.getProperty( "java.version" ).startsWith( "1.8" ) ); // Out of memory error on Java 8
         try ( JdbcConnection polyphenyDbConnection = new JdbcConnection( true ) ) {
             Connection connection = polyphenyDbConnection.getConnection();
@@ -1085,6 +1099,15 @@ public class ComplexViewTest {
                 initTables( statement );
 
                 try {
+                    if ( collation != null ) {
+                        statement.executeUpdate( "ALTER TABLE region MODIFY COLUMN r_name SET COLLATION " + collation );
+                        statement.executeUpdate( "ALTER TABLE part MODIFY COLUMN p_type SET COLLATION " + collation );
+                        statement.executeUpdate( "ALTER TABLE nation MODIFY COLUMN n_name SET COLLATION " + collation );
+                        // U+017F (long s) folds to 's' in the comparison with 'Basel'.
+                        statement.executeUpdate( "UPDATE region SET r_name = 'Baſel'" );
+                        statement.executeUpdate( "UPDATE part SET p_type = 'WIRELESS'" );
+                        statement.executeUpdate( "UPDATE nation SET n_name = 'SWITZERLAND'" );
+                    }
                     String query = """
                             SELECT
                                 O_YEAR,
@@ -1125,13 +1148,13 @@ public class ComplexViewTest {
                                 O_YEAR""";
                     TestHelper.checkResultSet(
                             statement.executeQuery( query ),
-                            ImmutableList.of( q8_TEST_DATA )
+                            expectRow ? ImmutableList.of( q8_TEST_DATA ) : ImmutableList.of()
                     );
 
                     statement.executeUpdate( "CREATE VIEW q8_VIEW AS " + query );
                     TestHelper.checkResultSet(
                             statement.executeQuery( "SELECT * FROM q8_VIEW" ),
-                            ImmutableList.of( q8_TEST_DATA_VIEW )
+                            expectRow ? ImmutableList.of( q8_TEST_DATA_VIEW ) : ImmutableList.of()
                     );
 
                     connection.commit();

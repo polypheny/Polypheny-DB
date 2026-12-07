@@ -342,7 +342,13 @@ public final class AlgTraitSet extends AbstractList<AlgTrait<?>> {
      * @see AlgTrait#satisfies(AlgTrait)
      */
     public boolean satisfies( AlgTraitSet that ) {
-        return Streams.zip( Arrays.stream( traits ), Arrays.stream( that.traits ), AlgTrait::satisfies ).allMatch( e -> e );
+        int commonSize = Math.min( traits.length, that.traits.length );
+        for ( int i = 0; i < commonSize; i++ ) {
+            if ( !traits[i].satisfies( that.traits[i] ) ) {
+                return false;
+            }
+        }
+        return true;
     }
 
 
