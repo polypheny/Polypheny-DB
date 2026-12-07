@@ -118,6 +118,22 @@ class RuleQueueTest {
 
 
     @Test
+    void invalidatingTheLastRankedMatchKeepsItsPriorityLazy() {
+        queue.updateImportance( planner.getSubset( one ), 0.8 );
+        queue.updateImportance( planner.getSubset( empty ), 0.2 );
+        CountingMatch first = add( "First", one );
+        CountingMatch last = add( "Last", empty );
+        assertSame( first, queue.popMatch( PHASE ) );
+        assertEquals( 1, last.lookups );
+
+        queue.updateImportance( planner.getSubset( empty ), 0.3 );
+        assertSame( last, queue.popMatch( PHASE ) );
+        assertEquals( 1, last.lookups );
+        assertNull( queue.popMatch( PHASE ) );
+    }
+
+
+    @Test
     void documentFieldDiscoveryChangesTheOrderOfQueuedMatches() {
         DocumentType type = new DocumentType();
         AlgNode document = LogicalRelValues.createEmpty( one.getCluster(), type );

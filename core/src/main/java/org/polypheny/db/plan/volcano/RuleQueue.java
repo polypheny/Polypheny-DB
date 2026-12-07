@@ -625,10 +625,8 @@ class RuleQueue {
         void invalidate( AlgSubset subset ) {
             for ( RankedMatch entry : bySubset.get( subset ) ) {
                 entry.match.clearCachedImportance();
-                // Repeated changes before the next pop require just one new ranking.
-                if ( pending.add( entry ) ) {
-                    removeFromBucket( entry );
-                }
+                // Multiple boosts can leave the effective importance unchanged. Recheck before moving buckets.
+                pending.add( entry );
             }
         }
 
@@ -644,13 +642,23 @@ class RuleQueue {
 
         VolcanoRuleMatch pop() {
             RankedMatch first;
-            if ( buckets.isEmpty() && pending.size() == 1 ) {
+            if ( !pending.isEmpty() && bySubset.size() == 1 ) {
                 // With no competitor, leave the shared importance cache untouched for later phases.
                 first = pending.iterator().next();
+                if ( first.priority != null ) {
+                    removeFromBucket( first );
+                }
                 pending.clear();
             } else {
                 for ( RankedMatch entry : pending ) {
-                    entry.priority = new Priority( entry.match.getImportance(), entry.match.getRule().getClass().getName(), entry.match.algs.length );
+                    double importance = entry.match.getImportance();
+                    if ( entry.priority != null ) {
+                        if ( Double.compare( entry.priority.importance, importance ) == 0 ) {
+                            continue;
+                        }
+                        removeFromBucket( entry );
+                    }
+                    entry.priority = new Priority( importance, entry.match.getRule().getClass().getName(), entry.match.algs.length );
                     buckets.computeIfAbsent( entry.priority, ignored -> new LinkedHashSet<>() ).add( entry );
                 }
                 pending.clear();
