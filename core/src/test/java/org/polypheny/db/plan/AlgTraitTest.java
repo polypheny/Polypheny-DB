@@ -35,6 +35,8 @@ package org.polypheny.db.plan;
 
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.common.collect.ImmutableList;
 import java.util.List;
@@ -43,6 +45,8 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.AlgCollation;
 import org.polypheny.db.algebra.AlgCollationTraitDef;
 import org.polypheny.db.algebra.AlgCollations;
+import org.polypheny.db.algebra.AlgFieldCollation;
+import org.polypheny.db.algebra.AlgNode;
 
 
 /**
@@ -61,6 +65,26 @@ public class AlgTraitTest {
                 trait1 + " @" + Integer.toHexString( System.identityHashCode( trait1 ) ),
                 trait2 + " @" + Integer.toHexString( System.identityHashCode( trait2 ) ),
                 "AlgCompositeTrait.of should return the same instance for " + message );
+    }
+
+
+    @Test
+    public void satisfactionChecksOnlyTheCommonPrefixInOrder() {
+        AlgTraitSet empty = AlgTraitSet.createEmpty();
+        AlgTraitSet byFirst = empty.plus( AlgCollations.of( 0 ) );
+        AlgTraitSet byBoth = empty.plus( AlgCollations.of( new AlgFieldCollation( 0 ), new AlgFieldCollation( 1 ) ) );
+        Convention unused = new Convention.Impl( "unused", AlgNode.class ) {
+            @Override
+            public boolean satisfies( AlgTrait<?> trait ) {
+                throw new AssertionError( "Comparison continued past a mismatch or the common prefix" );
+            }
+        };
+
+        assertTrue( empty.satisfies( byFirst ) );
+        assertTrue( byFirst.satisfies( empty ) );
+        assertTrue( byBoth.plus( unused ).satisfies( byFirst ) );
+        assertTrue( byBoth.satisfies( byFirst.plus( unused ) ) );
+        assertFalse( byFirst.plus( unused ).satisfies( byBoth.plus( Convention.NONE ) ) );
     }
 
 
