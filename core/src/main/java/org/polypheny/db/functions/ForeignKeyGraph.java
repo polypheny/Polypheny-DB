@@ -190,6 +190,7 @@ public class ForeignKeyGraph {
     }
 
 
+    /** Keys are compared at the coordinator. Text uses exact code units across layouts, independently of adapter padding and collation. */
     private static List<Object> keyValues( PolyValue[] values, List<Integer> fields ) {
         List<Object> key = new ArrayList<>( fields.size() );
         for ( int field : fields ) {
@@ -197,8 +198,8 @@ public class ForeignKeyGraph {
             if ( value == null || value.isNull() ) {
                 return null;
             }
-            if ( (value.isDouble() || value.isFloat()) && !Double.isFinite( value.asNumber().doubleValue() ) ) {
-                // Infinities and NaN have no BigDecimal representation. Keep them distinct from finite keys.
+            if ( value.isDouble() || value.isFloat() ) {
+                // Double.compare also distinguishes signed zeros and handles NaN and infinities.
                 key.add( value.asNumber().doubleValue() );
             } else if ( value.isNumber() ) {
                 // SQL numeric equality ignores the scale of a decimal value.

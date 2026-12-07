@@ -488,7 +488,8 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
 
     private boolean isForeignKey( long key ) {
-        return keys.values().stream().filter( k -> k instanceof LogicalForeignKey ).map( k -> (LogicalForeignKey) k ).anyMatch( k -> k.referencedKeyId == key );
+        return keys.values().stream().anyMatch( k -> k instanceof LogicalForeignKey fk && fk.referencedKeyId == key )
+                || Catalog.snapshot().rel().getForeignKeys().stream().anyMatch( fk -> fk.namespaceId != logicalNamespace.id && fk.referencedKeyId == key );
     }
 
 

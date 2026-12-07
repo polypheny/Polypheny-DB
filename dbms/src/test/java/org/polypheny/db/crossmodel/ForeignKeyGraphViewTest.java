@@ -82,6 +82,8 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 sql.executeUpdate( "ALTER TABLE " + ORDERS + " ADD CONSTRAINT alternate FOREIGN KEY (alt_user, alt_region) REFERENCES " + CUSTOMERS + "(user_id, region)" );
                 connection.commit();
                 assertMapping( sql );
+                assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE " + CUSTOMERS + " DROP PRIMARY KEY" ) );
+                assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphremote.customers DROP PRIMARY KEY" ) );
 
                 sql.executeUpdate( "ALTER TABLE " + ORDERS + " PARTITION BY HASH (order_id) PARTITIONS 2" );
                 connection.commit();
@@ -137,35 +139,41 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
 
 
     @Test
-    void textAndReorderedCompositeColumnsAgreeWithTheSqlJoin() {
+    void textAndReorderedCompositeColumnsAgreeWithTheCoordinatorJoinAcrossLayouts() {
         String schema = "fkgraphtext";
         String store = "fkgraphtextstore";
+        String second = "fkgraphtextsecond";
         executeStatements( ( sql, connection ) -> {
             TestHelper.addHsqldb( store, sql );
+            TestHelper.addHsqldb( second, sql );
             sql.executeUpdate( "CREATE SCHEMA " + schema );
             try {
                 sql.executeUpdate( "CREATE TABLE fkgraphtext.buyers (id INTEGER PRIMARY KEY, region INTEGER NOT NULL,"
                         + " code VARCHAR(16) NOT NULL COLLATE CASE INSENSITIVE) ON STORE " + store );
 
                 sql.executeUpdate( "CREATE TABLE fkgraphtext.purchases (id INTEGER PRIMARY KEY, region INTEGER, code VARCHAR(16) COLLATE CASE INSENSITIVE) ON STORE " + store );
-                sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD INDEX idx_key ON (code,region) ON STORE " + store );
                 sql.executeUpdate( "INSERT INTO fkgraphtext.buyers VALUES (1,7,'Alice'), (2,7,'Bob')" );
-                sql.executeUpdate( "INSERT INTO fkgraphtext.purchases VALUES (11,7,'Alice'), (12,7,'alice'), (13,7,'Bob'), (14,7,NULL)" );
+                sql.executeUpdate( "INSERT INTO fkgraphtext.purchases VALUES (11,7,'Alice'), (12,7,'alice'), (13,7,'Bob'), (14,7,NULL), (15,7,'Bob ')" );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers ADD INDEX ix_nonunique ON (region,code) ON STORE " + store );
                 assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD CONSTRAINT buyer FOREIGN KEY (code,region) REFERENCES fkgraphtext.buyers(code,region)" ) );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers ADD CONSTRAINT uq_buyer UNIQUE (region,code)" );
                 // The referenced column order differs from the backing unique key, including the component types.
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD CONSTRAINT buyer FOREIGN KEY (code,region) REFERENCES fkgraphtext.buyers(code,region)" );
                 connection.commit();
-                ImmutableMultiset.Builder<List<Integer>> joined = ImmutableMultiset.builder();
-                try ( var result = sql.executeQuery( "SELECT p.id,b.id FROM fkgraphtext.purchases p JOIN fkgraphtext.buyers b ON p.code=b.code AND p.region=b.region" ) ) {
-                    while ( result.next() ) {
-                        joined.add( List.of( result.getInt( 1 ), result.getInt( 2 ) ) );
-                    }
-                }
-                var sqlRows = joined.build();
-                assertTrue( sqlRows.contains( List.of( 11, 1 ) ) && sqlRows.contains( List.of( 13, 2 ) ), sqlRows.toString() );
+                String join = "SELECT p.id,b.id FROM fkgraphtext.purchases p JOIN fkgraphtext.buyers b ON p.code=b.code AND p.region=b.region";
+                // HSQLDB ignores trailing spaces on a pushed join. The graph always compares text at the coordinator.
+                assertEquals( ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ), List.of( 15, 2 ) ), idPairs( sql, join ) );
                 String query = "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id";
+                var before = cypher( schema, query ).integerRows();
+                sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD PLACEMENT ON STORE " + second );
+                sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases DROP PLACEMENT ON STORE " + store );
+                sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD INDEX idx_key ON (code,region) ON STORE " + second );
+                connection.commit();
+                var sqlRows = idPairs( sql, join );
+                assertEquals( ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ) ), sqlRows );
+                assertEquals( sqlRows, before );
+                assertEquals( sqlRows, cypher( schema, query ).integerRows() );
+                assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers DROP CONSTRAINT uq_buyer" ) );
                 assertEquals( sqlRows, cypher( schema, query ).integerRows() );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases DROP CONSTRAINT buyer" );
                 connection.commit();
@@ -176,9 +184,15 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 assertTrue( catalog.getConstraint( buyers.id, "uq_buyer" ).isPresent() );
                 assertTrue( catalog.getPrimaryKey( buyers.primaryKey ).isPresent() );
                 assertTrue( catalog.getIndexes( purchases.id, false ).stream().anyMatch( idx -> idx.name.equals( "idx_key" ) ) );
+                sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers DROP CONSTRAINT uq_buyer" );
+                sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers ADD UNIQUE INDEX ix_unique ON (region,code) ON STORE " + store );
+                sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD CONSTRAINT buyer_by_index FOREIGN KEY (code,region) REFERENCES fkgraphtext.buyers(code,region)" );
+                assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers DROP INDEX ix_unique" ) );
+                assertEquals( sqlRows, cypher( schema, query.replace( ":buyer]", ":buyer_by_index]" ) ).integerRows() );
             } finally {
                 sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphtext.purchases" );
                 sql.executeUpdate( "DROP SCHEMA fkgraphtext" );
+                TestHelper.dropAdapter( second, sql );
                 TestHelper.dropAdapter( store, sql );
             }
         } );
@@ -210,14 +224,8 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 }
                 sql.executeUpdate( "ALTER TABLE fkgraphfloat.lines ADD CONSTRAINT price FOREIGN KEY (amount) REFERENCES fkgraphfloat.prices(amount)" );
                 connection.commit();
-                ImmutableMultiset.Builder<List<Integer>> joined = ImmutableMultiset.builder();
-                try ( var result = sql.executeQuery( "SELECT l.id,p.id FROM fkgraphfloat.lines l JOIN fkgraphfloat.prices p ON l.amount=p.amount" ) ) {
-                    while ( result.next() ) {
-                        joined.add( List.of( result.getInt( 1 ), result.getInt( 2 ) ) );
-                    }
-                }
-                var sqlRows = joined.build();
-                assertTrue( sqlRows.contains( List.of( 11, 1 ) ), sqlRows.toString() );
+                var sqlRows = idPairs( sql, "SELECT l.id,p.id FROM fkgraphfloat.lines l JOIN fkgraphfloat.prices p ON l.amount=p.amount" );
+                assertEquals( ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 3 ), List.of( 14, 4 ), List.of( 15, 5 ) ), sqlRows );
                 assertEquals( sqlRows, cypher( schema, "MATCH (l:lines)-[:price]->(p:prices) RETURN l.id,p.id" ).integerRows() );
             } finally {
                 sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphfloat.lines" );
@@ -225,6 +233,17 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 TestHelper.dropAdapter( store, sql );
             }
         } );
+    }
+
+
+    private static ImmutableMultiset<List<Integer>> idPairs( Statement sql, String query ) throws SQLException {
+        ImmutableMultiset.Builder<List<Integer>> rows = ImmutableMultiset.builder();
+        try ( var result = sql.executeQuery( query ) ) {
+            while ( result.next() ) {
+                rows.add( List.of( result.getInt( 1 ), result.getInt( 2 ) ) );
+            }
+        }
+        return rows.build();
     }
 
 

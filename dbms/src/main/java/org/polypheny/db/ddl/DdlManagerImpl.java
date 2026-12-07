@@ -33,7 +33,6 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.BiFunction;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 import lombok.Builder;
@@ -3275,42 +3274,29 @@ public class DdlManagerImpl extends DdlManager {
             return;
         }
 
-        Supplier<Boolean> stillUsed = () -> getKeyUniqueCount( constraint.keyId ) < 2;
-        if ( constraint.type == ConstraintType.UNIQUE && isForeignKey( constraint.key.id ) && stillUsed.get() ) {
-            // maybe we delete multiple constraints in this transaction, so we need to check again
-            transaction.attachCommitConstraint(
-                    stillUsed,
-                    "The constraint " + constraint.name + " is used on a key which is referenced by at least one foreign key which requires this key to be unique. Unable to drop unique constraint." );
-        }
-
-        catalog.getLogicalRel( table.namespaceId ).deleteConstraint( constraint.id );
-    }
-
-
-    private boolean isForeignKey( long key ) {
-        return catalog.getSnapshot().rel().getKeys().stream().filter( k -> k instanceof LogicalForeignKey ).map( k -> (LogicalForeignKey) k ).anyMatch( k -> k.referencedKeyId == key );
-    }
-
-
-    private int getKeyUniqueCount( long keyId ) {
-        int count = 0;
-        if ( catalog.getSnapshot().rel().getPrimaryKey( keyId ).isPresent() ) {
-            count++;
-        }
-
-        for ( LogicalConstraint constraint : catalog.getSnapshot().rel().getConstraints().stream().filter( c -> c.keyId == keyId ).toList() ) {
-            if ( constraint.type == ConstraintType.UNIQUE ) {
-                count++;
+        LogicalRelationalCatalog logical = catalog.getLogicalRel( table.namespaceId );
+        if ( constraint.type == ConstraintType.UNIQUE ) {
+            // Catalog snapshots published at commit still contain this constraint during deferred DDL validation.
+            var referencing = catalog.getSnapshot().rel().getForeignKeys().stream().filter( fk -> fk.referencedKeyId == constraint.keyId )
+                    .collect( Collectors.toMap( fk -> fk.id, fk -> catalog.getLogicalRel( fk.namespaceId ) ) );
+            if ( !referencing.isEmpty() ) {
+                transaction.acquireCatalogWriteLock();
+                transaction.attachCommitConstraint(
+                        () -> referencing.entrySet().stream().noneMatch( e -> e.getValue().getKeys().get( e.getKey() ) instanceof LogicalForeignKey )
+                                || getKeyUniqueCount( logical, table.id, constraint.keyId ) > 0,
+                        "The constraint " + constraint.name + " is used on a key which is referenced by at least one foreign key which requires this key to be unique. Unable to drop unique constraint." );
             }
         }
 
-        for ( LogicalIndex index : catalog.getSnapshot().rel().getIndexes().stream().filter( i -> i.keyId == keyId ).toList() ) {
-            if ( index.unique ) {
-                count++;
-            }
-        }
+        logical.deleteConstraint( constraint.id );
+    }
 
-        return count;
+
+    private long getKeyUniqueCount( LogicalRelationalCatalog logical, long tableId, long keyId ) {
+        var table = logical.getTables().get( tableId );
+        long primary = table != null && Objects.equals( table.primaryKey, keyId ) ? 1 : 0;
+        return primary + logical.getConstraints().values().stream().filter( c -> c.keyId == keyId && c.type == ConstraintType.UNIQUE ).count()
+                + logical.getIndexes().values().stream().filter( i -> i.keyId == keyId && i.unique ).count();
     }
 
 
@@ -3333,6 +3319,10 @@ public class DdlManagerImpl extends DdlManager {
 
         LogicalIndex index = catalog.getSnapshot().rel().getIndex( table.id, indexName ).orElseThrow();
 
+        if ( index.unique && catalog.getSnapshot().rel().getForeignKeys().stream().anyMatch( fk -> fk.referencedKeyId == index.keyId )
+                && getKeyUniqueCount( catalog.getLogicalRel( table.namespaceId ), table.id, index.keyId ) == 1 ) {
+            throw new GenericRuntimeException( "Cannot drop index %s while a foreign key requires its uniqueness.", index.name );
+        }
         if ( index.location < 0 ) {
             IndexManager.getInstance().deleteIndex( index );
         } else {
