@@ -49,6 +49,7 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelJoin;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
+import org.polypheny.db.type.PolyType;
 
 
 /**
@@ -83,6 +84,11 @@ class EnumerableMergeJoinRule extends ConverterRule {
             if ( !info.pairs().isEmpty() ) {
                 final List<AlgFieldCollation> fieldCollations = new ArrayList<>();
                 for ( int key : info.keys().get( ord.i ) ) {
+                    // The ordering trait does not identify the store's character collation.
+                    // Such an input may not be sorted under the merge comparator.
+                    if ( PolyType.TEXT_TYPES.contains( ord.e.getTupleType().getFields().get( key ).getType().getPolyType() ) ) {
+                        return null;
+                    }
                     fieldCollations.add( new AlgFieldCollation( key, AlgFieldCollation.Direction.ASCENDING, AlgFieldCollation.NullDirection.LAST ) );
                 }
                 final AlgCollation collation = AlgCollations.of( fieldCollations );

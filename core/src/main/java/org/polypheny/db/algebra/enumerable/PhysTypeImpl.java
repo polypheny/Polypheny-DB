@@ -515,45 +515,23 @@ public class PhysTypeImpl implements PhysType {
 
     @Override
     public Expression generateAccessor( List<Integer> fields ) {
-        ParameterExpression v1 = Expressions.parameter( javaRowClass, "v1" );
-        switch ( fields.size() ) {
-            case 0:
-                return Expressions.lambda(
-                        Function1.class,
-                        Expressions.field( null, BuiltInMethod.COMPARABLE_EMPTY_LIST.field ),
-                        v1 );
-            case 1:
-                int field0 = fields.get( 0 );
-
-                // new Function1<Employee, Res> {
-                //    public Res apply(Employee v1) {
-                //        return v1.<fieldN>;
-                //    }
-                // }
-                Class<?> returnType = fieldClasses.get( field0 );
-                Expression fieldReference = Types.castIfNecessary( returnType, fieldReference( v1, field0 ) );
-                return Expressions.lambda( Function1.class, fieldReference, v1 );
-            default:
-                // new Function1<Employee, List> {
-                //    public List apply(Employee v1) {
-                //        return Arrays.asList(
-                //            new Object[] {v1.<fieldN>, v1.<fieldM>});
-                //    }
-                // }
-                List<Expression> list = new ArrayList<>();
-                for ( int field : fields ) {
-                    list.add( fieldReference( v1, field ) );
-                }
-                return Expressions.lambda(
-                        Function1.class,
-                        Expressions.call(
-                                PolyList.class,
-                                null,
-                                BuiltInMethod.LIST_N.method,
-                                Expressions.newArrayInit( PolyValue.class, list ) ),
-                        v1 );
-
+        ParameterExpression row = Expressions.parameter( javaRowClass, "row" );
+        if ( fields.isEmpty() ) {
+            return Expressions.lambda( Function1.class, Expressions.field( null, BuiltInMethod.COMPARABLE_EMPTY_LIST.field ), row );
         }
+        Expression key;
+        if ( fields.size() == 1 ) {
+            int field = fields.get( 0 );
+            key = Types.castIfNecessary( fieldClass( field ), fieldReference( row, field ) );
+        } else {
+            List<Expression> values = fields.stream().map( field -> fieldReference( row, field ) ).toList();
+            key = Expressions.call( PolyList.class, null, BuiltInMethod.LIST_N.method, Expressions.newArrayInit( PolyValue.class, values ) );
+        }
+        // Linq4j treats a Java null key as ineligible for a match, while preserving the row for an outer join.
+        if ( fields.stream().anyMatch( this::fieldNullable ) ) {
+            key = Expressions.condition( EnumUtils.hasNullJoinKey( this, row, fields ), Expressions.constant( null, key.getType() ), key );
+        }
+        return Expressions.lambda( Function1.class, key, row );
     }
 
 

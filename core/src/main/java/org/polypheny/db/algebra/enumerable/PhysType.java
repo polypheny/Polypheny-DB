@@ -119,18 +119,8 @@ public interface PhysType {
     Expression fieldReference( Expression expression, int field, Type storageType );
 
     /**
-     * Generates an accessor function for a given list of fields.  The resulting object is a {@link List} (implementing {@link Object#hashCode()} and {@link Object#equals(Object)} per that interface) and
-     * also implements {@link Comparable}.
-     * <p>
-     * For example:
-     *
-     * <blockquote><pre>
-     * new Function1&lt;Employee, Object[]&gt; {
-     *    public Object[] apply(Employee v1) {
-     *        return FlatLists.of(v1.&lt;fieldN&gt;, v1.&lt;fieldM&gt;);
-     *    }
-     * }
-     * }</pre></blockquote>
+     * Generates a hash join key accessor. A SQL NULL in any component produces a Java null key;
+     * all other keys use scalar or composite value equality.
      */
     Expression generateAccessor( List<Integer> fields );
 

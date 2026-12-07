@@ -537,7 +537,23 @@ public class SqlDialect {
      * Returns whether this dialect can evaluate the call in a pushed-down JDBC plan.
      */
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
-        return true;
+        // Joins use a separate SQL renderer. Scalar filters and DML predicates go through rewriteRexCall.
+        return !isTextEquality( rexCall ) || (!(alg instanceof Join) && supportsExactTextEquality());
+    }
+
+
+    /** Whether this dialect preserves character equality for scalar comparisons, including bound parameters. */
+    protected boolean supportsExactTextEquality() {
+        return false;
+    }
+
+
+    protected static boolean isTextEquality( RexCall call ) {
+        return switch ( call.getKind() ) {
+            case EQUALS, NOT_EQUALS, IS_DISTINCT_FROM, IS_NOT_DISTINCT_FROM ->
+                    call.getOperands().stream().anyMatch( operand -> PolyType.TEXT_TYPES.contains( operand.getType().getPolyType() ) );
+            default -> false;
+        };
     }
 
 

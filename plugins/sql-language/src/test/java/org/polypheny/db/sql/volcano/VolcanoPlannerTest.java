@@ -21,23 +21,32 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.AbstractAlgNode;
+import org.polypheny.db.algebra.AlgCollationTraitDef;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.convert.ConverterImpl;
 import org.polypheny.db.algebra.convert.ConverterRule;
 import org.polypheny.db.algebra.core.AlgFactories;
+import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
+import org.polypheny.db.algebra.enumerable.EnumerableMergeJoin;
+import org.polypheny.db.algebra.enumerable.EnumerableRules;
+import org.polypheny.db.algebra.logical.relational.LogicalRelJoin;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
+import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
 import org.polypheny.db.algebra.rules.ProjectRemoveRule;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;
+import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
 import org.polypheny.db.plan.ConventionTraitDef;
@@ -52,6 +61,7 @@ import org.polypheny.db.sql.volcano.PlannerTests.PhysLeafRule;
 import org.polypheny.db.sql.volcano.PlannerTests.PhysSingleAlg;
 import org.polypheny.db.sql.volcano.PlannerTests.TestSingleAlg;
 import org.polypheny.db.tools.AlgBuilder;
+import org.polypheny.db.type.PolyType;
 
 
 /**
@@ -60,6 +70,28 @@ import org.polypheny.db.tools.AlgBuilder;
 public class VolcanoPlannerTest extends SqlLanguageDependent {
 
     public VolcanoPlannerTest() {
+    }
+
+
+    @Test
+    void mergeJoinRequiresAnOrderingCompatibleWithItsKeyComparator() {
+        VolcanoPlanner planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( AlgCollationTraitDef.INSTANCE );
+        AlgCluster cluster = PlannerTests.newCluster( planner );
+        var rowType = cluster.getTypeFactory().builder()
+                .add( "region", null, PolyType.INTEGER )
+                .add( "code", null, PolyType.VARCHAR, 16 )
+                .build();
+        AlgNode input = LogicalRelValues.createEmpty( cluster, rowType );
+        ConverterRule rule = (ConverterRule) EnumerableRules.ENUMERABLE_MERGE_JOIN_RULE;
+
+        var numeric = AlgOptUtil.createEquiJoinCondition( input, List.of( 0 ), input, List.of( 0 ), cluster.getRexBuilder() );
+        var text = AlgOptUtil.createEquiJoinCondition( input, List.of( 1 ), input, List.of( 1 ), cluster.getRexBuilder() );
+        var composite = AlgOptUtil.createEquiJoinCondition( input, List.of( 0, 1 ), input, List.of( 0, 1 ), cluster.getRexBuilder() );
+        assertInstanceOf( EnumerableMergeJoin.class, rule.convert( LogicalRelJoin.create( input, input, numeric, Set.of(), JoinAlgType.INNER ) ) );
+        assertNull( rule.convert( LogicalRelJoin.create( input, input, text, Set.of(), JoinAlgType.INNER ) ) );
+        assertNull( rule.convert( LogicalRelJoin.create( input, input, composite, Set.of(), JoinAlgType.INNER ) ) );
     }
 
 

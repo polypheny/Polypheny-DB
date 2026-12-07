@@ -201,6 +201,13 @@ public class MonetdbSqlDialect extends SqlDialect {
 
 
     @Override
+    public boolean supportsExactTextEquality() {
+        // MonetDB compares UTF-8 strings directly, including trailing spaces.
+        return true;
+    }
+
+
+    @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
         return !RexUtil.isTimeToTimestampCast( rexCall ) && !isRand( rexCall ) && super.supportsRexCall( alg, rexCall );
     }

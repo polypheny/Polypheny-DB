@@ -176,7 +176,7 @@ public class PolyString extends PolyValue {
 
     @Override
     public int hashCode() {
-        return Objects.hash( super.hashCode(), value );
+        return Objects.hashCode( value );
     }
 
 
