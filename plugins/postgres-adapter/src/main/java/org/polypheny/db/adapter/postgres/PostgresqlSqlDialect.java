@@ -79,6 +79,8 @@ public class PostgresqlSqlDialect extends SqlDialect {
             new SqlIdentifier( List.of( "pg_catalog", "bpcharout" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
     private static final SqlFunction TEXT_IN = new SqlFunction(
             new SqlIdentifier( List.of( "pg_catalog", "textin" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
+    private static final SqlFunction CONVERT_TO = new SqlFunction(
+            new SqlIdentifier( List.of( "pg_catalog", "convert_to" ), ParserPos.ZERO ), null, null, null, null, FunctionCategory.SYSTEM );
     private static final SqlFunction RANDOM = new SqlFunction(
             new SqlIdentifier( List.of( "pg_catalog", "random" ), ParserPos.ZERO ), ReturnTypes.DOUBLE, null, null, null, FunctionCategory.SYSTEM );
     private static final SqlFunction CLOCK_TIMESTAMP = new SqlFunction(
@@ -232,6 +234,12 @@ public class PostgresqlSqlDialect extends SqlDialect {
 
 
     @Override
+    public boolean supportsExactTextEquality() {
+        return true;
+    }
+
+
+    @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
         return !RexUtil.isTimeToTimestampCast( rexCall ) && !isSeededRand( rexCall ) && super.supportsRexCall( alg, rexCall );
     }
@@ -261,6 +269,19 @@ public class PostgresqlSqlDialect extends SqlDialect {
     @Override
     public SqlCall rewriteRexCall( RexCall rexCall, SqlCall sqlCall ) {
         OperatorName operator = rexCall.getOperator().getOperatorName();
+        if ( isTextEquality( rexCall ) ) {
+            ParserPos pos = sqlCall.getPos();
+            for ( int i = 0; i < sqlCall.operandCount(); i++ ) {
+                SqlNode operand = sqlCall.operand( i );
+                AlgDataType type = rexCall.getOperands().get( i ).getType();
+                if ( type.getPolyType() == PolyType.CHAR && type.getPrecision() != 0 ) {
+                    operand = replaceTextOperand( operand );
+                }
+                // Bytea equality is independent of nondeterministic ICU collations on text columns.
+                sqlCall.setOperand( i, CONVERT_TO.createCall( pos, operand, SqlLiteral.createCharString( "UTF8", pos ) ) );
+            }
+            return sqlCall;
+        }
         if ( supportsDeferredError( rexCall ) ) {
             ParserPos pos = sqlCall.getPos();
             // The volatile clock prevents constant folding before selection of an enclosing CASE branch.

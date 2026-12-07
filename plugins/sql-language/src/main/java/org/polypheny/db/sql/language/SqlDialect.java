@@ -537,12 +537,22 @@ public class SqlDialect {
      * Returns whether this dialect can evaluate the call in a pushed-down JDBC plan.
      */
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
-        // A store's text equality may fold case or ignore padding. The same predicate can
-        // occur in a join, or in a filter/calc after predicate inference and pushdown.
-        return switch ( rexCall.getKind() ) {
+        // Joins use a separate SQL renderer. Scalar filters and DML predicates go through rewriteRexCall.
+        return !isTextEquality( rexCall ) || (!(alg instanceof Join) && supportsExactTextEquality());
+    }
+
+
+    /** Whether this dialect preserves character equality for scalar comparisons, including bound parameters. */
+    protected boolean supportsExactTextEquality() {
+        return false;
+    }
+
+
+    protected static boolean isTextEquality( RexCall call ) {
+        return switch ( call.getKind() ) {
             case EQUALS, NOT_EQUALS, IS_DISTINCT_FROM, IS_NOT_DISTINCT_FROM ->
-                    rexCall.getOperands().stream().noneMatch( operand -> PolyType.TEXT_TYPES.contains( operand.getType().getPolyType() ) );
-            default -> true;
+                    call.getOperands().stream().anyMatch( operand -> PolyType.TEXT_TYPES.contains( operand.getType().getPolyType() ) );
+            default -> false;
         };
     }
 

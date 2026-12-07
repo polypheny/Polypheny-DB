@@ -25,6 +25,7 @@ import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.hsqldb.jdbc.JDBCClobClient;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.constant.FunctionCategory;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.NullCollation;
 import org.polypheny.db.algebra.operators.OperatorName;
@@ -39,6 +40,7 @@ import org.polypheny.db.sql.language.SqlBasicCall;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
 import org.polypheny.db.sql.language.SqlDialect;
+import org.polypheny.db.sql.language.SqlFunction;
 import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlLiteral;
 import org.polypheny.db.sql.language.SqlNode;
@@ -54,6 +56,8 @@ import org.polypheny.db.type.PolyType;
  */
 @Slf4j
 public class HsqldbSqlDialect extends SqlDialect {
+
+    private static final SqlFunction HEX = new SqlFunction( "HEX", Kind.OTHER_FUNCTION, null, null, null, FunctionCategory.SYSTEM );
 
     public static final SqlDialect DEFAULT = new HsqldbSqlDialect(
             EMPTY_CONTEXT
@@ -83,8 +87,27 @@ public class HsqldbSqlDialect extends SqlDialect {
 
 
     @Override
+    protected boolean supportsExactTextEquality() {
+        return true;
+    }
+
+
+    @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
         return !RexUtil.isTimeToTimestampCast( rexCall ) && super.supportsRexCall( alg, rexCall );
+    }
+
+
+    @Override
+    public SqlCall rewriteRexCall( RexCall rexCall, SqlCall sqlCall ) {
+        if ( !isTextEquality( rexCall ) ) {
+            return super.rewriteRexCall( rexCall, sqlCall );
+        }
+        // HEX preserves every character, including trailing spaces, and propagates SQL NULL.
+        SqlNode left = sqlCall.operand( 0 );
+        SqlNode right = sqlCall.operand( 1 );
+        return (SqlCall) sqlCall.getOperator().createCall( sqlCall.getPos(),
+                HEX.createCall( sqlCall.getPos(), left ), HEX.createCall( sqlCall.getPos(), right ) );
     }
 
 

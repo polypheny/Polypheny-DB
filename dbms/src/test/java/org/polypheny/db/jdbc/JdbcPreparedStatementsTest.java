@@ -346,6 +346,38 @@ public class JdbcPreparedStatementsTest {
 
 
     @Test
+    public void textEqualityRestrictsPreparedUpdatesAndDeletes() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE dml_text_keys (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE INSENSITIVE, marker INTEGER)" );
+            try {
+                sql.executeUpdate( "INSERT INTO dml_text_keys VALUES (1,'Bob',0),(2,'Bob ',0),(3,'bob',0),(4,NULL,0),(5,'Bob',0)" );
+                try ( PreparedStatement update = jdbc.getConnection().prepareStatement( "UPDATE dml_text_keys SET marker=? WHERE code=?" ) ) {
+                    update.setInt( 1, 7 );
+                    update.setString( 2, "Bob" );
+                    update.executeUpdate();
+                    update.setInt( 1, 9 );
+                    update.setNull( 2, Types.VARCHAR );
+                    update.executeUpdate();
+                }
+                String rows = "SELECT id,marker FROM dml_text_keys ORDER BY id";
+                TestHelper.checkResultSet( sql.executeQuery( rows ), ImmutableList.of(
+                        new Object[]{ 1, 7 }, new Object[]{ 2, 0 }, new Object[]{ 3, 0 }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } ) );
+                try ( PreparedStatement delete = jdbc.getConnection().prepareStatement( "DELETE FROM dml_text_keys WHERE code=?" ) ) {
+                    delete.setNull( 1, Types.VARCHAR );
+                    delete.executeUpdate();
+                    delete.setString( 1, "Bob " );
+                    delete.executeUpdate();
+                }
+                TestHelper.checkResultSet( sql.executeQuery( rows ), ImmutableList.of(
+                        new Object[]{ 1, 7 }, new Object[]{ 3, 0 }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } ) );
+            } finally {
+                sql.executeUpdate( "DROP TABLE dml_text_keys" );
+            }
+        }
+    }
+
+
+    @Test
     public void simpleUpdateTest() throws SQLException {
         try ( JdbcConnection jdbcConnection = new JdbcConnection( true );
                 Connection connection = jdbcConnection.getConnection()
