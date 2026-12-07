@@ -310,7 +310,7 @@ class RuleQueue {
      * Adds a rule match. The rule-matches are automatically added to all existing {@link PhaseMatchList per-phase rule-match lists} which allow the rule referenced by the match.
      */
     void addMatch( VolcanoRuleMatch match ) {
-        final String matchName = match.toString();
+        final VolcanoRuleMatch.MatchDigest matchName = match.digest();
         for ( PhaseMatchList matchList : matchListMap.values() ) {
             if ( !matchList.names.add( matchName ) ) {
                 // Identical match has already been added.
@@ -603,7 +603,7 @@ class RuleQueue {
     static class PhaseMatchList {
 
         final VolcanoPlannerPhase phase;
-        final Set<String> names = new HashSet<>();
+        final Set<VolcanoRuleMatch.MatchDigest> names = new HashSet<>();
         private final Multimap<AlgSubset, RankedMatch> bySubset = HashMultimap.create();
         private final TreeMap<Priority, Set<RankedMatch>> buckets = new TreeMap<>();
         private final Set<RankedMatch> pending = new LinkedHashSet<>();

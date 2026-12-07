@@ -17,10 +17,12 @@
 package org.polypheny.db.plan.volcano;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -74,6 +76,60 @@ class RuleQueueTest {
         empty = LogicalRelValues.createEmpty( cluster, one.getTupleType() );
         planner.ensureRegistered( one, null );
         planner.ensureRegistered( empty, null );
+    }
+
+
+    @Test
+    void compactDigestsKeepRenderedEqualityAcrossOperandBoundariesAndHashCollisions() {
+        var a = new VolcanoRuleMatch.MatchDigest( "Rule", described( "x, y" ), described( "z" ) );
+        var b = new VolcanoRuleMatch.MatchDigest( "Rule", described( "x" ), described( "y, z" ) );
+        assertEquals( "rule [Rule] alg [x, y, z]", a.toString() );
+        assertEquals( a, b );
+        assertEquals( a.hashCode(), b.hashCode() );
+        assertEquals( a, new VolcanoRuleMatch.MatchDigest( "Rule", described( "x, y, z" ) ) );
+        var collisionA = new VolcanoRuleMatch.MatchDigest( "Rule", described( "Aa" ) );
+        var collisionB = new VolcanoRuleMatch.MatchDigest( "Rule", described( "BB" ) );
+        assertEquals( collisionA.hashCode(), collisionB.hashCode() );
+        assertNotEquals( collisionA, collisionB );
+        assertNotEquals( a, new VolcanoRuleMatch.MatchDigest( "OtherRule", described( "x, y, z" ) ) );
+    }
+
+
+    @Test
+    void refreshedMatchNamesKeepThePreviousOperandSnapshot() {
+        DescribedValues mutable = described( "before merge" );
+        planner.ensureRegistered( mutable, null );
+        var match = add( "Report", mutable );
+        var before = match.digest();
+        mutable.text = "after merge";
+        assertEquals( "rule [Report] alg [before merge]", before.toString() );
+        match.recomputeDigest();
+        assertNotEquals( before, match.digest() );
+        assertEquals( "rule [Report] alg [after merge]", match.toString() );
+        assertEquals( "rule [Report] alg [before merge]", before.toString() );
+    }
+
+
+    private DescribedValues described( String text ) {
+        return new DescribedValues( one, text );
+    }
+
+
+    private static class DescribedValues extends LogicalRelValues {
+
+        String text;
+
+
+        DescribedValues( AlgNode model, String text ) {
+            super( model.getCluster(), model.getTraitSet(), model.getTupleType(), ImmutableList.of() );
+            this.text = text;
+        }
+
+
+        @Override
+        public String toString() {
+            return text;
+        }
     }
 
 

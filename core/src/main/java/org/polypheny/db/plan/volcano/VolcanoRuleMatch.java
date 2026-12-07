@@ -34,6 +34,7 @@
 package org.polypheny.db.plan.volcano;
 
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.polypheny.db.algebra.AlgNode;
@@ -50,7 +51,7 @@ class VolcanoRuleMatch extends VolcanoRuleCall {
 
     private final AlgSet targetSet;
     private AlgSubset targetSubset;
-    private String digest;
+    private MatchDigest digest;
     private double cachedImportance = Double.NaN;
 
 
@@ -73,6 +74,11 @@ class VolcanoRuleMatch extends VolcanoRuleCall {
 
 
     public String toString() {
+        return digest.toString();
+    }
+
+
+    MatchDigest digest() {
         return digest;
     }
 
@@ -136,21 +142,62 @@ class VolcanoRuleMatch extends VolcanoRuleCall {
     }
 
 
-    /**
-     * Computes a string describing this rule match. Two rule matches are equivalent if and only if their digests are the same.
-     *
-     * @return description of this rule match
-     */
-    private String computeDigest() {
-        StringBuilder buf = new StringBuilder( "rule [" + getRule() + "] alg [" );
-        for ( int i = 0; i < algs.length; i++ ) {
-            if ( i > 0 ) {
-                buf.append( ", " );
+    private MatchDigest computeDigest() {
+        return new MatchDigest( getRule().toString(), algs );
+    }
+
+
+    /** Keeps the immutable operand descriptions shared with their nodes until a display string is requested. */
+    static final class MatchDigest {
+
+        private final String rule;
+        private final String[] operands;
+        private final int hash;
+
+
+        MatchDigest( String rule, AlgNode... algs ) {
+            this.rule = rule;
+            this.operands = new String[algs.length];
+            int h = rule.hashCode();
+            for ( int i = 0; i < operands.length; i++ ) {
+                if ( i > 0 ) {
+                    h = 31 * (31 * h + ',') + ' ';
+                }
+                String description = algs[i].toString();
+                String operand = description == null ? "null" : description;
+                operands[i] = operand;
+                for ( int j = 0; j < operand.length(); j++ ) {
+                    h = 31 * h + operand.charAt( j );
+                }
             }
-            buf.append( algs[i].toString() );
+            hash = h;
         }
-        buf.append( "]" );
-        return buf.toString();
+
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+
+        @Override
+        public boolean equals( Object other ) {
+            if ( this == other ) {
+                return true;
+            }
+            if ( !(other instanceof MatchDigest that) || hash != that.hash || !rule.equals( that.rule ) ) {
+                return false;
+            }
+            // Different operand boundaries can spell the same text when a plugin description contains ", ".
+            return Arrays.equals( operands, that.operands ) || toString().equals( that.toString() );
+        }
+
+
+        @Override
+        public String toString() {
+            return "rule [" + rule + "] alg [" + String.join( ", ", operands ) + "]";
+        }
+
     }
 
 
