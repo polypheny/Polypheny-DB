@@ -159,7 +159,7 @@ public class CypherEveryPathPattern extends CypherPattern {
     private Pair<PolyString, RexNode> getNodeFilter( CypherContext context ) {
         // single node match MATCH (n) RETURN n
         assert nodes.size() == 1;
-        context.addDefaultScanIfNecessary();
+        context.addDefaultScanIfNecessary( nodes.get( 0 ).getLabels() );
         Pair<PolyString, PolyNode> nameNode = nodes.get( 0 ).getPolyNode();
 
         RexIndexRef graphRef = context.rexBuilder.makeInputRef( context.nodeType, 0 );

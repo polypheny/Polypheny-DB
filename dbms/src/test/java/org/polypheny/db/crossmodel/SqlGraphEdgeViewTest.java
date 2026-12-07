@@ -35,7 +35,11 @@ import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.cypher.CypherTestTemplate;
+import org.polypheny.db.transaction.locking.Lockable.LockType;
+import org.polypheny.db.transaction.locking.LockableImpl;
+import org.polypheny.db.transaction.locking.LockableUtils;
 
 
 @Tag("adapter")
@@ -131,6 +135,33 @@ class SqlGraphEdgeViewTest {
             }
         }
         return result;
+    }
+
+
+    @Test
+    void sqlEdgeReadsLockTheStoredGraphWithForeignKeyEnforcement() throws Exception {
+        CypherTestTemplate.execute( "CREATE (a:customer)-[:KNOWS]->(b:customer)", GRAPH );
+        var snapshot = Catalog.snapshot();
+        var graph = snapshot.graph().getGraph( snapshot.getNamespace( GRAPH ).orElseThrow().id ).orElseThrow();
+        var graphLock = (LockableImpl) LockableUtils.deriveLockable( graph );
+        var enforcement = RuntimeConfig.FOREIGN_KEY_ENFORCEMENT;
+        var directScan = RuntimeConfig.CROSS_MODEL_DIRECT_EDGE_SCAN;
+        boolean previousEnforcement = enforcement.getBoolean();
+        boolean previousDirectScan = directScan.getBoolean();
+        try ( JdbcConnection jdbc = new JdbcConnection( false ); Statement sql = jdbc.getConnection().createStatement() ) {
+            enforcement.setBoolean( true );
+            for ( boolean direct : List.of( false, true ) ) {
+                directScan.setBoolean( direct );
+                assertEquals( List.of( "KNOWS" ), labels( sql, "customer->customer" ) );
+                assertEquals( 1, graphLock.getCopyOfOwners().size() );
+                assertEquals( LockType.SHARED, graphLock.getLockType() );
+                jdbc.getConnection().commit();
+                assertTrue( graphLock.getCopyOfOwners().isEmpty() );
+            }
+        } finally {
+            directScan.setBoolean( previousDirectScan );
+            enforcement.setBoolean( previousEnforcement );
+        }
     }
 
 

@@ -266,6 +266,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
         assertEquals( 3, cypher( "MATCH (:orders)-[:placed_by]->() RETURN count(*)" ).scalarCount() );
         assertEquals( 4, cypher( "MATCH ()-[r]->() RETURN count(r)" ).scalarCount() );
         assertEquals( 3, cypher( "MATCH (n:isolated), (o:orders)-[:placed_by]->(c:customers) RETURN count(*)" ).scalarCount() );
+        assertIndependentNodeBindings();
         assertFalse( actual.plan.contains( "isolated" ), actual.plan );
         assertEquals( ImmutableMultiset.of( List.of( 2, 10, 2 ) ),
                 cypher( "MATCH (o:orders)-[:alternate]->(c:customers) RETURN o.order_id,c.region,c.user_id" ).integerRows() );
@@ -273,6 +274,20 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
         assertEquals( 4, nodes.rows.size(), "Rows with a partial NULL foreign key remain nodes" );
         assertTrue( nodes.plan.contains( "nodesOnly=true" ), nodes.plan );
         assertEquals( 3, cypher( "MATCH (o:orders), (o)-[:placed_by]->(c:customers) RETURN count(*)" ).scalarCount() );
+    }
+
+
+    private static void assertIndependentNodeBindings() {
+        // Statement-local node IDs change between queries. Labels and properties identify each of the nine fixture rows.
+        String projection = " RETURN labels(n), properties(n)";
+        var allNodes = cypher( "MATCH (n)" + projection ).rows;
+        assertEquals( 9, allNodes.size() );
+        var expected = ImmutableMultiset.<List<PolyValue>>builder();
+        allNodes.forEach( node -> expected.addCopies( node, 3 ) ); // one copy per placed_by edge
+        var joined = cypher( "MATCH (n), (:orders)-[:placed_by]->(:customers)" + projection );
+        assertEquals( expected.build(), ImmutableMultiset.copyOf( joined.rows ) );
+        assertEquals( 27, cypher( "MATCH (n), ()-[:placed_by]->() RETURN count(*)" ).scalarCount() );
+        assertEquals( 9, cypher( "MATCH (:orders {order_id:1})-[:placed_by]->(:customers) MATCH (n) RETURN count(*)" ).scalarCount() );
     }
 
 

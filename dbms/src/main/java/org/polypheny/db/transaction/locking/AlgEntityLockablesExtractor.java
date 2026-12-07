@@ -24,6 +24,8 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgVisitor;
 import org.polypheny.db.algebra.core.relational.RelAlg;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.catalog.entity.Entity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.partition.properties.PartitionProperty;
@@ -43,23 +45,20 @@ public class AlgEntityLockablesExtractor extends AlgVisitor {
     @Override
     public void visit( AlgNode currentNode, int ordinal, AlgNode parentNode ) {
         super.visit( currentNode, ordinal, parentNode );
-        if ( currentNode.getEntity() == null ) {
+        Entity entity = currentNode.getEntity();
+        if ( entity == null ) {
             return;
         }
         if ( currentNode instanceof RelAlg ) {
-            visitRelationalNode( currentNode );
-            return;
+            if ( entity instanceof SubstitutionGraph view ) {
+                // SQL node and edge views share the stored graph's lock with native graph readers and writers.
+                entity = currentNode.getCluster().getSnapshot().graph().getGraph( view.id ).orElseThrow();
+            } else if ( RuntimeConfig.FOREIGN_KEY_ENFORCEMENT.getBoolean() ) {
+                entity.unwrap( LogicalTable.class ).ifPresent( this::extractWriteConstraints );
+            }
         }
-        visitNonRelationalNode( currentNode );
-    }
-
-
-    private void visitRelationalNode( AlgNode currentNode ) {
         LockType lockType = currentNode.isDataModifying() ? LockType.EXCLUSIVE : LockType.SHARED;
-        if ( RuntimeConfig.FOREIGN_KEY_ENFORCEMENT.getBoolean() ) {
-            extractWriteConstraints( currentNode.getEntity().unwrapOrThrow( LogicalTable.class ) );
-        }
-        LockableUtils.updateMapEntry( currentNode.getEntity(), lockType, result );
+        LockableUtils.updateMapEntry( entity, lockType, result );
     }
 
 
@@ -75,12 +74,6 @@ public class AlgEntityLockablesExtractor extends AlgVisitor {
                 .forEach( entry -> {
                     LockableUtils.updateMapEntry( entry, LockType.SHARED, result );
                 } );
-    }
-
-
-    private void visitNonRelationalNode( AlgNode currentNode ) {
-        LockType lockType = currentNode.isDataModifying() ? LockType.EXCLUSIVE : LockType.SHARED;
-        LockableUtils.updateMapEntry( currentNode.getEntity(), lockType, result );
     }
 
 }
