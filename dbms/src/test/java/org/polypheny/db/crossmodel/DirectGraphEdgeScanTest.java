@@ -18,6 +18,8 @@ package org.polypheny.db.crossmodel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -44,10 +46,16 @@ import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.cypher.CypherTestTemplate;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
+import org.polypheny.db.languages.LanguageManager;
+import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.volcano.VolcanoPlanner;
+import org.polypheny.db.prepare.Prepare.PreparedResultImpl;
+import org.polypheny.db.processing.QueryContext;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.runtime.Hook;
+import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.webui.PolyPlanBuilder;
 
 
 @Tag("adapter")
@@ -75,6 +83,7 @@ class DirectGraphEdgeScanTest {
                             """, GRAPH );
                     CypherTestTemplate.execute( "MATCH (a:a), (b:b) CREATE (a)-[:" + LONG_TYPE + "]->(b)", GRAPH );
                     assertEdgeScans( sql );
+                    assertPhysicalReplay();
                 } finally {
                     CypherTestTemplate.deleteData( GRAPH );
                 }
@@ -142,6 +151,72 @@ class DirectGraphEdgeScanTest {
         assertEquals( alloc.id, replay.entity.id );
         assertEquals( "a", replay.sourceLabel );
         assertEquals( "b", replay.targetLabel );
+    }
+
+
+    private static void assertPhysicalReplay() throws Exception {
+        String query = "SELECT src, tgt, _id FROM " + EDGES + " ORDER BY _id";
+        var direct = RuntimeConfig.CROSS_MODEL_DIRECT_EDGE_SCAN;
+        boolean previous = direct.getBoolean();
+        try {
+            direct.setBoolean( false );
+            var reference = capture( query );
+            assertTrue( reference.plan.contains( "CYPHER_PATH_MATCH" ), reference.plan );
+            assertEquals( 3, reference.rows.size() );
+            direct.setBoolean( true );
+            assertEquals( reference.rows, replay( reference.plan ), reference::plan );
+            var optimized = capture( query );
+            assertTrue( optimized.plan.contains( "E_EDGE_ENDPOINTS" ), optimized.plan );
+            assertEquals( reference.rows, optimized.rows );
+            direct.setBoolean( false );
+            assertEquals( reference.rows, replay( optimized.plan ), optimized::plan );
+        } finally {
+            direct.setBoolean( previous );
+        }
+    }
+
+
+    private record Captured( String plan, List<List<PolyValue>> rows ) {}
+
+
+    private static Captured capture( String query ) {
+        var tx = TestHelper.getInstance().getTransaction();
+        try {
+            var context = QueryContext.builder().query( query ).language( QueryLanguage.from( "sql" ) )
+                    .namespaceId( tx.getDefaultNamespace().id ).origin( "DirectGraphEdgeScanTest" )
+                    .transactionManager( tx.getTransactionManager() ).transactions( List.of( tx ) ).batch( -1 ).build();
+            var results = LanguageManager.getINSTANCE().anyQuery( context );
+            assertEquals( 1, results.size() );
+            var result = results.get( 0 );
+            result.getException().ifPresent( error -> fail( query, error ) );
+            var rows = result.getIterator().getAllRowsAndClose();
+            var root = ((PreparedResultImpl<?>) result.getImplementation().getPreparedResult()).getRootAlg();
+            var captured = new Captured( root.buildPolyAlgebra( "" ), rows );
+            tx.commit();
+            return captured;
+        } finally {
+            if ( tx.isActive() ) {
+                tx.rollback( "SQL edge plan capture did not complete" );
+            }
+        }
+    }
+
+
+    private static List<List<PolyValue>> replay( String plan ) throws Exception {
+        var tx = TestHelper.getInstance().getTransaction();
+        try {
+            var statement = tx.createStatement();
+            var root = PolyPlanBuilder.buildFromPolyAlg( plan, PlanType.PHYSICAL, statement );
+            assertEquals( plan, root.alg.buildPolyAlgebra( "" ) );
+            var implementation = statement.getQueryProcessor().prepareQuery( root, true, true, false );
+            var rows = implementation.execute( statement, -1 ).getAllRowsAndClose();
+            tx.commit();
+            return rows;
+        } finally {
+            if ( tx.isActive() ) {
+                tx.rollback( "SQL edge plan replay did not complete" );
+            }
+        }
     }
 
 

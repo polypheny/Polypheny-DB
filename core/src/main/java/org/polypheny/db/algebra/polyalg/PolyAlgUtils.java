@@ -23,6 +23,7 @@ import com.google.common.collect.ImmutableList;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.function.Function;
@@ -82,6 +83,9 @@ import org.polypheny.db.util.ValidatorUtil;
 public class PolyAlgUtils {
 
     public static final String ELEMENT_REF_PREFIX = "$elem";
+    public static final String INPUT_REF = "INPUT_REF";
+    private static final EnumSet<OperatorName> TYPED_SCALAR_CALLS = EnumSet.of(
+            OperatorName.CYPHER_EXTRACT_ID, OperatorName.CYPHER_TYPE, OperatorName.CYPHER_EXTRACT_PROPERTIES, OperatorName.TO_JSON );
     private static final Pattern CAST_PATTERN;
 
 
@@ -316,7 +320,10 @@ public class PolyAlgUtils {
 
         @Override
         public String visitIndexRef( RexIndexRef inputRef ) {
-            return sanitizeIdentifier( names.get( inputRef.getIndex() ) );
+            int index = inputRef.getIndex();
+            String name = names.get( index );
+            // Physical joins can expose the same name on both inputs without an auxiliary rename.
+            return names.indexOf( name ) == index ? sanitizeIdentifier( name ) : INPUT_REF + "(" + index + ")";
         }
 
 
@@ -360,6 +367,10 @@ public class PolyAlgUtils {
                     sb.append( call.type.getFullTypeString() );
                 }
                 sb.append( ")" );
+            }
+            // Cross-model projections specialize these scalar return types to the exposed schema.
+            if ( TYPED_SCALAR_CALLS.contains( call.op.getOperatorName() ) ) {
+                sb.append( ":" ).append( call.type.getFullTypeString() );
             }
             return sb.toString();
         }

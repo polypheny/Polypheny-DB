@@ -49,6 +49,7 @@ import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamTag;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.Parameter;
 import org.polypheny.db.algebra.polyalg.PolyAlgRegistry;
+import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
 import org.polypheny.db.algebra.polyalg.arguments.AggArg;
 import org.polypheny.db.algebra.polyalg.arguments.AnyArg;
 import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
@@ -349,6 +350,13 @@ public class PolyAlgToAlgConverter {
 
 
     private RexNode convertRexCall( PolyAlgExpression exp, Context ctx ) {
+        if ( exp.getLiteralsAsString().equalsIgnoreCase( PolyAlgUtils.INPUT_REF ) ) {
+            int index = exp.getOnlyChild().toInt( Set.of( ParamTag.NON_NEGATIVE ) );
+            if ( index >= ctx.fields.size() ) {
+                throw new GenericRuntimeException( "Input field ordinal out of range: " + index );
+            }
+            return RexIndexRef.of( index, ctx.fields );
+        }
         if ( ctx.getNonNullDataModel() == DataModel.DOCUMENT && exp.getLiteralsAsString().equalsIgnoreCase( RexArg.FIELD_PATH ) ) {
             return convertDocumentFieldPath( exp );
         }
@@ -359,6 +367,9 @@ public class PolyAlgToAlgConverter {
         }
         // TODO: handle other special kinds of calls (Kind.NEW_SPECIFICATION can also specify cast type...)
         List<RexNode> operands = exp.getChildExps().stream().map( e -> convertRexNode( e, ctx ) ).toList();
+        if ( exp.hasDataType() ) {
+            return new RexCall( exp.getAlgDataType(), operator, operands );
+        }
 
         if ( operator.getOperatorName() == OperatorName.CYPHER_EXTRACT_FROM_PATH
                 && operands.size() == 2 && operands.get( 1 ) instanceof RexLocalRef field ) {
