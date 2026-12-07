@@ -18,7 +18,6 @@ package org.polypheny.db.processing;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.google.common.collect.ImmutableSet;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,7 +29,6 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.NotImplementedException;
 import org.jetbrains.annotations.Nullable;
@@ -39,7 +37,6 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.JoinAlgType;
-import org.polypheny.db.algebra.core.Project;
 import org.polypheny.db.algebra.core.Values;
 import org.polypheny.db.algebra.core.common.ConditionalExecute.Condition;
 import org.polypheny.db.algebra.core.relational.RelModify;
@@ -57,10 +54,8 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.LogicalConstraint;
-import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
 import org.polypheny.db.catalog.entity.logical.LogicalKey.EnforcementTime;
-import org.polypheny.db.catalog.entity.logical.LogicalPrimaryKey;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.ConstraintType;
@@ -74,11 +69,9 @@ import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexFieldAccess;
-import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
-import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Transaction;
@@ -203,14 +196,16 @@ public class ConstraintEnforceAttacher {
 
         final LogicalTable table = root.getEntity().unwrapOrThrow( LogicalTable.class );
         LogicalRelSnapshot snapshot = statement.getTransaction().getSnapshot().rel();
-        final LogicalPrimaryKey primaryKey = snapshot.getPrimaryKey( table.primaryKey ).orElseThrow();
-        final List<LogicalConstraint> constraints = new ArrayList<>( snapshot.getConstraints( table.id ) );
+        final List<LogicalConstraint> constraints = snapshot.getConstraints( table.id ).stream()
+                .filter( constraint -> constraint.type == ConstraintType.UNIQUE )
+                .collect( Collectors.toCollection( ArrayList::new ) );
         final List<LogicalForeignKey> foreignKeys = snapshot.getForeignKeys( table.id );
         final List<LogicalForeignKey> exportedKeys = snapshot.getExportedKeys( table.id );
         // Turn primary key into an artificial unique constraint
-        LogicalPrimaryKey pk = snapshot.getPrimaryKey( table.primaryKey ).orElseThrow();
-        final LogicalConstraint pkc = new LogicalConstraint( 0L, pk.id, ConstraintType.UNIQUE, "PRIMARY KEY", pk );
-        constraints.add( pkc );
+        if ( table.primaryKey != null ) {
+            var pk = snapshot.getPrimaryKey( table.primaryKey ).orElseThrow();
+            constraints.add( new LogicalConstraint( 0L, pk.id, ConstraintType.UNIQUE, "PRIMARY KEY", pk ) );
+        }
 
         AlgNode lceRoot = root;
 
@@ -222,10 +217,6 @@ public class ConstraintEnforceAttacher {
             final AlgNode input = root.getInput().accept( new DeepCopyShuttle() );
             final RexBuilder rexBuilder = root.getCluster().getRexBuilder();
             for ( final LogicalConstraint constraint : constraints ) {
-                if ( constraint.type != ConstraintType.UNIQUE ) {
-                    log.warn( "Unknown constraint type: {}", constraint.type );
-                    continue;
-                }
                 // Enforce uniqueness between the already existing values and the new values
                 final AlgNode scan = LogicalRelScan.create( root.getCluster(), root.getEntity() );
                 RexNode joinCondition = rexBuilder.makeLiteral( true );
@@ -310,7 +301,7 @@ public class ConstraintEnforceAttacher {
                     builder.clear();
                     builder.push( input );
                     builder.aggregate( builder.groupKey( constraint.key.getFieldNames().stream().map( builder::field ).toList() ), builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count" ) );
-                    builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( "count" ), builder.literal( 1 ) ) );
+                    builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( constraint.key.fieldIds.size() ), builder.literal( 1 ) ) );
                     final AlgNode innerCheck = builder.build();
                     final LogicalConditionalExecute ilce = LogicalConditionalExecute.create( innerCheck, lceRoot, Condition.EQUAL_TO_ZERO, UniqueConstraintViolationException.class,
                             String.format( "Insert violates unique constraint `%s`.`%s`", table.name, constraint.name ) );
@@ -348,7 +339,7 @@ public class ConstraintEnforceAttacher {
                 }
 
                 final AlgNode join = builder.join( JoinAlgType.LEFT, joinCondition ).build();
-                final AlgNode check = LogicalRelFilter.create( join, rexBuilder.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rexBuilder.makeInputRef( join, join.getTupleType().getFieldCount() - 1 ) ) );
+                final AlgNode check = LogicalConstraintEnforcer.missingForeignKeyTargets( join, foreignKey.fieldIds.size() );
                 final LogicalConditionalExecute lce = LogicalConditionalExecute.create( check, lceRoot, Condition.EQUAL_TO_ZERO, ForeignKeyConstraintViolationException.class,
                         String.format( "Insert violates foreign key constraint `%s`.`%s`", table.name, foreignKey.name ) );
                 lce.setCheckDescription( String.format( "Enforcement of foreign key `%s`.`%s`", table.name, foreignKey.name ) );
@@ -361,107 +352,35 @@ public class ConstraintEnforceAttacher {
         //
         if ( (root.isUpdate() || root.isMerge()) && RuntimeConfig.UNIQUE_CONSTRAINT_ENFORCEMENT.getBoolean() ) {
             AlgBuilder builder = AlgBuilder.create( statement );
-            RexBuilder rexBuilder = builder.getRexBuilder();
             for ( final LogicalConstraint constraint : constraints ) {
-                if ( constraint.type != ConstraintType.UNIQUE ) {
-                    log.warn( "Unknown constraint type: {}", constraint.type );
-                    continue;
-                }
-                // Check if update affects this constraint
-                boolean affected = false;
-                for ( final String c : root.getUpdateColumns() ) {
-                    if ( constraint.key.getFieldNames().contains( c ) ) {
-                        affected = true;
-                        break;
-                    }
-                }
-                if ( !affected ) {
+                List<String> key = constraint.key.getFieldNames();
+                if ( root.getUpdateColumns().stream().noneMatch( key::contains ) ) {
                     continue;
                 }
                 AlgNode input = root.getInput().accept( new DeepCopyShuttle() );
-                Map<String, Integer> nameMap = new HashMap<>();
-                for ( int i = 0; i < root.getUpdateColumns().size(); ++i ) {
-                    nameMap.put( root.getUpdateColumns().get( i ), i );
-                }
-                // Enforce uniqueness between updated records and already present records
-                builder.clear();
                 builder.push( input );
-                List<RexNode> projects = new ArrayList<>();
-                List<String> names = new ArrayList<>();
-                for ( final String column : primaryKey.getFieldNames() ) {
-                    projects.add( builder.field( column ) );
-                    names.add( column );
+                List<RexNode> newKey = key.stream().map( column -> updatedValue( root, builder, column ) ).toList();
+                // Only a changed key can collide with a stored value belonging to another row.
+                // The old UNIQUE tuple itself identifies its owner even after DROP PRIMARY KEY.
+                builder.filter( keyChanged( builder, key, newKey ) ).project( newKey, key, true );
+                builder.relScan( table ).project( key.stream().map( builder::field ).toList() );
+                List<RexNode> comparisons = new ArrayList<>();
+                for ( int i = 0; i < key.size(); i++ ) {
+                    comparisons.add( builder.equals( builder.field( 2, 0, i ), builder.field( 2, 1, i ) ) );
                 }
-                for ( final String column : constraint.key.getFieldNames() ) {
-                    if ( root.getUpdateColumns().contains( column ) ) {
-                        projects.add( root.getSourceExpressions().get( nameMap.get( column ) ) );
-                    } else {
-                        // TODO(s3lph): For now, let's assume that all columns are actually present.
-                        //  Otherwise this would require either some black magic project rewrites or joining against another table relScan
-                        projects.add( builder.field( column ) );
-                    }
-                    names.add( "$projected$." + column );
-                }
-                builder.project( projects );
-                builder.relScan( table.name );
-                builder.join( JoinAlgType.INNER, builder.literal( true ) );
-
-                List<LogicalColumn> columns = snapshot.getColumns( table.id );
-                List<String> columNames = columns.stream().map( c -> c.name ).toList();
-
-                List<RexNode> conditionList1 = primaryKey.getFieldNames().stream().map( c ->
-                        builder.call(
-                                OperatorRegistry.get( OperatorName.EQUALS ),
-                                builder.field( names.indexOf( c ) ),
-                                builder.field( names.size() + columNames.indexOf( c ) )
-                        ) ).collect( Collectors.toList() );
-
-                List<RexNode> conditionList2 = constraint.key.getFieldNames().stream().map( c ->
-                        builder.call(
-                                OperatorRegistry.get( OperatorName.EQUALS ),
-                                builder.field( names.indexOf( "$projected$." + c ) ),
-                                builder.field( names.size() + columNames.indexOf( c ) )
-                        ) ).collect( Collectors.toList() );
-
-                RexNode condition =
-                        rexBuilder.makeCall(
-                                OperatorRegistry.get( OperatorName.AND ),
-                                rexBuilder.makeCall(
-                                        OperatorRegistry.get( OperatorName.NOT ),
-                                        conditionList1.size() > 1 ?
-                                                rexBuilder.makeCall( OperatorRegistry.get( OperatorName.AND ), conditionList1 ) :
-                                                conditionList1.get( 0 )
-                                ),
-                                conditionList2.size() > 1 ?
-                                        rexBuilder.makeCall( OperatorRegistry.get( OperatorName.AND ), conditionList2 ) :
-                                        conditionList2.get( 0 )
-                        );
-                condition = RexUtil.flatten( rexBuilder, condition );
-                AlgNode check = builder.build();
-                check = new LogicalRelFilter( check.getCluster(), check.getTraitSet(), check, condition, ImmutableSet.of() );
+                AlgNode check = builder.join( JoinAlgType.INNER, builder.and( comparisons ) ).build();
                 final LogicalConditionalExecute lce = LogicalConditionalExecute.create( check, lceRoot, Condition.EQUAL_TO_ZERO, UniqueConstraintViolationException.class,
                         String.format( "Update violates unique constraint `%s`.`%s`", table.name, constraint.name ) );
                 lce.setCheckDescription( String.format( "Enforcement of unique constraint `%s`.`%s`", table.name, constraint.name ) );
                 lceRoot = lce;
-                // Enforce uniqueness within the values to insert
-                builder.clear();
-                builder.push( input );
-                projects = new ArrayList<>();
-                for ( final String column : constraint.key.getFieldNames() ) {
-                    if ( root.getUpdateColumns().contains( column ) ) {
-                        projects.add( root.getSourceExpressions().get( nameMap.get( column ) ) );
-                    } else {
-                        // TODO(s3lph): For now, let's assume that all columns are actually present.
-                        //  Otherwise this would require either some black magic project rewrites or joining against another table relScan
-                        projects.add( builder.field( column ) );
-                    }
-                }
-                builder.project( projects );
-                builder.aggregate(
-                        builder.groupKey( IntStream.range( 0, projects.size() ).mapToObj( builder::field ).collect( Collectors.toList() ) ),
-                        builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count" )
-                );
-                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( "count" ), builder.literal( 1 ) ) );
+                // Two updated rows may independently acquire the same previously unused key.
+                builder.push( input ).project( newKey, key, true );
+                builder.aggregate( builder.groupKey( builder.fields() ),
+                        builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count" ) );
+                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( key.size() ), builder.literal( 1 ) ) );
+                // Only the count is consumed. A parameterized assignment must not appear as
+                // two independent JDBC placeholders in both the SELECT and GROUP BY lists.
+                builder.project( builder.field( key.size() ) );
                 final AlgNode innerCheck = builder.build();
                 final LogicalConditionalExecute ilce = LogicalConditionalExecute.create( innerCheck, lceRoot, Condition.EQUAL_TO_ZERO, UniqueConstraintViolationException.class,
                         String.format( "Update violates unique constraint `%s`.`%s`", table.name, constraint.name ) );
@@ -480,36 +399,15 @@ public class ConstraintEnforceAttacher {
                 final String constraintRule = "ON UPDATE " + foreignKey.updateRule;
                 AlgNode input = root.getInput().accept( new DeepCopyShuttle() );
                 final List<RexNode> projects = new ArrayList<>( foreignKey.fieldIds.size() );
-                final List<RexNode> foreignProjects = new ArrayList<>( foreignKey.fieldIds.size() );
                 final LogicalTable foreignTable = snapshot.getTable( foreignKey.referencedKeyEntityId ).orElseThrow();
                 builder.push( input );
-                for ( int i = 0; i < foreignKey.fieldIds.size(); ++i ) {
-                    final String columnName = foreignKey.getFieldNames().get( i );
-                    final String foreignColumnName = foreignKey.getReferencedKeyFieldNames().get( i );
-                    final LogicalColumn foreignColumn = snapshot.getColumn( foreignTable.id, foreignColumnName ).orElseThrow();
-                    RexNode newValue;
-                    int targetIndex;
-                    if ( root.isUpdate() ) {
-                        targetIndex = root.getUpdateColumns().indexOf( columnName );
-                        newValue = root.getSourceExpressions().get( targetIndex );
-                        newValue = new RexShuttle() {
-                            @Override
-                            public RexNode visitFieldAccess( RexFieldAccess fieldAccess ) {
-                                return rexBuilder.makeInputRef( input, input.getTupleType().getField( fieldAccess.getField().getName(), true, false ).getIndex() );
-                            }
-                        }.apply( newValue );
-                    } else {
-                        targetIndex = input.getTupleType().getField( columnName, true, false ).getIndex();
-                        newValue = rexBuilder.makeInputRef( input, targetIndex );
-                    }
-                    RexNode foreignValue = rexBuilder.makeInputRef( foreignColumn.getAlgDataType( rexBuilder.getTypeFactory() ), targetIndex );
-                    projects.add( newValue );
-                    foreignProjects.add( foreignValue );
+                for ( String columnName : foreignKey.getFieldNames() ) {
+                    projects.add( root.isUpdate() ? updatedValue( root, builder, columnName ) : builder.field( columnName ) );
                 }
                 builder
                         .project( projects )
-                        .relScan( foreignKey.getReferencedKeyEntityName() )
-                        .project( foreignProjects );
+                        .relScan( foreignTable )
+                        .project( foreignKey.getReferencedKeyFieldNames().stream().map( builder::field ).toList() );
                 RexNode condition = rexBuilder.makeLiteral( true );
                 for ( int i = 0; i < projects.size(); ++i ) {
                     condition = builder.and(
@@ -521,7 +419,7 @@ public class ConstraintEnforceAttacher {
                     );
                 }
                 final AlgNode join = builder.join( JoinAlgType.LEFT, condition ).build();
-                final AlgNode check = LogicalRelFilter.create( join, rexBuilder.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rexBuilder.makeInputRef( join, projects.size() * 2 - 1 ) ) );
+                final AlgNode check = LogicalConstraintEnforcer.missingForeignKeyTargets( join, foreignKey.fieldIds.size() );
                 final LogicalConditionalExecute lce = LogicalConditionalExecute.create( check, lceRoot, Condition.EQUAL_TO_ZERO, ForeignKeyConstraintViolationException.class,
                         String.format( "Update violates foreign key constraint `%s` (`%s` %s -> `%s` %s, %s)",
                                 foreignKey.name, table.name, foreignKey.getFieldNames(), foreignTable.name, foreignKey.getReferencedKeyFieldNames(), constraintRule ) );
@@ -544,32 +442,22 @@ public class ConstraintEnforceAttacher {
                     default:
                         throw new NotImplementedException( String.format( "The foreign key option %s is not yet implemented.", constraintRule ) );
                 }
-                AlgNode pInput;
-                if ( root.getInput() instanceof Project ) {
-                    pInput = ((LogicalRelProject) root.getInput()).getInput().accept( new DeepCopyShuttle() );
-                } else {
-                    pInput = root.getInput().accept( new DeepCopyShuttle() );
+                List<String> referencedKey = foreignKey.getReferencedKeyFieldNames();
+                if ( root.isUpdate() && root.getUpdateColumns().stream().noneMatch( referencedKey::contains ) ) {
+                    continue;
                 }
-                final List<RexNode> projects = new ArrayList<>( foreignKey.fieldIds.size() );
-                final List<RexNode> foreignProjects = new ArrayList<>( foreignKey.fieldIds.size() );
+                AlgNode input = root.getInput().accept( new DeepCopyShuttle() );
+                builder.push( input );
+                if ( root.isUpdate() ) {
+                    List<RexNode> newKey = referencedKey.stream().map( column -> updatedValue( root, builder, column ) ).toList();
+                    builder.filter( keyChanged( builder, referencedKey, newKey ) );
+                }
                 final LogicalTable foreignTable = snapshot.getTable( foreignKey.entityId ).orElseThrow();
-                for ( int i = 0; i < foreignKey.fieldIds.size(); ++i ) {
-                    final String columnName = foreignKey.getReferencedKeyFieldNames().get( i );
-                    final String foreignColumnName = foreignKey.getFieldNames().get( i );
-                    final LogicalColumn column = snapshot.getColumn( table.id, columnName ).orElseThrow();
-                    final LogicalColumn foreignColumn = snapshot.getColumn( foreignTable.id, foreignColumnName ).orElseThrow();
-                    final RexNode inputRef = new RexIndexRef( column.position - 1, rexBuilder.getTypeFactory().createPolyType( column.type ) );
-                    final RexNode foreignInputRef = new RexIndexRef( foreignColumn.position - 1, rexBuilder.getTypeFactory().createPolyType( foreignColumn.type ) );
-                    projects.add( inputRef );
-                    foreignProjects.add( foreignInputRef );
-                }
-                builder
-                        .push( pInput )
-                        .project( projects )
-                        .relScan( foreignKey.getTableName() )
-                        .project( foreignProjects );
+                builder.project( referencedKey.stream().map( builder::field ).toList() )
+                        .relScan( foreignTable )
+                        .project( foreignKey.getFieldNames().stream().map( builder::field ).toList() );
                 RexNode condition = rexBuilder.makeLiteral( true );
-                for ( int i = 0; i < projects.size(); ++i ) {
+                for ( int i = 0; i < foreignKey.fieldIds.size(); ++i ) {
                     condition = builder.and(
                             condition,
                             builder.equals(
@@ -601,6 +489,38 @@ public class ConstraintEnforceAttacher {
             }
         }
         return enforcementRoot;
+    }
+
+
+    private static RexNode updatedValue( RelModify<?> modify, AlgBuilder builder, String column ) {
+        int assignment = modify.getUpdateColumns().indexOf( column );
+        if ( assignment < 0 ) {
+            return builder.field( column );
+        }
+        // SQL UPDATE and materialized identity updates append the evaluated SET list to the old row.
+        int width = modify.getEntity().getTupleType().getFieldCount();
+        if ( modify.isUpdate() && builder.peek().getTupleType().getFieldCount() == width + modify.getUpdateColumns().size() ) {
+            return builder.field( width + assignment );
+        }
+        return new RexShuttle() {
+            @Override
+            public RexNode visitFieldAccess( RexFieldAccess access ) {
+                return builder.field( access.getField().getName() );
+            }
+        }.apply( modify.getSourceExpressions().get( assignment ) );
+    }
+
+
+    private static RexNode keyChanged( AlgBuilder builder, List<String> columns, List<RexNode> newValues ) {
+        List<RexNode> differences = new ArrayList<>();
+        for ( int i = 0; i < columns.size(); i++ ) {
+            RexNode before = builder.field( columns.get( i ) );
+            RexNode after = newValues.get( i );
+            differences.add( builder.or( builder.call( OperatorRegistry.get( OperatorName.NOT_EQUALS ), before, after ),
+                    builder.and( builder.isNull( before ), builder.isNotNull( after ) ),
+                    builder.and( builder.isNotNull( before ), builder.isNull( after ) ) ) );
+        }
+        return builder.or( differences );
     }
 
 

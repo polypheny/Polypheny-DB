@@ -237,23 +237,25 @@ public class CrossModelFunctions {
         return new AbstractEnumerable<PolyNode[]>() {
             @Override
             public Enumerator<PolyNode[]> enumerator() {
-                if ( keys.size() > 1 ) {
-                    return Linq4j.transform( enumerable.enumerator(), r -> {
-                        PolyValue[] row = (PolyValue[]) r;
-                        Map<PolyString, PolyValue> map = new HashMap<>();
-                        for ( int i = 0; i < row.length; i++ ) {
-                            map.put( keys.get( i ), row[i] );
-                        }
-                        return new PolyNode[]{ new PolyNode( new PolyDictionary( map ), PolyList.of( label ), PolyString.of( "n" ) ) };
-                    } );
-                }
-                return Linq4j.transform(
-                        enumerable.enumerator(),
-                        r -> new PolyNode[]{
-                                new PolyNode(
-                                        new PolyDictionary( Map.of( keys.get( 0 ), PolyString.of( r.toString() ) ) ), PolyList.of( label ), PolyString.of( "n" ) ) } );
+                return Linq4j.transform( enumerable.enumerator(), item -> {
+                    PolyValue[] row = item instanceof PolyValue[] values ? values : new PolyValue[]{ (PolyValue) item };
+                    return new PolyNode[]{ tableRowToNode( row, label, keys, null ) };
+                } );
             }
         };
+    }
+
+
+    static PolyNode tableRowToNode( PolyValue[] row, PolyString label, List<PolyString> columns, @Nullable PolyString id ) {
+        Map<PolyString, PolyValue> properties = new HashMap<>();
+        for ( int i = 0; i < row.length; i++ ) {
+            // Preserve the single-column table view's historical string representation.
+            PolyValue value = row.length == 1 && row[i] != null ? PolyString.of( row[i].toString() ) : row[i];
+            properties.put( columns.get( i ), value );
+        }
+        PolyDictionary dictionary = new PolyDictionary( properties );
+        return id == null ? new PolyNode( dictionary, PolyList.of( label ), PolyString.of( "n" ) )
+                : new PolyNode( id, dictionary, PolyList.of( label ), PolyString.of( "n" ) );
     }
 
 

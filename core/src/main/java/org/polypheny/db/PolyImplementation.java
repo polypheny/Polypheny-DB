@@ -55,6 +55,7 @@ import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
+import org.polypheny.db.type.entity.numerical.PolyLong;
 
 
 @Getter
@@ -151,6 +152,21 @@ public class PolyImplementation {
             List<List<PolyValue>> rows = statement.getInsertedRows();
             statement.setInsertedRows( List.of() );
             return Linq4j.asEnumerable( rows ).select( row -> returning.ordinals().stream().map( row::get ).toArray( PolyValue[]::new ) );
+        };
+        return result;
+    }
+
+
+    /** Report logical target rows once after draining all routed writes, including replicas. */
+    public PolyImplementation withMatchedRowCount( int count ) {
+        PolyImplementation result = new PolyImplementation( tupleType, dataModel, executionTimeMonitor, preparedResult, kind, statement, resultConvention, resultKind );
+        result.bindable = context -> {
+            try ( Enumerator<PolyValue[]> writes = enumerable( context ).enumerator() ) {
+                while ( writes.moveNext() ) {
+                    // Each placement must complete before the logical count is observable.
+                }
+            }
+            return Linq4j.singletonEnumerable( new PolyValue[]{ PolyLong.of( count ) } );
         };
         return result;
     }

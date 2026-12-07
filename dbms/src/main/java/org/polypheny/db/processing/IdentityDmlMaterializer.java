@@ -30,6 +30,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.polypheny.db.PolyImplementation;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataContext;
@@ -61,8 +63,11 @@ import org.polypheny.db.catalog.entity.LogicalDefaultValue;
 import org.polypheny.db.catalog.entity.allocation.AllocationPlacement;
 import org.polypheny.db.catalog.entity.logical.IdentityColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
+import org.polypheny.db.catalog.logistic.ConstraintType;
+import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.languages.OperatorRegistry;
@@ -108,8 +113,11 @@ final class IdentityDmlMaterializer {
             if ( modify.isInsert() ) {
                 return materializeInsert( root, modify, table, statement, parameterRowType );
             }
-            if ( usesIdentityUpdate( root ) ) {
+            if ( usesMaterializedUpdate( root, statement ) ) {
                 return materializeUpdate( root, modify, table, statement, parameterRowType, validateBeforeRouting );
+            }
+            if ( modify.isDelete() && hasKeyedGraphInput( root, statement ) ) {
+                return materializeGraphDelete( root, modify, table, statement, parameterRowType );
             }
         }
         return root;
@@ -149,9 +157,57 @@ final class IdentityDmlMaterializer {
     }
 
 
-    static boolean usesIdentityUpdate( AlgRoot root ) {
+    private static boolean containsGraphView( AlgNode node ) {
+        return node.getEntity() instanceof SubstitutionGraph || node.getInputs().stream().anyMatch( IdentityDmlMaterializer::containsGraphView );
+    }
+
+
+    static boolean hasKeyedGraphInput( AlgRoot root, Statement statement ) {
+        return root.alg instanceof LogicalRelModify modify && (modify.isDelete() || modify.isUpdate())
+                && modify.getEntity() instanceof LogicalTable table && containsGraphView( modify.getInput() )
+                && !rowKey( table, statement.getTransaction().getSnapshot().rel() ).isEmpty();
+    }
+
+
+    static boolean usesMaterializedUpdate( AlgRoot root, Statement statement ) {
         return root.alg instanceof LogicalRelModify modify && modify.isUpdate()
-                && modify.getSourceExpressions().stream().anyMatch( expression -> expression.getKind() == Kind.DEFAULT );
+                && (modify.getSourceExpressions().stream().anyMatch( expression -> expression.getKind() == Kind.DEFAULT )
+                || hasKeyedGraphInput( root, statement ));
+    }
+
+
+    private static AlgRoot materializeGraphDelete( AlgRoot root, LogicalRelModify modify, LogicalTable table, Statement statement, AlgDataType parameterRowType ) {
+        List<List<PolyValue>> matches = readRows( modify.getInput(), statement, parameterRowType );
+        statement.getDataContext().resetParameterValues();
+        var keys = graphMatchFields( modify, table, statement, parameterRowType, matches );
+        Set<List<PolyValue>> selectedKeys = matches.stream().map( row -> primaryKey( row, keys ) ).collect( Collectors.toSet() );
+        if ( !ownersMatch( modify, table, statement, parameterRowType, keys, selectedKeys, selectedKeys ) ) {
+            throw new GenericRuntimeException( "Cannot identify each selected row in '%s' for deletion.", table.name );
+        }
+        AlgNode scan = LogicalRelScan.create( modify.getCluster(), table );
+        var predicates = selectedKeys.stream().map( values -> keyPredicate( scan, keys, values ) ).toList();
+        AlgNode selected = LogicalRelFilter.create( scan, RexUtil.composeDisjunction( modify.getCluster().getRexBuilder(), predicates, false ) );
+        statement.setMaterializedDmlRowCount( matches.size() );
+        return root.withAlg( LogicalRelModify.create( table, selected, Operation.DELETE, null, null, modify.isFlattened() ) );
+    }
+
+
+    private static List<AlgDataTypeField> graphMatchFields( LogicalRelModify modify, LogicalTable table, Statement statement,
+            AlgDataType parameterRowType, List<List<PolyValue>> rows ) {
+        var snapshot = statement.getTransaction().getSnapshot();
+        List<Long> key = rowKey( table, snapshot.rel() );
+        var fields = table.getTupleType().getFields();
+        var keyFields = fields.stream().filter( field -> key.contains( field.getId() ) ).toList();
+        var owners = rows.stream().map( row -> primaryKey( row, keyFields ) ).collect( Collectors.toSet() );
+        // Without enforced uniqueness, two different rows can have the same declared key.
+        // A complete tuple can distinguish them on a full placement. On split placements,
+        // validateUpdateKeys / ownersMatch must verify the shared key before any write.
+        if ( !rows.isEmpty() && snapshot.alloc().getPlacementsFromLogical( table.id ).stream()
+                .allMatch( placement -> snapshot.alloc().getColumns( placement.id ).size() == fields.size() )
+                && !ownersMatch( modify, table, statement, parameterRowType, keyFields, owners, owners ) ) {
+            return fields;
+        }
+        return keyFields;
     }
 
 
@@ -174,7 +230,9 @@ final class IdentityDmlMaterializer {
                 identities.add( new IdentityField( field.getIndex(), flagIndex++, column.getIdentity(), field.getType().getPolyType() ) );
             }
         }
-        if ( identities.isEmpty() && !statement.isInsertRowCaptureRequested() ) {
+        // A graph view belongs to the read router. Evaluate its SELECT once before distributing rows to target placements.
+        boolean graphSource = containsGraphView( source );
+        if ( identities.isEmpty() && !statement.isInsertRowCaptureRequested() && !graphSource ) {
             return root;
         }
         if ( flagIndex != sourceFields.size() ) {
@@ -184,7 +242,7 @@ final class IdentityDmlMaterializer {
         Set<Long> nativeTemporalFields = nativeTemporalFields( table, statement );
         List<List<AssignmentInput>> assignmentInputs = new ArrayList<>();
         Optional<List<List<PolyValue>>> nativeRows = Optional.empty();
-        if ( identities.isEmpty() && !isScalarInsertSource( source )
+        if ( !graphSource && identities.isEmpty() && !isScalarInsertSource( source )
                 && statement.getQueryProcessor() instanceof AbstractQueryProcessor processor ) {
             nativeRows = processor.readNativeInsertSource( modify, table, parameterRowType, nativeTemporalFields );
         }
@@ -527,8 +585,23 @@ final class IdentityDmlMaterializer {
 
 
     private static List<AlgDataTypeField> insertPrimaryKey( LogicalTable table, Statement statement, List<AlgDataTypeField> fields ) {
+        if ( table.primaryKey == null ) {
+            return List.of();
+        }
         List<Long> key = statement.getTransaction().getSnapshot().rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds;
         return fields.stream().filter( field -> key.contains( field.getId() ) ).toList();
+    }
+
+
+    static List<Long> rowKey( LogicalTable table, LogicalRelSnapshot snapshot ) {
+        if ( table.primaryKey != null ) {
+            return snapshot.getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds;
+        }
+        // A nullable UNIQUE tuple cannot identify every row. Prefer a stable catalog key.
+        return Stream.concat( snapshot.getConstraints( table.id ).stream().filter( c -> c.type == ConstraintType.UNIQUE ).map( c -> c.key ),
+                        snapshot.getIndexes( table.id, true ).stream().map( index -> index.key ) )
+                .filter( key -> key.fieldIds.stream().noneMatch( id -> snapshot.getColumn( id ).orElseThrow().nullable ) )
+                .min( Comparator.naturalOrder() ).map( key -> key.fieldIds ).orElseGet( ImmutableList::of );
     }
 
 
@@ -569,8 +642,12 @@ final class IdentityDmlMaterializer {
         }
         List<List<PolyValue>> affectedRows = rows.stream().filter( row -> projectedFields.stream()
                 .anyMatch( field -> needsStoredValueReadback( field, row.get( field.getIndex() ) ) ) ).toList();
-        List<StoredValueBatch> batches = prepareStoredValueReadback( modify, table, statement, parameterRowType,
-                insertPrimaryKey( table, statement, fields ), projectedFields, affectedRows, false );
+        List<Long> key = rowKey( table, statement.getTransaction().getSnapshot().rel() );
+        if ( key.isEmpty() ) {
+            throw new GenericRuntimeException( "Reading back stored values in '%s' requires a primary key or a non-null unique key.", table.name );
+        }
+        List<AlgDataTypeField> keyFields = fields.stream().filter( field -> key.contains( field.getId() ) ).toList();
+        List<StoredValueBatch> batches = prepareStoredValueReadback( modify, table, statement, parameterRowType, keyFields, projectedFields, affectedRows, false );
         statement.setInsertedRowsReader( () -> readStoredValues( table, statement, parameterRowType, projectedFields, rows, batches ) );
     }
 
@@ -727,6 +804,12 @@ final class IdentityDmlMaterializer {
         List<List<PolyValue>> sourceRows = readRows( modify.getInput(), statement, parameterRowType, sourceInputs, null );
         statement.getDataContext().resetParameterValues();
 
+        List<Long> rowKey = containsGraphView( modify.getInput() )
+                ? graphMatchFields( modify, table, statement, parameterRowType, sourceRows ).stream().map( AlgDataTypeField::getId ).toList()
+                : rowKey( table, snapshot.rel() );
+        if ( rowKey.isEmpty() && !sourceRows.isEmpty() ) {
+            throw new GenericRuntimeException( "Identity update on '%s' requires a primary key or a non-null unique key.", table.name );
+        }
         List<List<Long>> generated = new ArrayList<>();
         for ( int i = 0; i < updateFields.size(); i++ ) {
             if ( modify.getSourceExpressions().get( i ).getKind() != Kind.DEFAULT ) {
@@ -740,8 +823,7 @@ final class IdentityDmlMaterializer {
             generated.add( sourceRows.isEmpty() ? List.of() : Catalog.getInstance().getIdentitySequences().reserve( column.getIdentity(), sourceRows.size() ) );
         }
 
-        List<Long> primaryKey = snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds;
-        Set<Long> predicates = new LinkedHashSet<>( primaryKey );
+        Set<Long> predicates = new LinkedHashSet<>( rowKey );
         PartitionProperty partition = snapshot.alloc().getPartitionProperty( table.id ).orElseThrow();
         if ( partition.isPartitioned && updateFields.stream().anyMatch( field -> field.getId() == partition.partitionColumnId ) ) {
             predicates.add( partition.partitionColumnId );
@@ -792,8 +874,8 @@ final class IdentityDmlMaterializer {
             }
             updates.add( updateOneRow( modify, table, targetFields, predicateFields, List.of(), noOpAssignments ) );
         } else {
-            List<AlgDataTypeField> primaryFields = targetFields.stream().filter( field -> primaryKey.contains( field.getId() ) ).toList();
-            validateUpdateKeys( modify, table, statement, parameterRowType, primaryFields, sourceRows, replacementRows );
+            List<AlgDataTypeField> keyFields = targetFields.stream().filter( field -> rowKey.contains( field.getId() ) ).toList();
+            validateUpdateKeys( modify, table, statement, parameterRowType, keyFields, sourceRows, replacementRows );
             if ( validateBeforeRouting ) {
                 validateBeforeRouting( root, modify, statement, parameterRowType, targetFields, updateFields, sourceRows, replacementRows );
             }
@@ -850,21 +932,42 @@ final class IdentityDmlMaterializer {
         List<List<PolyValue>> oldKeys = oldRows.stream().map( row -> primaryKey( row, keyFields ) ).toList();
         Set<List<PolyValue>> oldOwners = new HashSet<>( oldKeys );
         if ( oldOwners.size() != oldKeys.size() ) {
-            throw new GenericRuntimeException( "Identity update on '%s' requires a unique primary key for every matching row.", table.name );
+            throw new GenericRuntimeException( "Identity update on '%s' requires a unique key for every matching row.", table.name );
         }
 
         Set<List<PolyValue>> newKeys = new HashSet<>();
         for ( int i = 0; i < newRows.size(); i++ ) {
             List<PolyValue> newKey = primaryKey( newRows.get( i ), keyFields );
             if ( !newKeys.add( newKey ) || (!newKey.equals( oldKeys.get( i ) ) && oldOwners.contains( newKey )) ) {
-                throw new GenericRuntimeException( "Identity update on '%s' would reuse another row's primary key.", table.name );
+                throw new GenericRuntimeException( "Identity update on '%s' would reuse another row's key.", table.name );
             }
         }
 
-        // A declared primary key is not necessarily enforced by every Polypheny store.
-        // Read the relevant keys under the same lock to prove each write will target one row.
         Set<List<PolyValue>> candidates = new LinkedHashSet<>( oldKeys );
         candidates.addAll( newKeys );
+        if ( !ownersMatch( modify, table, statement, parameterRowType, keyFields, oldOwners, candidates ) ) {
+            throw new GenericRuntimeException( "Modification of '%s' could not identify each original row by its key.", table.name );
+        }
+    }
+
+
+    private static RexNode keyPredicate( AlgNode scan, List<AlgDataTypeField> fields, List<PolyValue> values ) {
+        RexBuilder rex = scan.getCluster().getRexBuilder();
+        List<RexNode> parts = new ArrayList<>();
+        for ( int i = 0; i < fields.size(); i++ ) {
+            AlgDataTypeField field = fields.get( i );
+            var ref = rex.makeInputRef( scan, field.getIndex() );
+            var value = toLiteral( values.get( i ), field );
+            parts.add( value.getValue() == null ? rex.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), ref )
+                    : rex.makeCall( OperatorRegistry.get( OperatorName.EQUALS ), ref, value ) );
+        }
+        return RexUtil.composeConjunction( rex, parts, false );
+    }
+
+
+    // A store can contain duplicate declared keys when unique constraint enforcement was disabled.
+    private static boolean ownersMatch( LogicalRelModify modify, LogicalTable table, Statement statement, AlgDataType parameterRowType,
+            List<AlgDataTypeField> keyFields, Set<List<PolyValue>> oldOwners, Set<List<PolyValue>> candidates ) {
         RexBuilder rex = modify.getCluster().getRexBuilder();
         AlgNode scan = LogicalRelScan.create( modify.getCluster(), table );
         List<RexNode> keyRefs = keyFields.stream().<RexNode>map( field -> rex.makeInputRef( scan, field.getIndex() ) ).toList();
@@ -873,14 +976,8 @@ final class IdentityDmlMaterializer {
         Set<List<PolyValue>> seen = new HashSet<>();
         int batchSize = 128;
         for ( int offset = 0; offset < checks.size(); offset += batchSize ) {
-            List<RexNode> alternatives = new ArrayList<>();
-            for ( List<PolyValue> key : checks.subList( offset, Math.min( offset + batchSize, checks.size() ) ) ) {
-                List<RexNode> parts = new ArrayList<>();
-                for ( int i = 0; i < keyFields.size(); i++ ) {
-                    parts.add( rex.makeCall( OperatorRegistry.get( OperatorName.EQUALS ), keyRefs.get( i ), toLiteral( key.get( i ), keyFields.get( i ) ) ) );
-                }
-                alternatives.add( RexUtil.composeConjunction( rex, parts, false ) );
-            }
+            List<RexNode> alternatives = checks.subList( offset, Math.min( offset + batchSize, checks.size() ) ).stream()
+                    .map( key -> keyPredicate( scan, keyFields, key ) ).toList();
             AlgNode filtered = LogicalRelFilter.create( scan, RexUtil.composeDisjunction( rex, alternatives, false ) );
             AlgNode projected = LogicalRelProject.create( filtered, keyRefs, keyNames );
             for ( List<PolyValue> row : readRows( projected, statement, parameterRowType ) ) {
@@ -889,13 +986,11 @@ final class IdentityDmlMaterializer {
                     key.add( toLiteral( row.get( i ), keyFields.get( i ) ).getValue() );
                 }
                 if ( !oldOwners.contains( key ) || !seen.add( key ) ) {
-                    throw new GenericRuntimeException( "Identity update on '%s' would reuse another row's primary key.", table.name );
+                    return false;
                 }
             }
         }
-        if ( !seen.equals( oldOwners ) ) {
-            throw new GenericRuntimeException( "Identity update on '%s' could not identify each original row by its primary key.", table.name );
-        }
+        return seen.equals( oldOwners );
     }
 
 

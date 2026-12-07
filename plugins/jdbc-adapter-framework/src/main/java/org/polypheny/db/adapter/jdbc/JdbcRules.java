@@ -1083,7 +1083,8 @@ public class JdbcRules {
 
         public static JdbcSort create( PolyAlgArgs args, List<AlgNode> children, AlgCluster cluster ) {
             Triple<AlgCollation, RexNode, RexNode> extracted = extractArgs( args );
-            return new JdbcSort( cluster, children.get( 0 ).getTraitSet(), children.get( 0 ), extracted.left, extracted.middle, extracted.right );
+            AlgNode input = children.get( 0 );
+            return new JdbcSort( cluster, input.getTraitSet().replace( extracted.left ), input, extracted.left, extracted.middle, extracted.right );
         }
 
 

@@ -116,7 +116,11 @@ public class Transformer extends AbstractAlgNode {
             case GRAPH -> GraphType.of();
             case RELATIONAL -> switch ( inModelTrait.dataModel() ) {
                 case DOCUMENT -> DocumentType.ofCrossRelational();
-                case GRAPH -> GraphType.ofRelational();
+                case GRAPH -> {
+                    // SQL graph projections expose either a node row or a directed edge row.
+                    AlgDataType edges = GraphType.ofRelationalEdges();
+                    yield inputs.get( 0 ).getTupleType().getFieldNames().equals( edges.getFieldNames() ) ? edges : GraphType.ofRelational();
+                }
                 case RELATIONAL -> throw new GenericRuntimeException( "Cannot transform from RELATIONAL to RELATIONAL." );
             };
         };

@@ -23,10 +23,17 @@ import lombok.Getter;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgVisitor;
 import org.polypheny.db.algebra.core.relational.RelAlg;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.catalog.entity.Entity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
+import org.polypheny.db.catalog.logistic.DataModel;
+import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.partition.properties.PartitionProperty;
+import org.polypheny.db.routing.RelationalGraphInputs;
 import org.polypheny.db.transaction.locking.Lockable.LockType;
 
 @Getter
@@ -43,23 +50,29 @@ public class AlgEntityLockablesExtractor extends AlgVisitor {
     @Override
     public void visit( AlgNode currentNode, int ordinal, AlgNode parentNode ) {
         super.visit( currentNode, ordinal, parentNode );
-        if ( currentNode.getEntity() == null ) {
+        Entity entity = currentNode.getEntity();
+        if ( entity == null ) {
+            return;
+        }
+        Snapshot snapshot = currentNode.getCluster().getSnapshot();
+        if ( currentNode instanceof LogicalLpgScan scan && entity instanceof SubstitutionGraph graph
+                && snapshot.getNamespace( graph.namespaceId ).orElseThrow().dataModel == DataModel.RELATIONAL ) {
+            LogicalLpgMatch match = parentNode instanceof LogicalLpgMatch m ? m : null;
+            boolean nodesOnly = scan.isNodesOnly() || (match != null && match.matchesOnlyNodes());
+            RelationalGraphInputs.tables( snapshot, graph, nodesOnly, match )
+                    .forEach( table -> LockableUtils.updateMapEntry( table, LockType.SHARED, result ) );
             return;
         }
         if ( currentNode instanceof RelAlg ) {
-            visitRelationalNode( currentNode );
-            return;
+            if ( entity instanceof SubstitutionGraph view ) {
+                // SQL node and edge views share the stored graph's lock with native graph readers and writers.
+                entity = snapshot.graph().getGraph( view.id ).orElseThrow();
+            } else if ( RuntimeConfig.FOREIGN_KEY_ENFORCEMENT.getBoolean() ) {
+                entity.unwrap( LogicalTable.class ).ifPresent( this::extractWriteConstraints );
+            }
         }
-        visitNonRelationalNode( currentNode );
-    }
-
-
-    private void visitRelationalNode( AlgNode currentNode ) {
         LockType lockType = currentNode.isDataModifying() ? LockType.EXCLUSIVE : LockType.SHARED;
-        if ( RuntimeConfig.FOREIGN_KEY_ENFORCEMENT.getBoolean() ) {
-            extractWriteConstraints( currentNode.getEntity().unwrapOrThrow( LogicalTable.class ) );
-        }
-        LockableUtils.updateMapEntry( currentNode.getEntity(), lockType, result );
+        LockableUtils.updateMapEntry( entity, lockType, result );
     }
 
 
@@ -75,12 +88,6 @@ public class AlgEntityLockablesExtractor extends AlgVisitor {
                 .forEach( entry -> {
                     LockableUtils.updateMapEntry( entry, LockType.SHARED, result );
                 } );
-    }
-
-
-    private void visitNonRelationalNode( AlgNode currentNode ) {
-        LockType lockType = currentNode.isDataModifying() ? LockType.EXCLUSIVE : LockType.SHARED;
-        LockableUtils.updateMapEntry( currentNode.getEntity(), lockType, result );
     }
 
 }

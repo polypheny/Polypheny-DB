@@ -21,11 +21,11 @@ import com.google.common.collect.ImmutableMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.Getter;
 import lombok.NonNull;
@@ -48,11 +48,7 @@ import org.polypheny.db.catalog.entity.allocation.AllocationColumn;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.logical.LogicalMaterializedView;
-import org.polypheny.db.catalog.entity.logical.LogicalTable;
-import org.polypheny.db.catalog.entity.logical.LogicalView;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
-import org.polypheny.db.catalog.logistic.EntityType;
-import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
@@ -84,13 +80,12 @@ public class MaterializedViewManagerImpl extends MaterializedViewManager {
     @Getter
     private final List<Long> intervalToUpdate;
 
-    final Map<PolyXid, Long> updateCandidates;
+    private final Map<PolyXid, Set<Long>> updateCandidates = new ConcurrentHashMap<>();
 
 
     public MaterializedViewManagerImpl( TransactionManager transactionManager ) {
         this.transactionManager = transactionManager;
         this.materializedInfo = new ConcurrentHashMap<>();
-        this.updateCandidates = new HashMap<>();
         this.intervalToUpdate = Collections.synchronizedList( new ArrayList<>() );
         registerFreshnessLoop();
     }
@@ -139,18 +134,6 @@ public class MaterializedViewManagerImpl extends MaterializedViewManager {
 
 
     /**
-     * Is used by materialized views with freshness update.
-     * Updates how many updates were carried out on the underlying tables
-     *
-     * @param materializedId id from materialized view
-     * @param updates number of updates
-     */
-    public synchronized void updateMaterializedUpdate( Long materializedId, int updates ) {
-        materializedInfo.get( materializedId ).setTimesUpdated( updates );
-    }
-
-
-    /**
      * Add materialized view to materializedInfo
      *
      * @param materializedId id from materialized view
@@ -162,73 +145,60 @@ public class MaterializedViewManagerImpl extends MaterializedViewManager {
     }
 
 
-    /**
-     * If a change is committed to the transactionId and the tableId are saved as potential interesting
-     * update candidates for materialized view with freshness updates
-     *
-     * @param transaction transaction of the commit
-     * @param entityIds entity that was changed
-     */
     @Override
     public void notifyModifiedEntities( Transaction transaction, Collection<Long> entityIds ) {
-        if ( entityIds.isEmpty() ) {
-            return;
-        }
-
         for ( long entityId : entityIds ) {
-            Optional<LogicalTable> tableOptional = Catalog.snapshot().rel().getTable( entityId );
-
-            if ( tableOptional.isEmpty() ) {
-                continue;
-            }
-
-            if ( !transaction.getSnapshot().rel().getConnectedViews( tableOptional.get().id ).isEmpty() ) {
-                updateCandidates.put( transaction.getXid(), tableOptional.get().id );
-            }
-        }
-
-
-    }
-
-
-    /**
-     * If a transaction is committed, it checks if it is connected to a materialized view
-     * with freshness update, if it is the materialized view is updated
-     *
-     * @param xid of committed transaction
-     */
-    @Override
-    public void updateCommittedXid( PolyXid xid ) {
-        if ( updateCandidates.containsKey( xid ) ) {
-            materializedUpdate( updateCandidates.remove( xid ) );
-        }
-    }
-
-
-    /**
-     * Checks if materialized view  with freshness update needs to be updated after a change on the underlying entity
-     *
-     * @param potentialInteresting id of underlying entity that was updated
-     */
-    public void materializedUpdate( long potentialInteresting ) {
-        Snapshot snapshot = Catalog.snapshot();
-        List<LogicalView> connectedViews = snapshot.rel().getConnectedViews( potentialInteresting );
-
-        for ( LogicalView view : connectedViews ) {
-            if ( view.entityType == EntityType.MATERIALIZED_VIEW ) {
-                MaterializedCriteria materializedCriteria = materializedInfo.get( view.id );
-                if ( materializedCriteria.getCriteriaType() == CriteriaType.UPDATE ) {
-                    int numberUpdated = materializedCriteria.getTimesUpdated();
-                    if ( numberUpdated == (materializedCriteria.getInterval() - 1) ) {
-                        isUpdatingMaterialized = true;
-                        prepareToUpdate( view.id );
-                        updateMaterializedUpdate( view.id, 0 );
-                        isUpdatingMaterialized = false;
-                    } else {
-                        updateMaterializedUpdate( view.id, numberUpdated + 1 );
-                    }
+            for ( var view : transaction.getSnapshot().rel().getConnectedViews( entityId ) ) {
+                if ( view instanceof LogicalMaterializedView mv && mv.materializedCriteria.getCriteriaType() == CriteriaType.UPDATE ) {
+                    updateCandidates.computeIfAbsent( transaction.getXid(), key -> ConcurrentHashMap.newKeySet() ).add( mv.id );
                 }
             }
+        }
+    }
+
+
+    @Override
+    public void discardRolledBackXid( PolyXid xid ) {
+        updateCandidates.remove( xid );
+    }
+
+
+    @Override
+    public void updateCommittedXid( PolyXid xid ) {
+        Set<Long> views = updateCandidates.remove( xid );
+        if ( views != null ) {
+            views.forEach( viewId -> refreshAfterUpdate( viewId, xid ) );
+        }
+    }
+
+
+    private void refreshAfterUpdate( long viewId, PolyXid xid ) {
+        MaterializedCriteria criteria = materializedInfo.get( viewId );
+        if ( criteria == null || criteria.getCriteriaType() != CriteriaType.UPDATE ) {
+            return;
+        }
+        // Count each committed transaction once. The refresh acquires database locks, so
+        // release this monitor before refreshing or interacting with catalog operations.
+        synchronized ( criteria ) {
+            int updates = criteria.getTimesUpdated() + 1;
+            if ( updates < criteria.getInterval() ) {
+                criteria.setTimesUpdated( updates );
+                return;
+            }
+            criteria.setTimesUpdated( 0 );
+        }
+        isUpdatingMaterialized = true;
+        try {
+            prepareToUpdate( viewId );
+        } catch ( RuntimeException failure ) {
+            synchronized ( criteria ) {
+                criteria.setTimesUpdated( criteria.getInterval() - 1 );
+            }
+            // Adapter writes are already durable. Refresh the other views and retry this
+            // view on the next transaction that changes one of its sources.
+            log.error( "Could not refresh materialized view {} after committed transaction {}", viewId, xid, failure );
+        } finally {
+            isUpdatingMaterialized = false;
         }
     }
 
@@ -274,7 +244,10 @@ public class MaterializedViewManagerImpl extends MaterializedViewManager {
      */
     public void prepareToUpdate( long materializedId ) {
         Catalog catalog = Catalog.getInstance();
-        LogicalTable entity = catalog.getSnapshot().getLogicalEntity( materializedId ).flatMap( e -> e.unwrap( LogicalTable.class ) ).orElseThrow();
+        var entity = catalog.getSnapshot().rel().getTable( materializedId );
+        if ( entity.isEmpty() ) {
+            return;
+        }
 
         Transaction transaction = getTransactionManager().startTransaction(
                 Catalog.defaultUserId,
@@ -282,7 +255,7 @@ public class MaterializedViewManagerImpl extends MaterializedViewManager {
                 "Materialized View" );
 
         try {
-            Lockable lmvLockable = LockablesRegistry.INSTANCE.getOrCreateLockable( entity );
+            Lockable lmvLockable = LockablesRegistry.INSTANCE.getOrCreateLockable( entity.orElseThrow() );
             transaction.acquireLockable( lmvLockable, LockType.EXCLUSIVE );
             transaction.acquireCatalogWriteLock();
             if ( transaction.getSnapshot().rel().getTable( materializedId ).isEmpty() ) {

@@ -29,6 +29,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.enumerable.EnumerableAggregate;
 import org.polypheny.db.algebra.enumerable.EnumerableCalc;
+import org.polypheny.db.algebra.enumerable.EnumerableEdgeEndpoints;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableInterpreter;
 import org.polypheny.db.algebra.enumerable.EnumerableIntersect;
@@ -40,6 +41,7 @@ import org.polypheny.db.algebra.enumerable.EnumerableMinus;
 import org.polypheny.db.algebra.enumerable.EnumerableProject;
 import org.polypheny.db.algebra.enumerable.EnumerableSemiJoin;
 import org.polypheny.db.algebra.enumerable.EnumerableSort;
+import org.polypheny.db.algebra.enumerable.EnumerableForeignKeyGraph;
 import org.polypheny.db.algebra.enumerable.EnumerableTransformer;
 import org.polypheny.db.algebra.enumerable.EnumerableUnion;
 import org.polypheny.db.algebra.enumerable.EnumerableValues;
@@ -50,6 +52,7 @@ import org.polypheny.db.algebra.enumerable.lpg.EnumerableLpgMatch;
 import org.polypheny.db.algebra.enumerable.lpg.EnumerableLpgUnion;
 import org.polypheny.db.algebra.fun.AggFunction;
 import org.polypheny.db.algebra.logical.common.LogicalBatchIterator;
+import org.polypheny.db.algebra.logical.common.LogicalForeignKeyGraph;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentAggregate;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
@@ -71,6 +74,7 @@ import org.polypheny.db.algebra.logical.lpg.LogicalLpgTransformer;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgUnion;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgUnwind;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgValues;
+import org.polypheny.db.algebra.logical.relational.LogicalEdgeEndpointScan;
 import org.polypheny.db.algebra.logical.relational.LogicalCalc;
 import org.polypheny.db.algebra.logical.relational.LogicalModifyCollect;
 import org.polypheny.db.algebra.logical.relational.LogicalRelAggregate;
@@ -136,6 +140,13 @@ public class PolyAlgRegistry {
                 .creator( LogicalRelScan::create ).model( DataModel.RELATIONAL )
                 .opName( "REL_SCAN" ).opAlias( "SCAN" ).numInputs( 0 ).opTags( logAllTags )
                 .param( Parameter.builder().name( "entity" ).alias( "table" ).type( ParamType.ENTITY ).build() )
+                .build() );
+        declarations.put( LogicalEdgeEndpointScan.class, PolyAlgDeclaration.builder()
+                .creator( LogicalEdgeEndpointScan::create ).model( DataModel.RELATIONAL )
+                .opName( "REL_EDGE_ENDPOINT_SCAN" ).numInputs( 0 ).opTags( logAllTags )
+                .param( Parameter.builder().name( "entity" ).type( ParamType.ENTITY ).build() )
+                .param( Parameter.builder().name( "sourceLabel" ).tag( ParamTag.QUOTED_STRING ).type( ParamType.STRING ).build() )
+                .param( Parameter.builder().name( "targetLabel" ).tag( ParamTag.QUOTED_STRING ).type( ParamType.STRING ).build() )
                 .build() );
         declarations.put( LogicalRelViewScan.class, PolyAlgDeclaration.builder()
                 .creator( LogicalRelViewScan::create ).model( DataModel.RELATIONAL )
@@ -387,6 +398,13 @@ public class PolyAlgRegistry {
                 .creator( LogicalBatchIterator::create ).model( null )
                 .opName( "BATCH_ITERATOR" ).opAlias( "BATCH" ).numInputs( 1 ).opTags( logAllProTags )
                 .build() );
+        declarations.put( LogicalForeignKeyGraph.class, PolyAlgDeclaration.builder()
+                .creator( LogicalForeignKeyGraph::create ).model( DataModel.GRAPH )
+                .opName( "FOREIGN_KEY_GRAPH" ).numInputs( -1 ).opTags( ImmutableList.of( OperatorTag.ALLOCATION, OperatorTag.ADVANCED ) )
+                .param( Parameter.builder().name( "namespace" ).type( ParamType.STRING ).tag( ParamTag.QUOTED_STRING ).build() )
+                .param( Parameter.builder().name( "names" ).type( ParamType.STRING ).tag( ParamTag.QUOTED_STRING ).multiValued( 1 ).build() )
+                .param( Parameter.builder().name( "nodesOnly" ).type( ParamType.BOOLEAN ).defaultValue( BooleanArg.FALSE ).build() )
+                .build() );
         declarations.put( LogicalTransformer.class, PolyAlgDeclaration.builder()
                 .creator( LogicalTransformer::create ).model( null )
                 .opName( "TRANSFORMER" ).numInputs( -1 ).opTags( ImmutableList.of( OperatorTag.ALLOCATION, OperatorTag.ADVANCED ) )
@@ -424,6 +442,12 @@ public class PolyAlgRegistry {
                 .opName( "E_CALC" ).convention( c ).numInputs( 1 ).opTags( physTags )
                 .params( getParams( LogicalCalc.class ) )
                 .param( Parameter.builder().name( "outModel" ).type( ParamType.STRING ).defaultValue( StringArg.NULL ).build() )
+                .build() );
+        declarations.put( EnumerableEdgeEndpoints.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableEdgeEndpoints::create ).model( DataModel.RELATIONAL )
+                .opName( "E_EDGE_ENDPOINTS" ).convention( c ).numInputs( 1 ).opTags( physTags )
+                .param( Parameter.builder().name( "sourceLabel" ).tag( ParamTag.QUOTED_STRING ).type( ParamType.STRING ).build() )
+                .param( Parameter.builder().name( "targetLabel" ).tag( ParamTag.QUOTED_STRING ).type( ParamType.STRING ).build() )
                 .build() );
         declarations.put( EnumerableBatchLookupJoin.class, PolyAlgDeclaration.builder()
                 .creator( EnumerableBatchLookupJoin::create ).model( DataModel.RELATIONAL )
@@ -482,6 +506,10 @@ public class PolyAlgRegistry {
                 .param( Parameter.builder().name( "limit" ).alias( "fetch" ).type( ParamType.REX ).simpleType( SimpleType.REX_UINT ).defaultValue( RexArg.NULL ).build() )
                 .param( Parameter.builder().name( "offset" ).type( ParamType.REX ).simpleType( SimpleType.HIDDEN ).defaultValue( RexArg.NULL ).build() )
                 .build() );
+        declarations.put( EnumerableForeignKeyGraph.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableForeignKeyGraph::create ).model( DataModel.GRAPH )
+                .opName( "E_FOREIGN_KEY_GRAPH" ).convention( c ).numInputs( -1 ).opTags( physTags )
+                .params( getParams( LogicalForeignKeyGraph.class ) ).build() );
         declarations.put( EnumerableTransformer.class, PolyAlgDeclaration.builder()
                 .creator( EnumerableTransformer::create ).model( null )
                 .opName( "E_TRANSFORMER" ).convention( c ).numInputs( -1 ).opTags( physTags )

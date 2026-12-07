@@ -36,6 +36,8 @@ import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.Entity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.EdgeTable;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgOptCost;
@@ -108,9 +110,14 @@ public abstract class RelScan<E extends Entity> extends Scan<E> implements RelAl
 
     @Override
     public AlgWriter explainTerms( AlgWriter pw ) {
-        return super.explainTerms( pw )
-                .item( "table", entity.id )
-                .item( "layer", entity.getLayer() );
+        AlgWriter writer = super.explainTerms( pw ).item( "table", entity.id ).item( "layer", entity.getLayer() );
+        if ( entity instanceof EdgeTable edges ) {
+            return writer.item( "edgeEndpoints", List.of( edges.sourceLabel, edges.targetLabel ) );
+        }
+        if ( entity instanceof SubstitutionGraph nodes ) {
+            return writer.item( "nodeLabels", nodes.names );
+        }
+        return writer;
     }
 
 

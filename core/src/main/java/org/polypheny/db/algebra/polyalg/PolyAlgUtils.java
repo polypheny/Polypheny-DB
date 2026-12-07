@@ -23,11 +23,13 @@ import com.google.common.collect.ImmutableList;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.NotImplementedException;
 import org.polypheny.db.algebra.AlgNode;
@@ -61,6 +63,7 @@ import org.polypheny.db.rex.RexTableIndexRef;
 import org.polypheny.db.rex.RexVisitor;
 import org.polypheny.db.rex.RexWindow;
 import org.polypheny.db.rex.RexWindowBound;
+import org.polypheny.db.type.PathType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
@@ -80,7 +83,11 @@ import org.polypheny.db.util.ValidatorUtil;
 public class PolyAlgUtils {
 
     public static final String ELEMENT_REF_PREFIX = "$elem";
+    public static final String INPUT_REF = "INPUT_REF";
+    private static final EnumSet<OperatorName> TYPED_SCALAR_CALLS = EnumSet.of(
+            OperatorName.CYPHER_EXTRACT_ID, OperatorName.CYPHER_TYPE, OperatorName.CYPHER_EXTRACT_PROPERTIES, OperatorName.TO_JSON );
     private static final Pattern CAST_PATTERN;
+    private static final Pattern BARE_GRAPH_LABEL = Pattern.compile( "[A-Za-z_][A-Za-z_0-9]*" );
 
 
     static {
@@ -314,12 +321,21 @@ public class PolyAlgUtils {
 
         @Override
         public String visitIndexRef( RexIndexRef inputRef ) {
-            return sanitizeIdentifier( names.get( inputRef.getIndex() ) );
+            int index = inputRef.getIndex();
+            String name = names.get( index );
+            // Physical joins can expose the same name on both inputs without an auxiliary rename.
+            return names.indexOf( name ) == index ? sanitizeIdentifier( name ) : INPUT_REF + "(" + index + ")";
         }
 
 
         @Override
         public String visitLocalRef( RexLocalRef localRef ) {
+            if ( localRef.getType() instanceof PathType path ) {
+                String fields = path.getFields().stream()
+                        .map( f -> PolyString.of( f.getName() ).toQuotedJson() + ":" + f.getType() + (f.getType().isNullable() ? "" : " NOT NULL") )
+                        .collect( Collectors.joining( ", " ) );
+                return RexLocalRef.PREFIX + localRef.getIndex() + ":Path(" + fields + ")" + (path.isNullable() ? "" : " NOT NULL");
+            }
             String type = localRef.getType().toString();
             if ( type.contains( "[" ) ) {
                 // DocumentTypes should probably be handled better
@@ -352,6 +368,10 @@ public class PolyAlgUtils {
                     sb.append( call.type.getFullTypeString() );
                 }
                 sb.append( ")" );
+            }
+            // Cross-model projections specialize these scalar return types to the exposed schema.
+            if ( TYPED_SCALAR_CALLS.contains( call.op.getOperatorName() ) ) {
+                sb.append( ":" ).append( call.type.getFullTypeString() );
             }
             return sb.toString();
         }
@@ -646,7 +666,9 @@ public class PolyAlgUtils {
 
         private String visitGraphLabelProps( PolyList<PolyString> lbls, PolyDictionary props, PolyString varName ) {
             String name = (varName == null || varName.isNull()) ? "" : varName.toString();
-            String labels = String.join( ":", lbls.stream().map( PolyString::toString ).toList() );
+            String labels = lbls.stream()
+                    .map( label -> BARE_GRAPH_LABEL.matcher( label.value ).matches() ? label.value : label.toQuotedJson() )
+                    .collect( Collectors.joining( ":" ) );
             String properties = visitPolyDictionary( props );
             if ( properties.equals( "{}" ) ) {
                 properties = "";

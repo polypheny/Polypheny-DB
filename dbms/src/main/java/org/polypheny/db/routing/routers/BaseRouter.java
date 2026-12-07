@@ -42,9 +42,11 @@ import org.polypheny.db.algebra.core.common.Scan;
 import org.polypheny.db.algebra.core.document.DocumentScan;
 import org.polypheny.db.algebra.core.document.DocumentValues;
 import org.polypheny.db.algebra.core.lpg.LpgAlg;
+import org.polypheny.db.algebra.logical.common.LogicalForeignKeyGraph;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelUnion;
 import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
@@ -77,6 +79,7 @@ import org.polypheny.db.routing.ColumnDistribution;
 import org.polypheny.db.routing.ColumnDistribution.FullPartition;
 import org.polypheny.db.routing.ColumnDistribution.PartialPartition;
 import org.polypheny.db.routing.ColumnDistribution.RoutedDistribution;
+import org.polypheny.db.routing.RelationalGraphInputs;
 import org.polypheny.db.routing.Router;
 import org.polypheny.db.routing.RoutingContext;
 import org.polypheny.db.schema.trait.ModelTrait;
@@ -344,6 +347,11 @@ public abstract class BaseRouter implements Router {
 
 
     protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties, @Nullable PolyNode partitionPattern ) {
+        return handleGraphScan( alg, statement, targetAlloc, excludedPlacements, properties, partitionPattern, null );
+    }
+
+
+    protected AlgNode handleGraphScan( LogicalLpgScan alg, Statement statement, @Nullable AllocationEntity targetAlloc, @Nullable List<Long> excludedPlacements, Set<String> properties, @Nullable PolyNode partitionPattern, @Nullable LogicalLpgMatch match ) {
         Snapshot snapshot = statement.getTransaction().getSnapshot();
 
         LogicalNamespace namespace = snapshot.getNamespace( alg.entity.namespaceId ).orElseThrow();
@@ -372,7 +380,7 @@ public abstract class BaseRouter implements Router {
 
         // cross-modal?
         if ( namespace.dataModel == DataModel.DOCUMENT || namespace.dataModel == DataModel.RELATIONAL ) {
-            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties, partitionPattern );
+            return handleGraphCrossModel( alg, statement, graph, namespace, snapshot, properties, partitionPattern, match );
         }
 
         throw new GenericRuntimeException( "Error while routing graph query." );
@@ -382,39 +390,38 @@ public abstract class BaseRouter implements Router {
 
 
     @NotNull
-    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties, @Nullable PolyNode partitionPattern ) {
+    private LogicalTransformer handleGraphCrossModel( LogicalLpgScan alg, Statement statement, LogicalGraph graph, LogicalNamespace namespace, Snapshot snapshot, Set<String> properties, @Nullable PolyNode partitionPattern, @Nullable LogicalLpgMatch match ) {
         if ( graph.unwrap( SubstitutionGraph.class ).isEmpty() ) {
             throw new GenericRuntimeException( "Error while routing cross-model graph query." );
         }
         SubstitutionGraph substitutionGraph = graph.unwrap( SubstitutionGraph.class ).get();
         List<Pair<String, AlgNode>> scans = new ArrayList<>();
-        List<PolyString> names = substitutionGraph.names;
-        if ( names.isEmpty() ) {
-            // no label means all entites
-            names = namespace.dataModel == DataModel.DOCUMENT ? snapshot.doc().getCollections( graph.namespaceId, null ).stream().map( c -> new PolyString( c.name ) ).toList() : snapshot.rel().getTables( graph.namespaceId, null ).stream().map( t -> new PolyString( t.name ) ).toList();
-        }
-
-        for ( PolyString name : names ) {
-            if ( namespace.dataModel == DataModel.DOCUMENT ) {
-                snapshot.doc().getCollection( graph.id, name.value ).ifPresent( c -> {
-                    RoutedAlgBuilder algBuilder = RoutedAlgBuilder.create( statement, alg.getCluster() );
-                    AlgNode scan = algBuilder.documentScan( c ).build();
-                    routeDocument( algBuilder, scan, statement );
-                    scans.add( Pair.of( name.value, algBuilder.build() ) );
-                } );
-            } else if ( namespace.dataModel == DataModel.RELATIONAL ) {
-                snapshot.rel().getTable( graph.namespaceId, name.value ).ifPresent( table -> {
-                    List<Long> columnIds = graphTableColumns( table, properties, snapshot );
-                    List<Long> partitionIds = HashPartitionPruning.matchingPartition( table, name, partitionPattern, columnIds.size(), statement )
-                            .map( List::of )
-                            .orElseGet( () -> snapshot.alloc().getPartitionsFromLogical( table.id ).stream().map( partition -> partition.id ).toList() );
-                    ColumnDistribution distribution = new ColumnDistribution( table.id, columnIds, partitionIds, partitionIds, List.of(), snapshot );
-                    AlgNode scan = buildJoinedScan( distribution, new RoutingContext( alg.getCluster(), statement, null ) );
-                    scans.add( Pair.of( name.value, scan ) );
-                } );
+        if ( namespace.dataModel == DataModel.RELATIONAL ) {
+            for ( LogicalTable table : RelationalGraphInputs.tables( snapshot, substitutionGraph, alg.isNodesOnly(), match ) ) {
+                List<Long> columnIds = graphTableColumns( table, properties, snapshot );
+                // Reconstruct a keyless table from the entire input.
+                PolyNode prunablePattern = table.primaryKey == null ? null : partitionPattern;
+                List<Long> partitionIds = HashPartitionPruning.matchingPartition( table, PolyString.of( table.name ), prunablePattern, columnIds.size(), statement )
+                        .map( List::of )
+                        .orElseGet( () -> snapshot.alloc().getPartitionsFromLogical( table.id ).stream().map( partition -> partition.id ).toList() );
+                ColumnDistribution distribution = new ColumnDistribution( table.id, columnIds, partitionIds, partitionIds, List.of(), snapshot );
+                AlgNode scan = buildJoinedScan( distribution, new RoutingContext( alg.getCluster(), statement, null ) );
+                scans.add( Pair.of( table.name, scan ) );
             }
+            return new LogicalForeignKeyGraph( alg.getCluster(), alg.getTraitSet(), Pair.right( scans ), Pair.left( scans ), namespace.name, alg.isNodesOnly() );
         }
 
+        List<PolyString> names = substitutionGraph.names.isEmpty()
+                ? snapshot.doc().getCollections( graph.namespaceId, null ).stream().map( c -> PolyString.of( c.name ) ).toList()
+                : substitutionGraph.names;
+        for ( PolyString name : names.stream().distinct().toList() ) {
+            snapshot.doc().getCollection( graph.id, name.value ).ifPresent( collection -> {
+                RoutedAlgBuilder algBuilder = RoutedAlgBuilder.create( statement, alg.getCluster() );
+                AlgNode scan = algBuilder.documentScan( collection ).build();
+                routeDocument( algBuilder, scan, statement );
+                scans.add( Pair.of( name.value, algBuilder.build() ) );
+            } );
+        }
         return new LogicalTransformer( alg.getCluster(), alg.getTraitSet(), Pair.right( scans ), Pair.left( scans ), namespace.dataModel.getModelTrait(), ModelTrait.GRAPH, GraphType.of(), true );
     }
 

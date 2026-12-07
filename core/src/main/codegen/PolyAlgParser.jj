@@ -42,6 +42,7 @@ import org.polypheny.db.type.entity.graph.PolyEdge;
 import org.polypheny.db.type.entity.graph.PolyEdge.EdgeDirection;
 import org.polypheny.db.type.entity.graph.PolyPath;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
+import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Quadruple;
 import java.util.Arrays;
 import java.util.List;
@@ -441,11 +442,25 @@ PolyValue GraphPropertyValue() :
     | t = <QUOTED> {return new PolyString(t.image.substring(1, t.image.length() - 1));}
 }
 
+// After a label separator, a bare keyword names a label just as an identifier does.
+PolyString GraphLabel() :
+{
+    Token t;
+}
+{
+      ( t = <IDENTIFIER> | t = <AS> | t = <BOOL> | t = <NULL> | t = <ARRAY>
+        | t = <DIR> | t = <NULL_DIR> | t = <FILTER> | t = <APPROX> | t = <OVER>
+        | t = <POLY_NODE> | t = <POLY_PATH> | t = <POLY_EDGE> | t = <POLY_LIST> | t = <POLY_DOC> )
+        {return PolyString.of(t.image);}
+    | t = <QUOTED> {return PolyString.of(BsonArray.parse("[" + t.image + "]").get(0).asString().getValue());}
+}
+
 PolyValue PolyNode() :
 {
     Token t;
     Map<PolyString, PolyValue> properties = new HashMap<>();
     PolyString name = null;
+    PolyString label;
     List<PolyString> labels = new ArrayList<>();
 }
 {
@@ -453,7 +468,7 @@ PolyValue PolyNode() :
         [t = <IDENTIFIER> {name = new PolyString( t.image );}]
 
         (<COLON>
-            t = <IDENTIFIER> {labels.add(new PolyString( t.image ));}
+            label = GraphLabel() {labels.add(label);}
         )*
 
         [GraphProperties(properties)]
@@ -485,6 +500,7 @@ Quadruple<PolyDictionary, List<PolyString>, PolyString, EdgeDirection> PolyEdge(
     Token t;
     Map<PolyString, PolyValue> properties = new HashMap<>();
     PolyString name = null;
+    PolyString label;
     List<PolyString> labels = new ArrayList<>();
     EdgeDirection dir = EdgeDirection.NONE;
 }
@@ -496,7 +512,7 @@ Quadruple<PolyDictionary, List<PolyString>, PolyString, EdgeDirection> PolyEdge(
             [t = <IDENTIFIER> {name = new PolyString( t.image );}]
 
             (<COLON>
-                t = <IDENTIFIER> {labels.add(new PolyString( t.image ));}
+                label = GraphLabel() {labels.add(label);}
             )*
 
             [GraphProperties(properties)]
@@ -582,19 +598,39 @@ String DocumentStr() :
 
 PolyAlgDataType DataType() :
 {
-    String type;
     Token t;
+    String type;
     List<Integer> args = new ArrayList<>();
+    List<Pair<String, PolyAlgDataType>> fields = null;
+    Pair<String, PolyAlgDataType> field;
     boolean nullable = true;
     boolean isArray = false;
 }
 {
     t = <IDENTIFIER> {type = t.image;} [<LPAR>
-        t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));} (<SEP> t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));})*
+        (
+            t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));} (<SEP> t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));})*
+            |
+            {fields = new ArrayList<>();}
+            [field = PathTypeField() {fields.add(field);} (<SEP> field = PathTypeField() {fields.add(field);})*]
+        )
     <RPAR>]
     [<ARRAY> {isArray = true;}]
     [<NULL> | <NOT_NULL> {nullable = false;} ]
-    {return new PolyAlgDataType(type, args, nullable, isArray, getPos());}
+    {return new PolyAlgDataType(type, args, fields, nullable, isArray, getPos());}
+}
+
+Pair<String, PolyAlgDataType> PathTypeField() :
+{
+    Token t;
+    String name;
+    PolyAlgDataType type;
+}
+{
+    (t = <IDENTIFIER> {name = t.image;}
+     | t = <QUOTED> {name = org.bson.BsonArray.parse("[" + t.image + "]").get(0).asString().getValue();})
+    <COLON> type = DataType()
+    {return Pair.of(name, type);}
 }
 
 String UUID() :

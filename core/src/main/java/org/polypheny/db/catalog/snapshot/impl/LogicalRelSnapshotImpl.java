@@ -18,6 +18,7 @@ package org.polypheny.db.catalog.snapshot.impl;
 
 import com.google.common.collect.ImmutableMap;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -78,7 +79,7 @@ public class LogicalRelSnapshotImpl implements LogicalRelSnapshot {
 
     ImmutableMap<Long, List<LogicalKey>> tableKeys;
 
-    ImmutableMap<long[], LogicalKey> columnsKeys;
+    ImmutableMap<List<Long>, LogicalKey> columnsKeys;
 
     ImmutableMap<Long, LogicalIndex> index;
 
@@ -235,10 +236,10 @@ public class LogicalRelSnapshotImpl implements LogicalRelSnapshot {
     }
 
 
-    private ImmutableMap<long[], LogicalKey> buildColumnsKey() {
-        Map<long[], LogicalKey> map = keys.entrySet().stream().collect( Collectors.toMap( e -> e.getValue().fieldIds.stream().mapToLong( c -> c ).toArray(), Entry::getValue, getDuplicateError() ) );
-
-        return ImmutableMap.copyOf( map );
+    private ImmutableMap<List<Long>, LogicalKey> buildColumnsKey() {
+        // Distinct constraints may share a column list. Keep the oldest key for this singular lookup.
+        return ImmutableMap.copyOf( keys.values().stream().collect( Collectors.toMap(
+                key -> key.fieldIds, key -> key, ( first, second ) -> first.id < second.id ? first : second ) ) );
     }
 
 
@@ -545,13 +546,13 @@ public class LogicalRelSnapshotImpl implements LogicalRelSnapshot {
 
     @Override
     public List<LogicalView> getConnectedViews( long id ) {
-        return connectedViews.get( id );
+        return connectedViews.getOrDefault( id, List.of() );
     }
 
 
     @Override
     public @NotNull Optional<LogicalKey> getKeys( long[] columnIds ) {
-        return Optional.ofNullable( columnsKeys.get( columnIds ) );
+        return Optional.ofNullable( columnsKeys.get( Arrays.stream( columnIds ).boxed().toList() ) );
     }
 
 

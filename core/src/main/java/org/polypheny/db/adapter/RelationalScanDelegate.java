@@ -20,6 +20,8 @@ import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.core.JoinAlgType;
+import org.polypheny.db.algebra.enumerable.EnumerableEdgeEndpoints;
 import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
 import org.polypheny.db.catalog.entity.allocation.AllocationGraph;
@@ -50,6 +52,36 @@ public class RelationalScanDelegate implements Scannable {
     @Override
     public AlgNode getGraphNodeScan( long allocId, AlgBuilder builder ) {
         return Scannable.getGraphScanSubstitute( scannable, allocId, builder, true );
+    }
+
+
+    @Override
+    public boolean supportsGraphEdgeScan( String sourceLabel, String targetLabel ) {
+        // "$" marks unlabeled nodes in the relational encoding and is hidden by the graph constructor.
+        return !sourceLabel.equals( "$" ) && !targetLabel.equals( "$" );
+    }
+
+
+    @Override
+    public AlgNode getGraphEdgeScan( long allocId, String sourceLabel, String targetLabel, AlgBuilder builder ) {
+        List<PhysicalEntity> tables = catalog.getPhysicalsFromAllocs( allocId );
+        PhysicalEntity nodeLabels = tables.get( 0 );
+        builder.relScan( tables.get( 2 ) ); // (edge ID, type, source ID, target ID), one row per edge
+        joinEndpoint( builder, nodeLabels, sourceLabel, 2 );
+        joinEndpoint( builder, nodeLabels, targetLabel, 3 );
+
+        // A store's collation can match similar labels. Pass both original labels to the coordinator.
+        builder.project( List.of( builder.field( 2 ), builder.field( 3 ), builder.field( 1 ), builder.field( 0 ), builder.field( 5 ), builder.field( 7 ) ),
+                List.of( "src", "tgt", "label", "_id", "sourceLabel", "targetLabel" ) );
+        return EnumerableEdgeEndpoints.create( builder.build(), sourceLabel, targetLabel );
+    }
+
+
+    private static void joinEndpoint( AlgBuilder builder, PhysicalEntity nodes, String label, int endpoint ) {
+        builder.relScan( nodes );
+        builder.filter( builder.equals( builder.field( 1 ), builder.literal( label ) ) );
+        // (id, label) is the key of the node-label table. Multilabeled nodes cannot multiply an edge.
+        builder.join( JoinAlgType.INNER, builder.equals( builder.field( 2, 0, endpoint ), builder.field( 2, 1, 0 ) ) );
     }
 
 

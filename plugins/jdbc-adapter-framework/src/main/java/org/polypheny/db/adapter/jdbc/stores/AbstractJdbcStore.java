@@ -184,7 +184,9 @@ public abstract class AbstractJdbcStore extends DataStore<RelAdapterCatalog> imp
 
     @Override
     public void updateNamespace( String name, long id ) {
-        if ( adapterCatalog.getNamespace( id ) == null ) {
+        if ( adapterCatalog.getNamespace( id ) instanceof JdbcSchema schema ) {
+            currentJdbcSchema = schema;
+        } else {
             currentJdbcSchema = JdbcSchema.create( id, getDefaultPhysicalSchemaName(), connectionFactory, dialect, this );
             adapterCatalog.addNamespace( id, currentJdbcSchema );
         }

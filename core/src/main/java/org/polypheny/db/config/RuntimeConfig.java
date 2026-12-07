@@ -152,6 +152,13 @@ public enum RuntimeConfig {
             ConfigType.BOOLEAN,
             "planningGroup" ),
 
+    CROSS_MODEL_DIRECT_EDGE_SCAN(
+            "runtime/crossModelDirectEdgeScan",
+            "Use relational endpoint and label scans for graph edge tables when the query does not read edge properties.",
+            true,
+            ConfigType.BOOLEAN,
+            "planningGroup" ),
+
     CROSS_MODEL_PRUNE_TABLE_COLUMNS(
             "runtime/crossModelPruneTableColumns",
             "Route Cypher projections of table-backed node properties to the required column fragments.",

@@ -22,6 +22,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgShuttle;
 import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.core.lpg.LpgMatch;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
 import org.polypheny.db.algebra.polyalg.arguments.ListArg;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
@@ -29,7 +30,9 @@ import org.polypheny.db.algebra.polyalg.arguments.RexArg;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexCall;
+import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.graph.PolyPath;
 
 
 public class LogicalLpgMatch extends LpgMatch {
@@ -49,6 +52,20 @@ public class LogicalLpgMatch extends LpgMatch {
     public LogicalLpgMatch( AlgCluster cluster, AlgTraitSet traits, AlgNode input, List<RexCall> matches, List<PolyString> names, boolean enumerableOnly ) {
         super( cluster, traits, input, matches, names );
         this.enumerableOnly = enumerableOnly;
+    }
+
+
+    public boolean matchesOnlyNodes() {
+        return matches.stream().allMatch( call -> call.op.getOperatorName() == OperatorName.CYPHER_NODE_MATCH
+                || call.op.getOperatorName() == OperatorName.CYPHER_NODE_EXTRACT );
+    }
+
+
+    /** Every candidate contains an edge, so isolated nodes cannot contribute. */
+    public boolean requiresIncidentNodes() {
+        return matches.stream().allMatch( call -> call.op.getOperatorName() == OperatorName.CYPHER_PATH_MATCH && call.operands.size() == 2
+                && call.operands.get( 1 ) instanceof RexLiteral literal && literal.value instanceof PolyPath path
+                && path.getEdges().stream().anyMatch( edge -> edge.getMinLength() > 0 ) );
     }
 
 

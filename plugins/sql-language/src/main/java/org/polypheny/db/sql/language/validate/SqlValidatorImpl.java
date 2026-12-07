@@ -72,6 +72,8 @@ import org.polypheny.db.algebra.type.AlgRecordType;
 import org.polypheny.db.algebra.type.DynamicRecordType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.Entity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.EdgeTable;
 import org.polypheny.db.catalog.entity.logical.IdentityColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
@@ -1084,6 +1086,9 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
                 validatingSqlMerge = true;
             }
             final Kind kind = call.getKind();
+            if ( call.isA( Kind.DML ) ) {
+                rejectEdgeTableModification( call );
+            }
             final List<Node> operands = call.getOperandList();
             for ( int i = 0; i < operands.size(); i++ ) {
                 Node operand = operands.get( i );
@@ -1256,6 +1261,26 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
             }
         }
         return node;
+    }
+
+
+    /** DML rewrites can turn the target into an unqualified source scan or require a LogicalTable. */
+    private void rejectEdgeTableModification( SqlCall call ) {
+        SqlNode target = switch ( call.getKind() ) {
+            case INSERT -> ((SqlInsert) call).getTargetTable();
+            case DELETE -> ((SqlDelete) call).getTargetTable();
+            case UPDATE -> ((SqlUpdate) call).getTargetTable();
+            case MERGE -> ((SqlMerge) call).getTargetTable();
+            default -> null;
+        };
+        if ( target instanceof SqlIdentifier id && id.names.size() >= 2 ) {
+            boolean endpointPair = id.names.size() == 4 && id.names.get( 1 ).equalsIgnoreCase( "edges" );
+            var graph = snapshot.getNamespace( id.names.get( 0 ) ).flatMap( n -> snapshot.graph().getGraph( n.id ) );
+            if ( graph.isPresent() && (endpointPair || (id.names.size() == 2
+                    && LogicalGraph.relationalView( graph.get().id, graph.get().caseSensitive, id.names.get( 1 ) ) instanceof EdgeTable)) ) {
+                throw newValidationError( target, RESOURCE.accessNotAllowed( call.getKind().name(), id.toString() ) );
+            }
+        }
     }
 
 
@@ -4353,7 +4378,7 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
      */
     private void validateAccess( SqlNode node, Entity table, AccessEnum requiredAccess ) {
         if ( table != null ) {
-            AccessType access = AccessType.ALL;
+            AccessType access = table instanceof EdgeTable ? AccessType.READ_ONLY : AccessType.ALL;
             if ( !access.allowsAccess( requiredAccess ) ) {
                 throw newValidationError( node, RESOURCE.accessNotAllowed( requiredAccess.name(), table.name ) );
             }

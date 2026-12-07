@@ -49,6 +49,7 @@ import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamTag;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.Parameter;
 import org.polypheny.db.algebra.polyalg.PolyAlgRegistry;
+import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
 import org.polypheny.db.algebra.polyalg.arguments.AggArg;
 import org.polypheny.db.algebra.polyalg.arguments.AnyArg;
 import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
@@ -84,6 +85,7 @@ import org.polypheny.db.catalog.entity.LogicalAdapter;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.catalog.entity.allocation.AllocationPlacement;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
@@ -102,6 +104,7 @@ import org.polypheny.db.rex.RexLocalRef;
 import org.polypheny.db.rex.RexNameRef;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.tools.AlgBuilder;
+import org.polypheny.db.type.PathType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.util.DateString;
@@ -240,7 +243,11 @@ public class PolyAlgToAlgConverter {
         List<PolyAlgArg> args = new ArrayList<>();
         for ( PolyAlgNode node : listArg.getPolyAlgList() ) {
             PolyAlgAliasedArgument aliasedArg = (PolyAlgAliasedArgument) node;
-            args.add( convertArg( p, aliasedArg, ctx, depth + 1 ) ); // aliasedArg is within a list, so we increase its depth by 1
+            PolyAlgArg argument = convertArg( p, aliasedArg, ctx, depth + 1 );
+            args.add( argument );
+            if ( depth == 0 && p.getName().equals( "exprs" ) && argument instanceof RexArg expression ) {
+                ctx.programExpressions.add( expression.getNode() );
+            }
         }
         // We do not specify aliases for the entire list. Instead, this should happen on an element level (if necessary).
         return new ListArg<>( args );
@@ -343,6 +350,13 @@ public class PolyAlgToAlgConverter {
 
 
     private RexNode convertRexCall( PolyAlgExpression exp, Context ctx ) {
+        if ( exp.getLiteralsAsString().equalsIgnoreCase( PolyAlgUtils.INPUT_REF ) ) {
+            int index = exp.getOnlyChild().toInt( Set.of( ParamTag.NON_NEGATIVE ) );
+            if ( index >= ctx.fields.size() ) {
+                throw new GenericRuntimeException( "Input field ordinal out of range: " + index );
+            }
+            return RexIndexRef.of( index, ctx.fields );
+        }
         if ( ctx.getNonNullDataModel() == DataModel.DOCUMENT && exp.getLiteralsAsString().equalsIgnoreCase( RexArg.FIELD_PATH ) ) {
             return convertDocumentFieldPath( exp );
         }
@@ -353,7 +367,20 @@ public class PolyAlgToAlgConverter {
         }
         // TODO: handle other special kinds of calls (Kind.NEW_SPECIFICATION can also specify cast type...)
         List<RexNode> operands = exp.getChildExps().stream().map( e -> convertRexNode( e, ctx ) ).toList();
+        if ( exp.hasDataType() ) {
+            return new RexCall( exp.getAlgDataType(), operator, operands );
+        }
 
+        if ( operator.getOperatorName() == OperatorName.CYPHER_EXTRACT_FROM_PATH
+                && operands.size() == 2 && operands.get( 1 ) instanceof RexLocalRef field ) {
+            // A Calc factors the binding name into a preceding literal slot. Use that literal
+            // when inferring the field type, but retain the slots in the replayed program.
+            if ( field.getIndex() >= ctx.programExpressions.size() || !(ctx.programExpressions.get( field.getIndex() ) instanceof RexLiteral binding) ) {
+                throw new GenericRuntimeException( "Path binding name must refer to a preceding literal." );
+            }
+            RexNode typed = builder.makeCall( operator, operands.get( 0 ), binding );
+            return new RexCall( typed.getType(), operator, operands );
+        }
         return builder.makeCall( operator, operands );
     }
 
@@ -415,7 +442,16 @@ public class PolyAlgToAlgConverter {
                 return builder.makeNullLiteral( type );
             }
             if ( literal.getType() == LiteralType.LOCAL_REF ) {
-                return new RexLocalRef( literal.toLocalRef(), type );
+                int slot = literal.toLocalRef();
+                if ( type instanceof PathType && slot < ctx.programExpressions.size() ) {
+                    AlgDataType actual = ctx.programExpressions.get( slot ).getType();
+                    if ( !(actual instanceof PathType) || !type.getFieldNames().equals( actual.getFieldNames() ) ) {
+                        throw new GenericRuntimeException( "Path binding does not match local reference " + slot );
+                    }
+                    // Path slots also retain the original graph positions of the named bindings.
+                    return new RexLocalRef( slot, actual );
+                }
+                return new RexLocalRef( slot, type );
             }
 
             String str = literal.toUnquotedString();
@@ -447,22 +483,20 @@ public class PolyAlgToAlgConverter {
             ctx.updateFieldNamesIfEmpty( e );
             return e;
         }
-        String[] atSplit = exp.toIdentifier().split( "@", 2 );
-
-        String[] names = atSplit[0].split( "\\.", 2 );
-        GenericRuntimeException exception = new GenericRuntimeException( "Invalid entity name: " + String.join( ".", names ) );
-
-        String namespaceName;
-        String rest = null; // contains everything after the first "."
-        if ( names.length == 2 ) {
-            namespaceName = names[0];
-            rest = names[1];
-        } else if ( names.length == 1 ) {
-            namespaceName = names[0];
-        } else {
-            throw exception; // names.length == 0
+        boolean relationalScan = planType == PlanType.LOGICAL && ctx.getNonNullDataModel() == DataModel.RELATIONAL;
+        if ( relationalScan && exp.isCall() && EntityArg.GRAPH_TABLE.equals( exp.getLiteralsAsString() ) ) {
+            return graphTable( exp.getChildExps() );
         }
+        boolean quoted = exp.getLastLiteral().isDoubleQuoted();
+        String identifier = quoted ? quotedString( exp ) : exp.toIdentifier();
+        String[] atSplit = planType == PlanType.ALLOCATION ? identifier.split( "@", 2 ) : new String[]{ identifier };
 
+        // Older graph plans quoted a whole name, including the namespace and a view-kind delimiter.
+        String name = atSplit[0];
+        int boundary = relationalScan ? legacyGraphBoundary( name, quoted ) : name.indexOf( '.' );
+        String namespaceName = boundary < 0 ? name : name.substring( 0, boundary );
+        String rest = boundary < 0 ? null : name.substring( boundary + 1 );
+        GenericRuntimeException exception = new GenericRuntimeException( "Invalid entity name: " + name );
         LogicalNamespace ns = snapshot.getNamespace( namespaceName ).orElseThrow( () -> new GenericRuntimeException( "no namespace named " + namespaceName ) );
 
         if ( planType == PlanType.ALLOCATION ) {
@@ -493,11 +527,65 @@ public class PolyAlgToAlgConverter {
             case GRAPH -> {
                 if ( rest == null ) {
                     yield snapshot.graph().getGraph( ns.id ).orElseThrow( () -> new GenericRuntimeException( "no graph with id " + ns.id ) );
+                } else if ( ctx.getNonNullDataModel() == DataModel.RELATIONAL ) {
+                    if ( quoted && rest.startsWith( "nodes." ) ) {
+                        yield LogicalGraph.nodeTable( ns.id, ns.caseSensitive, rest.substring( "nodes.".length() ) );
+                    }
+                    if ( quoted && rest.startsWith( "edgePair." ) ) {
+                        BsonArray pair = BsonArray.parse( rest.substring( "edgePair.".length() ) );
+                        if ( pair.size() != 2 ) {
+                            throw exception;
+                        }
+                        yield LogicalGraph.edgeTable( ns.id, ns.caseSensitive, pair.get( 0 ).asString().getValue(), pair.get( 1 ).asString().getValue() );
+                    }
+                    String viewName = quoted && rest.startsWith( "edges." )
+                            ? rest.substring( "edges.".length() ) : rest;
+                    // In a legacy bare node name the grammar could read a colon in the label as a type annotation.
+                    yield LogicalGraph.relationalView( ns.id, ns.caseSensitive, exp.hasDataType() ? viewName + ":" + exp.getDataType() : viewName );
                 } else {
                     yield getSubGraph( ns, rest );
                 }
             }
         };
+    }
+
+
+    private LogicalGraph graphTable( List<PolyAlgExpression> arguments ) {
+        if ( arguments.size() != 2 && arguments.size() != 3 ) {
+            throw new GenericRuntimeException( "GRAPH_TABLE requires a graph name and one or two labels." );
+        }
+        List<String> names = arguments.stream().map( PolyAlgToAlgConverter::quotedString ).toList();
+        LogicalGraph graph = snapshot.getNamespace( names.get( 0 ) ).flatMap( ns -> snapshot.graph().getGraph( ns.id ) )
+                .orElseThrow( () -> new GenericRuntimeException( "No graph named " + names.get( 0 ) ) );
+        return names.size() == 2
+                ? LogicalGraph.nodeTable( graph.id, graph.caseSensitive, names.get( 1 ) )
+                : LogicalGraph.edgeTable( graph.id, graph.caseSensitive, names.get( 1 ), names.get( 2 ) );
+    }
+
+
+    private static String quotedString( PolyAlgExpression exp ) {
+        if ( !exp.isSingleLiteral() || exp.hasDataType() || !exp.getLastLiteral().isDoubleQuoted() ) {
+            throw new GenericRuntimeException( "Expected a double-quoted string: " + exp );
+        }
+        return BsonArray.parse( "[" + exp.getLastLiteral() + "]" ).get( 0 ).asString().getValue();
+    }
+
+
+    private int legacyGraphBoundary( String name, boolean quoted ) {
+        int first = name.indexOf( '.' );
+        if ( first == name.lastIndexOf( '.' ) ) {
+            return first;
+        }
+        // A kind marker identifies the boundary even if a shorter graph namespace also exists.
+        // Bare names keep their old interpretation when the first namespace exists.
+        boolean hasShortNamespace = snapshot.getNamespace( name.substring( 0, first ) ).isPresent();
+        for ( int dot = name.lastIndexOf( '.' ); dot >= first; dot = name.lastIndexOf( '.', dot - 1 ) ) {
+            boolean hasKind = quoted && (name.startsWith( ".edges.", dot ) || name.startsWith( ".nodes.", dot ) || name.startsWith( ".edgePair.", dot ));
+            if ( (hasKind || !hasShortNamespace) && snapshot.getNamespace( name.substring( 0, dot ) ).filter( ns -> ns.dataModel == DataModel.GRAPH ).isPresent() ) {
+                return dot;
+            }
+        }
+        return first;
     }
 
 
@@ -628,6 +716,7 @@ public class PolyAlgToAlgConverter {
     private static final class Context {
 
         private final List<AlgNode> children;
+        private final List<RexNode> programExpressions = new ArrayList<>();
         private List<String> fieldNames;
         private List<AlgDataTypeField> fields;
         private final DataModel dataModel;

@@ -191,7 +191,7 @@ public class CypherToAlgConverter {
 
 
     private AlgRoot convertBranch( CypherNode query, long namespaceId, AlgCluster cluster, boolean unionBranch ) {
-        LogicalEntity entity = getEntity( namespaceId, query );
+        LogicalEntity entity = getEntity( namespaceId );
 
         if ( query.isFullScan() ) {
             // simple full graph relScan
@@ -293,7 +293,7 @@ public class CypherToAlgConverter {
 
 
     @NotNull
-    private LogicalEntity getEntity( long namespaceId, CypherNode query ) {
+    private LogicalEntity getEntity( long namespaceId ) {
         Optional<LogicalGraph> optionalGraph = this.snapshot.graph().getGraph( namespaceId );
         if ( optionalGraph.isPresent() ) {
             return optionalGraph.get();
@@ -301,7 +301,7 @@ public class CypherToAlgConverter {
 
         Optional<LogicalNamespace> optionalNamespace = this.snapshot.getNamespace( namespaceId );
         if ( optionalNamespace.isPresent() ) {
-            return new SubstitutionGraph( namespaceId, "sub", false, optionalNamespace.get().caseSensitive, query.getUnderlyingLabels() );
+            return new SubstitutionGraph( namespaceId, "sub", false, optionalNamespace.get().caseSensitive, List.of() );
         }
 
         throw new GenericRuntimeException( "Could not find namespace with id " + namespaceId );
@@ -2153,13 +2153,23 @@ public class CypherToAlgConverter {
 
 
         public void addDefaultScanIfNecessary() {
+            addDefaultScanIfNecessary( List.of() );
+        }
+
+
+        public void addDefaultScanIfNecessary( List<PolyString> nodeLabels ) {
             if ( !stack.isEmpty() ) {
                 return;
+            }
+            // Only this node pattern can restrict its input. A sibling MATCH can bind nodes from other tables.
+            LogicalEntity source = graph;
+            if ( graph instanceof SubstitutionGraph sub && !nodeLabels.isEmpty() ) {
+                source = new SubstitutionGraph( sub.id, sub.name, sub.modifiable, sub.caseSensitive, nodeLabels );
             }
             LogicalLpgScan lps = new LogicalLpgScan(
                     cluster,
                     cluster.traitSet(),
-                    graph,
+                    source,
                     GraphType.of() );
             stack.add( lps );
         }

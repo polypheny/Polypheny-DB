@@ -139,6 +139,7 @@ class TableGraphLateReconstructionTest extends CrossModelTestTemplate {
             assertEquals( expected, read.rows );
             assertEquals( List.of( List.of( "qty", "ANY" ), List.of( "absent", "ANY" ) ), read.fields );
             assertFalse( read.plan.contains( "E_TRANSFORMER[" ), read.plan );
+            assertFalse( read.plan.contains( "E_FOREIGN_KEY_GRAPH[" ), read.plan );
             int equals = read.plan.indexOf( "CYPHER_EQUALS(" );
             assertTrue( equals >= 0, read.plan );
             int ordinaryJoin = read.plan.indexOf( "E_JOIN[" );
@@ -202,7 +203,7 @@ class TableGraphLateReconstructionTest extends CrossModelTestTemplate {
         assertTrue( mixed.batches.isEmpty() );
         RuntimeConfig.CROSS_MODEL_ELIDE_GRAPH_MATERIALIZATION.setBoolean( false );
         var materialized = execute( match + "n.quantity AS qty" );
-        assertTrue( materialized.plan.contains( "E_TRANSFORMER[GRAPH" ), materialized.plan );
+        assertTrue( materialized.plan.contains( "E_FOREIGN_KEY_GRAPH[" ), materialized.plan );
         assertEquals( ImmutableMultiset.of( List.of( 8 ) ), materialized.rows );
         assertTrue( materialized.batches.isEmpty() );
     }

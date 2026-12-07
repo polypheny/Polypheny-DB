@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.Getter;
 import lombok.NonNull;
 import org.polypheny.db.adapter.AdapterManager;
@@ -27,6 +28,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.catalog.entity.Entity;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.EdgeTable;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
@@ -35,6 +37,8 @@ import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.type.entity.PolyString;
 
 public class EntityArg implements PolyAlgArg {
+
+    public static final String GRAPH_TABLE = "GRAPH_TABLE";
 
     @Getter
     private final Entity entity;
@@ -98,7 +102,7 @@ public class EntityArg implements PolyAlgArg {
         if ( entity instanceof PhysicalEntity e ) {
             return getAdapterName( e.adapterId ) + "." + e.id;
         }
-        String name = getFullName();
+        String name = getFullName( context );
         if ( entity instanceof AllocationEntity e ) {
             return name + "@" + getAdapterName( e.adapterId ) + "." + e.partitionId;
         }
@@ -111,7 +115,14 @@ public class EntityArg implements PolyAlgArg {
     }
 
 
-    private String getFullName() {
+    private String getFullName( AlgNode context ) {
+        if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph ) {
+            List<String> components = entity instanceof EdgeTable edge
+                    ? List.of( namespaceName, edge.sourceLabel, edge.targetLabel )
+                    : List.of( namespaceName, entity.name );
+            return components.stream().map( part -> PolyString.of( part ).toQuotedJson() )
+                    .collect( Collectors.joining( ", ", GRAPH_TABLE + "(", ")" ) );
+        }
         if ( entityName == null ) {
             return namespaceName;
         }
@@ -123,7 +134,7 @@ public class EntityArg implements PolyAlgArg {
     public ObjectNode serialize( AlgNode context, @NonNull List<String> inputFieldNames, ObjectMapper mapper ) {
         ObjectNode node = mapper.createObjectNode();
 
-        node.put( "fullName", getFullName() );
+        node.put( "fullName", getFullName( context ) );
 
         if ( entity instanceof AllocationEntity e ) {
             node.put( "adapterName", getAdapterName( e.adapterId ) );

@@ -43,11 +43,12 @@ import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgProject;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelModify;
+import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
 import org.polypheny.db.algebra.operators.OperatorName;
-import org.polypheny.db.algebra.type.GraphType;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.EdgeTable;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -139,10 +140,8 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
             throw new IllegalStateException( "Should never happen for Iterator" );
         } else {
             RoutedAlgBuilder builder = context.getRoutedAlgBuilder();
-            return buildDql(
-                    logicalRoot.alg,
-                    Lists.newArrayList( builder ),
-                    context );
+            AlgNode root = DirectEdgeTable.trimInputs( logicalRoot.alg, context );
+            return buildDql( root, Lists.newArrayList( builder ), context );
         }
     }
 
@@ -153,6 +152,10 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
         AlgNode matchInput = project == null ? alg : project.getInput();
         if ( matchInput instanceof LogicalLpgMatch match && match.getInput() instanceof LogicalLpgScan scan
                 && scan.entity instanceof SubstitutionGraph ) {
+            boolean nodesOnly = match.matchesOnlyNodes();
+            if ( nodesOnly ) {
+                scan = new LogicalLpgScan( scan.getCluster(), scan.getTraitSet(), scan.entity, scan.getTupleType(), true );
+            }
             PolyNode pattern = singleNodePattern( match );
             if ( pattern != null ) {
                 boolean pruneColumns = RuntimeConfig.CROSS_MODEL_PRUNE_TABLE_COLUMNS.getBoolean();
@@ -179,6 +182,12 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
                     builder.push( project == null ? routedMatch : project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
                     return alg;
                 }
+            }
+            if ( nodesOnly || match.requiresIncidentNodes() ) {
+                AlgNode routedScan = handleGraphScan( scan, statement, null, null, Set.of(), null, match );
+                AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
+                builder.push( project == null ? routedMatch : project.copy( project.getTraitSet(), List.of( routedMatch ) ) );
+                return alg;
             }
         }
         if ( alg.getNodeType() == NodeType.JOIN || alg.getNodeType() == NodeType.UNION ) {
@@ -218,7 +227,8 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
     }
 
 
-    /** Returns the property keys in result order, including repeated projections and aliases. */
+    /** Column pruning is safe only when every projected expression consumes a scalar property.
+     * A node passed to another MATCH needs its full row to distinguish occurrences with the same declared key. */
     private static List<String> projectedNodeProperties( LogicalLpgProject project ) {
         List<String> keys = new ArrayList<>();
         for ( RexNode expression : project.getProjects() ) {
@@ -304,6 +314,14 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
             return Collections.emptyList();
         }
 
+        if ( node instanceof LogicalRelProject project && RuntimeConfig.CROSS_MODEL_DIRECT_EDGE_SCAN.getBoolean() ) {
+            AlgNode edgeRows = DirectEdgeTable.project( project, this, context );
+            if ( edgeRows != null ) {
+                builders.forEach( builder -> builder.push( edgeRows ) );
+                return builders;
+            }
+        }
+
         for ( int i = 0; i < node.getInputs().size(); i++ ) {
             builders = this.buildDql( node.getInput( i ), builders, context );
         }
@@ -363,11 +381,15 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
         AlgBuilder algBuilder = AlgBuilder.create( context.getStatement() );
         RexBuilder rexBuilder = algBuilder.getRexBuilder();
 
-        algBuilder.lpgScan( logicalTable.id, RuntimeConfig.CROSS_MODEL_PRUNE_GRAPH_EDGES.getBoolean() );
-        algBuilder.lpgMatch( List.of( algBuilder.lpgNodeMatch( List.of( PolyString.of( logicalTable.name ) ) ) ), List.of( PolyString.of( "n" ) ) );
-        algBuilder.lpgProject(
-                List.of( rexBuilder.makeToJson( rexBuilder.makeLpgGetId() ), rexBuilder.makeToJson( rexBuilder.makeLpgPropertiesExtract() ), rexBuilder.makeLpgLabels() ),
-                List.of( PolyString.of( "id" ), PolyString.of( "properties" ), PolyString.of( "labels" ) ) );
+        if ( logicalTable instanceof EdgeTable edgeTable ) {
+            EdgeTableScan.build( algBuilder, edgeTable );
+        } else {
+            algBuilder.lpgScan( logicalTable.id, RuntimeConfig.CROSS_MODEL_PRUNE_GRAPH_EDGES.getBoolean() );
+            algBuilder.lpgMatch( List.of( algBuilder.lpgNodeMatch( List.of( PolyString.of( logicalTable.name ) ) ) ), List.of( PolyString.of( "n" ) ) );
+            algBuilder.lpgProject(
+                    List.of( rexBuilder.makeToJson( rexBuilder.makeLpgGetId() ), rexBuilder.makeToJson( rexBuilder.makeLpgPropertiesExtract() ), rexBuilder.makeLpgLabels() ),
+                    List.of( PolyString.of( "id" ), PolyString.of( "properties" ), PolyString.of( "labels" ) ) );
+        }
 
         AlgNode built = routeGraph( context.getRoutedAlgBuilder(), (AlgNode & LpgAlg) algBuilder.build(), context.getStatement() );
 
@@ -378,7 +400,7 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
                 null,
                 ModelTrait.GRAPH,
                 ModelTrait.RELATIONAL,
-                GraphType.ofRelational(),
+                node.getTupleType(),
                 true ) );
         return builders;
     }

@@ -182,6 +182,15 @@ public interface Scannable {
         return getGraphScan( allocId, builder );
     }
 
+    default boolean supportsGraphEdgeScan( String sourceLabel, String targetLabel ) {
+        return false;
+    }
+
+    /** Returns the directed edges for two endpoint labels as (src, tgt, label, _id). */
+    default AlgNode getGraphEdgeScan( long allocId, String sourceLabel, String targetLabel, AlgBuilder builder ) {
+        throw new UnsupportedOperationException( "This adapter does not provide direct graph edge scans." );
+    }
+
     default AlgNode getDocumentScan( long allocId, AlgBuilder builder ) {
         PhysicalEntity entity = getCatalog().getPhysicalsFromAllocs( allocId ).get( 0 );
         return builder.documentScan( entity ).build();

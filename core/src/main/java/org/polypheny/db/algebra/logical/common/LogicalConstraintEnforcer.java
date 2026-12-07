@@ -42,7 +42,6 @@ import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.LogicalConstraint;
 import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
 import org.polypheny.db.catalog.entity.logical.LogicalKey.EnforcementTime;
-import org.polypheny.db.catalog.entity.logical.LogicalPrimaryKey;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.ConstraintType;
@@ -54,6 +53,7 @@ import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.rex.RexUtil;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.transaction.Statement;
 
@@ -82,6 +82,29 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
     }
 
 
+    private static void addPrimaryKeyConstraint( LogicalRelSnapshot snapshot, long tableId, EnforcementTime enforcementTime, List<LogicalConstraint> constraints ) {
+        // A DDL statement may have replaced or removed the primary key since the table was registered for validation.
+        snapshot.getTable( tableId ).map( table -> table.primaryKey ).flatMap( snapshot::getPrimaryKey )
+                .filter( pk -> pk.enforcementTime == enforcementTime )
+                .ifPresent( pk -> constraints.add( new LogicalConstraint( 0L, pk.id, ConstraintType.UNIQUE, "PRIMARY KEY", pk ) ) );
+    }
+
+
+    /**
+     * Both sides of the left join project only their key fields, in FK declaration order.
+     * Under MATCH SIMPLE a row needs a parent only when every referencing component is non-null.
+     */
+    public static LogicalRelFilter missingForeignKeyTargets( AlgNode joinedKeys, int keyWidth ) {
+        RexBuilder rex = joinedKeys.getCluster().getRexBuilder();
+        List<RexNode> conditions = new ArrayList<>( keyWidth + 1 );
+        conditions.add( rex.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rex.makeInputRef( joinedKeys, keyWidth ) ) );
+        for ( int i = 0; i < keyWidth; i++ ) {
+            conditions.add( rex.makeCall( OperatorRegistry.get( OperatorName.IS_NOT_NULL ), rex.makeInputRef( joinedKeys, i ) ) );
+        }
+        return LogicalRelFilter.create( joinedKeys, RexUtil.composeConjunction( rex, conditions, false ) );
+    }
+
+
     private static EnforcementInformation getControl( AlgNode node, Statement statement ) {
         ModifyExtractor extractor = new ModifyExtractor();
         node.accept( extractor );
@@ -99,9 +122,9 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
         LogicalRelSnapshot snapshot = Catalog.snapshot().rel();
 
         EnforcementTime enforcementTime = EnforcementTime.ON_QUERY;
-        final List<LogicalConstraint> constraints = new ArrayList<>( snapshot.getConstraints( table.id ) )
+        final List<LogicalConstraint> constraints = snapshot.getConstraints( table.id )
                 .stream()
-                .filter( f -> f.key.enforcementTime == enforcementTime )
+                .filter( c -> c.type == ConstraintType.UNIQUE && c.key.enforcementTime == enforcementTime )
                 .collect( Collectors.toCollection( ArrayList::new ) );
         final List<LogicalForeignKey> foreignKeys = snapshot
                 .getForeignKeys( table.id )
@@ -115,11 +138,7 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
                 .toList();
 
         // Turn primary key into an artificial unique constraint
-        LogicalPrimaryKey pk = snapshot.getPrimaryKey( table.primaryKey ).orElseThrow();
-        if ( pk.enforcementTime == enforcementTime ) {
-            final LogicalConstraint pkc = new LogicalConstraint( 0L, pk.id, ConstraintType.UNIQUE, "PRIMARY KEY", pk );
-            constraints.add( pkc );
-        }
+        addPrimaryKeyConstraint( snapshot, table.id, enforcementTime, constraints );
 
         AlgNode constrainedNode;
 
@@ -146,9 +165,9 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
 
                 builder.aggregate( builder.groupKey( builder.fields() ), builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count$" + pos ) );
 
-                builder.project( builder.field( "count$" + pos ) );
+                builder.project( builder.field( keys.size() ) );
 
-                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( "count$" + pos ), builder.literal( 1 ) ) );
+                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( 0 ), builder.literal( 1 ) ) );
                 // we attach constant to later retrieve the corresponding constraint, which was violated
                 builder.projectPlus( builder.literal( pos ) );
                 filters.add( builder.build() );
@@ -191,7 +210,7 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
 
                 final AlgNode join = builder.join( JoinAlgType.LEFT, joinCondition ).build();
                 //builder.project( builder.fields() );
-                builder.push( LogicalRelFilter.create( join, rexBuilder.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rexBuilder.makeInputRef( join, join.getTupleType().getFieldCount() - 1 ) ) ) );
+                builder.push( missingForeignKeyTargets( join, foreignKey.fieldIds.size() ) );
                 builder.project( builder.field( foreignKey.getFieldNames().get( 0 ) ) );
                 builder.rename( Collections.singletonList( "count$" + pos ) );
                 builder.projectPlus( builder.literal( pos ) );
@@ -236,7 +255,7 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
         final List<LogicalConstraint> constraints = snapshot
                 .getConstraints( table.id )
                 .stream()
-                .filter( c -> c.key.enforcementTime == enforcementTime )
+                .filter( c -> c.type == ConstraintType.UNIQUE && c.key.enforcementTime == enforcementTime )
                 .collect( Collectors.toCollection( ArrayList::new ) );
         final List<LogicalForeignKey> foreignKeys = snapshot.getForeignKeys( table.id )
                 .stream()
@@ -248,11 +267,7 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
                 .collect( Collectors.toCollection( ArrayList::new ) );
 
         // Turn primary key into an artificial unique constraint
-        LogicalPrimaryKey pk = snapshot.getPrimaryKey( table.primaryKey ).orElseThrow();
-        if ( pk.enforcementTime == enforcementTime ) {
-            final LogicalConstraint pkc = new LogicalConstraint( 0L, pk.id, ConstraintType.UNIQUE, "PRIMARY KEY", pk );
-            constraints.add( pkc );
-        }
+        addPrimaryKeyConstraint( snapshot, table.id, enforcementTime, constraints );
 
         // get new constraints
         constraints.addAll( statement.getTransaction().getUsedConstraints( table.id ).stream().filter( c -> c.type != ConstraintType.FOREIGN ).toList() );
@@ -281,9 +296,9 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
 
                 builder.aggregate( builder.groupKey( builder.fields() ), builder.aggregateCall( OperatorRegistry.getAgg( OperatorName.COUNT ) ).as( "count$" + pos ) );
 
-                builder.project( builder.field( "count$" + pos ) );
+                builder.project( builder.field( keys.size() ) );
 
-                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( "count$" + pos ), builder.literal( 1 ) ) );
+                builder.filter( builder.call( OperatorRegistry.get( OperatorName.GREATER_THAN ), builder.field( 0 ), builder.literal( 1 ) ) );
                 // we attach constant to later retrieve the corresponding constraint, which was violated
                 builder.projectPlus( builder.literal( pos ) );
                 filters.add( builder.build() );
@@ -300,8 +315,8 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
             for ( final LogicalForeignKey foreignKey : Stream.concat( foreignKeys.stream(), exportedKeys.stream() ).toList() ) {
                 builder.clear();
 
-                final AlgNode scan = builder.relScan( foreignKey.getSchemaName(), foreignKey.getTableName() ).build();
-                final AlgNode ref = builder.relScan( foreignKey.getSchemaName(), foreignKey.getReferencedKeyEntityName() ).build();
+                final AlgNode scan = builder.relScan( snapshot.getTable( foreignKey.entityId ).orElseThrow() ).build();
+                final AlgNode ref = builder.relScan( snapshot.getTable( foreignKey.referencedKeyEntityId ).orElseThrow() ).build();
 
                 builder.push( scan );
                 builder.project( foreignKey.getFieldNames().stream().map( builder::field ).collect( Collectors.toList() ) );
@@ -324,7 +339,7 @@ public class LogicalConstraintEnforcer extends ConstraintEnforcer {
 
                 final AlgNode join = builder.join( JoinAlgType.LEFT, joinCondition ).build();
                 //builder.project( builder.fields() );
-                builder.push( LogicalRelFilter.create( join, rexBuilder.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rexBuilder.makeInputRef( join, join.getTupleType().getFieldCount() - 1 ) ) ) );
+                builder.push( missingForeignKeyTargets( join, foreignKey.fieldIds.size() ) );
                 builder.project( builder.field( foreignKey.getFieldNames().get( 0 ) ) );
                 builder.rename( Collections.singletonList( "count$" + pos ) );
                 builder.projectPlus( builder.literal( pos ) );
