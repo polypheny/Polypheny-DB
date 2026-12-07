@@ -59,6 +59,25 @@ public class GraphType implements Serializable, AlgDataType, AlgDataTypeFamily {
     }
 
 
+    public static AlgDataType ofRelationalEdges() {
+        return AlgDataTypeFactory.DEFAULT.builder()
+                .add( "src", null, PolyType.VARCHAR, ID_SIZE )
+                .add( "tgt", null, PolyType.VARCHAR, ID_SIZE )
+                .add( "label", null, PolyType.VARCHAR ).nullable( true )
+                .add( GRAPH_PROPERTIES, null, PolyType.TEXT )
+                .add( GRAPH_ID, null, PolyType.VARCHAR, ID_SIZE )
+                .build();
+    }
+
+
+    /** Edge-table fields carried by the direct scan, with the property map projected out. */
+    public static AlgDataType ofRelationalEdgeEndpoints() {
+        var fields = ofRelationalEdges().getFields();
+        return AlgDataTypeFactory.DEFAULT.builder()
+                .add( fields.get( 0 ) ).add( fields.get( 1 ) ).add( fields.get( 2 ) ).add( fields.get( 4 ) ).build();
+    }
+
+
     private String computeDigest() {
         assert fixedFields != null;
         return getClass().getSimpleName() +

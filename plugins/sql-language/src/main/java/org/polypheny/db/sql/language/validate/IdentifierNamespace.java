@@ -34,7 +34,7 @@ import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.Entity;
-import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -47,7 +47,6 @@ import org.polypheny.db.sql.language.SqlIdentifier;
 import org.polypheny.db.sql.language.SqlNode;
 import org.polypheny.db.sql.language.SqlNodeList;
 import org.polypheny.db.sql.language.SqlUtil;
-import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.util.CyclicDefinitionException;
 import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Static;
@@ -155,13 +154,18 @@ public class IdentifierNamespace extends AbstractNamespace {
                 case RELATIONAL -> validator.snapshot.rel().getTable( namespace.id, entityName ).orElse( null );
                 case DOCUMENT -> validator.snapshot.doc().getCollection( namespace.id, entityName ).orElse( null );
                 case GRAPH -> {
-                    // we use a subgraph to define label which is used as table
                     final String finalEntityName = entityName;
-                    yield validator.snapshot.graph().getGraph( namespace.id ).map( g -> new SubstitutionGraph( g.id, ns.get( 1 ), false, g.caseSensitive, List.of( PolyString.of( finalEntityName ) ) ) ).orElse( null );
+                    yield validator.snapshot.graph().getGraph( namespace.id ).map( g -> LogicalGraph.relationalView( g.id, g.caseSensitive, finalEntityName ) ).orElse( null );
                 }
             };
 
             return new EntityNamespace( validator, entity );
+        } else if ( ns.size() == 3 && ns.get( 1 ).equalsIgnoreCase( "nodes" ) ) {
+            // An explicit node label remains addressable even when its spelling contains the edge delimiter.
+            var graph = validator.snapshot.getNamespace( ns.get( 0 ) ).flatMap( n -> validator.snapshot.graph().getGraph( n.id ) );
+            if ( graph.isPresent() ) {
+                return new EntityNamespace( validator, LogicalGraph.nodeTable( graph.get().id, graph.get().caseSensitive, ns.get( 2 ) ) );
+            }
         }
         throw new SqlStateException( "Entity not found", "42P01" );
     }

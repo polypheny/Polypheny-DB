@@ -25,6 +25,8 @@ import lombok.Value;
 import lombok.experimental.NonFinal;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
+import org.polypheny.db.algebra.type.AlgDataType;
+import org.polypheny.db.algebra.type.GraphType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
@@ -69,6 +71,21 @@ public class LogicalGraph extends LogicalEntity {
     }
 
 
+    /** A SQL table name in a graph denotes a node label or an ordered pair of endpoint labels. */
+    public static SubstitutionGraph relationalView( long graphId, boolean caseSensitive, String name ) {
+        int arrow = name.indexOf( "->" );
+        if ( arrow > 0 && arrow + 2 < name.length() && arrow == name.lastIndexOf( "->" ) ) {
+            return new EdgeTable( graphId, caseSensitive, name, name.substring( 0, arrow ), name.substring( arrow + 2 ) );
+        }
+        return nodeTable( graphId, caseSensitive, name );
+    }
+
+
+    public static SubstitutionGraph nodeTable( long graphId, boolean caseSensitive, String label ) {
+        return new SubstitutionGraph( graphId, label, false, caseSensitive, List.of( PolyString.of( label ) ) );
+    }
+
+
     public static class SubstitutionGraph extends LogicalGraph {
 
         @Serial
@@ -81,6 +98,31 @@ public class LogicalGraph extends LogicalEntity {
             this.names = names;
         }
 
+    }
+
+
+    /** Read-only relational bag with one row per directed edge between the named endpoint labels. */
+    @EqualsAndHashCode(callSuper = true)
+    public static final class EdgeTable extends SubstitutionGraph {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        public final String sourceLabel;
+        public final String targetLabel;
+
+
+        private EdgeTable( long graphId, boolean caseSensitive, String name, String sourceLabel, String targetLabel ) {
+            super( graphId, name, false, caseSensitive, List.of( PolyString.of( name ) ) );
+            this.sourceLabel = sourceLabel;
+            this.targetLabel = targetLabel;
+        }
+
+
+        @Override
+        public AlgDataType getTupleType() {
+            return GraphType.ofRelationalEdges();
+        }
     }
 
 }

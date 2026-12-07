@@ -198,13 +198,19 @@ public class CypherFunctions {
     @SuppressWarnings("unused")
     public static Enumerable<PolyValue[]> toGraph( Enumerable<PolyNode[]> nodes, Enumerable<PolyEdge[]> edges ) {
         Map<PolyString, PolyNode> ns = new HashMap<>();
-        for ( PolyNode[] node : nodes ) {
-            ns.put( node[0].id, node[0] );
+        try ( var cursor = nodes.enumerator() ) {
+            while ( cursor.moveNext() ) {
+                PolyNode[] node = cursor.current();
+                ns.put( node[0].id, node[0] );
+            }
         }
 
         Map<PolyString, PolyEdge> es = new HashMap<>();
-        for ( PolyEdge[] edge : edges ) {
-            es.put( edge[0].id, edge[0] );
+        try ( var cursor = edges.enumerator() ) {
+            while ( cursor.moveNext() ) {
+                PolyEdge[] edge = cursor.current();
+                es.put( edge[0].id, edge[0] );
+            }
         }
         List<PolyValue[]> values = new ArrayList<>();
         values.add( new PolyValue[]{ new PolyGraph( PolyMap.of( ns ), PolyMap.of( es ) ) } );
@@ -227,31 +233,34 @@ public class CypherFunctions {
         Set<PolyString> oldLabels = new HashSet<>();
         Map<PolyString, PolyValue> oldProps = new HashMap<>();
 
-        for ( PolyValue[] value : edge ) {
-            PolyString id = value[0].asString();
-            PolyString label = value[1].asString();
-            PolyString sourceId = value[2].asString();
-            PolyString targetId = value[3].asString();
-            // id is 4
-            PolyString key = value[5] == null ? PolyString.of( null ) : value[5].asString();
-            PolyString val = value[6] == null ? PolyString.of( null ) : value[6].asString();
+        try ( var cursor = edge.enumerator() ) {
+            while ( cursor.moveNext() ) {
+                PolyValue[] value = cursor.current();
+                PolyString id = value[0].asString();
+                PolyString label = value[1].asString();
+                PolyString sourceId = value[2].asString();
+                PolyString targetId = value[3].asString();
+                // id is 4
+                PolyString key = value[5] == null ? PolyString.of( null ) : value[5].asString();
+                PolyString val = value[6] == null ? PolyString.of( null ) : value[6].asString();
 
-            if ( !id.isNull() && !id.equals( oldId ) ) {
-                if ( oldId != null && !oldId.isNull() ) {
-                    edges.add( new PolyEdge[]{ new PolyEdge( oldId, new PolyDictionary( oldProps ), PolyList.of( oldLabels ), oldSourceId, oldTargetId, EdgeDirection.LEFT_TO_RIGHT, null ) } );
+                if ( !id.isNull() && !id.equals( oldId ) ) {
+                    if ( oldId != null && !oldId.isNull() ) {
+                        edges.add( new PolyEdge[]{ new PolyEdge( oldId, new PolyDictionary( oldProps ), PolyList.of( oldLabels ), oldSourceId, oldTargetId, EdgeDirection.LEFT_TO_RIGHT, null ) } );
+                    }
+                    oldId = id;
+                    oldLabels = new HashSet<>();
+                    oldSourceId = sourceId;
+                    oldTargetId = targetId;
+                    oldProps = new HashMap<>();
                 }
-                oldId = id;
-                oldLabels = new HashSet<>();
-                oldSourceId = sourceId;
-                oldTargetId = targetId;
-                oldProps = new HashMap<>();
-            }
-            oldLabels.add( label );
+                oldLabels.add( label );
 
-            if ( !key.isNull() ) {
-                // id | key | value | source | target
-                // 13 | null| null | 12      | 10 ( no key value present )
-                oldProps.put( key, CrossModelFunctions.readGraphPropertyStorageValue( val ) );
+                if ( !key.isNull() ) {
+                    // id | key | value | source | target
+                    // 13 | null| null | 12      | 10 ( no key value present )
+                    oldProps.put( key, CrossModelFunctions.readGraphPropertyStorageValue( val ) );
+                }
             }
         }
 
@@ -276,28 +285,31 @@ public class CypherFunctions {
         Set<PolyString> oldLabels = new HashSet<>();
         Map<PolyString, PolyValue> oldProps = new HashMap<>();
 
-        for ( PolyValue[] value : node ) {
-            PolyString id = value[0].asString();
-            PolyString label = value[1].asString();
-            // id is 2
-            PolyString key = value[3] == null ? PolyString.of( null ) : value[3].asString();
-            PolyString val = value[4] == null ? PolyString.of( null ) : value[4].asString();
+        try ( var cursor = node.enumerator() ) {
+            while ( cursor.moveNext() ) {
+                PolyValue[] value = cursor.current();
+                PolyString id = value[0].asString();
+                PolyString label = value[1].asString();
+                // id is 2
+                PolyString key = value[3] == null ? PolyString.of( null ) : value[3].asString();
+                PolyString val = value[4] == null ? PolyString.of( null ) : value[4].asString();
 
-            if ( !id.isNull() && !id.equals( oldId ) ) {
-                if ( oldId != null ) {
-                    nodes.add( new PolyNode[]{ new PolyNode( oldId, new PolyDictionary( oldProps ), PolyList.of( oldLabels ), null ) } );
+                if ( !id.isNull() && !id.equals( oldId ) ) {
+                    if ( oldId != null ) {
+                        nodes.add( new PolyNode[]{ new PolyNode( oldId, new PolyDictionary( oldProps ), PolyList.of( oldLabels ), null ) } );
+                    }
+                    oldId = id;
+                    oldLabels = new HashSet<>();
+                    oldProps = new HashMap<>();
                 }
-                oldId = id;
-                oldLabels = new HashSet<>();
-                oldProps = new HashMap<>();
-            }
-            if ( !label.isNull() && !label.value.equals( "$" ) ) {
-                // eventually no labels
-                oldLabels.add( label );
-            }
-            if ( !key.isNull() ) {
-                // eventually no properties present
-                oldProps.put( key, CrossModelFunctions.readGraphPropertyStorageValue( val ) );
+                if ( !label.isNull() && !label.value.equals( "$" ) ) {
+                    // eventually no labels
+                    oldLabels.add( label );
+                }
+                if ( !key.isNull() ) {
+                    // eventually no properties present
+                    oldProps.put( key, CrossModelFunctions.readGraphPropertyStorageValue( val ) );
+                }
             }
         }
 

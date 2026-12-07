@@ -36,6 +36,7 @@ import org.polypheny.db.algebra.logical.common.LogicalConditionalExecute;
 import org.polypheny.db.algebra.logical.common.LogicalConstraintEnforcer;
 import org.polypheny.db.algebra.logical.common.LogicalContextSwitcher;
 import org.polypheny.db.algebra.logical.common.LogicalStreamer;
+import org.polypheny.db.algebra.logical.common.LogicalForeignKeyGraph;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentAggregate;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
@@ -61,6 +62,7 @@ import org.polypheny.db.algebra.logical.lpg.LogicalLpgUnion;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgUnwind;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgValues;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgWriteRow;
+import org.polypheny.db.algebra.logical.relational.LogicalEdgeEndpointScan;
 import org.polypheny.db.algebra.logical.relational.LogicalCalc;
 import org.polypheny.db.algebra.logical.relational.LogicalModifyCollect;
 import org.polypheny.db.algebra.logical.relational.LogicalRelAggregate;
@@ -95,6 +97,7 @@ public final class PlanKeys {
 
     // Use exact classes so a new subclass cannot accidentally inherit an incomplete key.
     private static final Map<Class<?>, Function<AlgNode, List<?>>> ATTRIBUTES = Map.ofEntries(
+            attributes( LogicalEdgeEndpointScan.class, node -> List.of( entity( node.entity ), node.sourceLabel, node.targetLabel ) ),
             attributes( LogicalRelScan.class, node -> List.of( entity( node.entity ) ) ),
             attributes( LogicalRelFilter.class, node -> List.of( node.getCondition(), node.getVariablesSet() ) ),
             attributes( LogicalRelProject.class, node -> List.of( node.getProjects() ) ),
@@ -144,6 +147,7 @@ public final class PlanKeys {
             attributes( LogicalLpgWriteRow.class, node -> Arrays.asList( node.getName(), node.isWithGraph() ) ),
 
             attributes( LogicalTransformer.class, PlanKeys::transform ),
+            attributes( LogicalForeignKeyGraph.class, node -> List.of( node.namespace, node.names, node.nodesOnly ) ),
             attributes( LogicalConditionalExecute.class, PlanKeys::conditional ),
             attributes( LogicalConstraintEnforcer.class, node -> List.of( node.getExceptionClasses(), node.getExceptionMessages() ) ),
             attributes( LogicalContextSwitcher.class, node -> List.of() ),

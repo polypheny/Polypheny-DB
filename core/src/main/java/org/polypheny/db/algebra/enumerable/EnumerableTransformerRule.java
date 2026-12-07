@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.convert.ConverterRule;
+import org.polypheny.db.algebra.logical.common.LogicalForeignKeyGraph;
 import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.Convention;
@@ -43,6 +44,9 @@ public class EnumerableTransformerRule extends ConverterRule {
                         .replace( transformer.inModelTrait ) ) )
                 .collect( Collectors.toList() );
 
+        if ( transformer instanceof LogicalForeignKeyGraph graph ) {
+            return new EnumerableForeignKeyGraph( graph, inputs );
+        }
         return new EnumerableTransformer(
                 alg.getCluster(),
                 inputs,

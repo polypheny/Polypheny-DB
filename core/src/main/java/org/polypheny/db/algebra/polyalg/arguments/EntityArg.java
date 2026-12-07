@@ -27,6 +27,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.ParamType;
 import org.polypheny.db.catalog.entity.Entity;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.EdgeTable;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
@@ -99,6 +100,11 @@ public class EntityArg implements PolyAlgArg {
             return getAdapterName( e.adapterId ) + "." + e.id;
         }
         String name = getFullName();
+        if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph && entity.name.contains( "->" ) ) {
+            // Separate the entity kind from the label spelling to preserve literal arrow-named nodes on replay.
+            String kind = entity instanceof EdgeTable ? "edges" : "nodes";
+            return PolyString.of( namespaceName + "." + kind + "." + entity.name ).toQuotedJson();
+        }
         if ( entity instanceof AllocationEntity e ) {
             return name + "@" + getAdapterName( e.adapterId ) + "." + e.partitionId;
         }

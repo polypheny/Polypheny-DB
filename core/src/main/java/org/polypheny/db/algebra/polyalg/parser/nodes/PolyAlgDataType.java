@@ -16,26 +16,38 @@
 
 package org.polypheny.db.algebra.polyalg.parser.nodes;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.StringJoiner;
 import lombok.NonNull;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
+import org.polypheny.db.algebra.type.AlgDataTypeField;
+import org.polypheny.db.algebra.type.AlgDataTypeFieldImpl;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.util.Pair;
 
 public class PolyAlgDataType extends PolyAlgNode {
 
     private final String type;
     private final List<Integer> args; // precision / scale
+    private final List<Pair<String, PolyAlgDataType>> pathFields;
     private final boolean nullable, isArray;
 
 
     public PolyAlgDataType( @NonNull String type, @NonNull List<Integer> args, boolean nullable, boolean isArray, ParserPos pos ) {
+        this( type, args, null, nullable, isArray, pos );
+    }
+
+
+    public PolyAlgDataType( String type, List<Integer> args, List<Pair<String, PolyAlgDataType>> pathFields,
+            boolean nullable, boolean isArray, ParserPos pos ) {
         super( pos );
         this.type = type;
         this.args = args;
+        this.pathFields = pathFields;
         this.nullable = nullable;
         this.isArray = isArray;
     }
@@ -44,12 +56,24 @@ public class PolyAlgDataType extends PolyAlgNode {
     public AlgDataType toAlgDataType() {
         AlgDataTypeFactory factory = AlgDataTypeFactory.DEFAULT;
         PolyType polyType = getPolyType();
-        AlgDataType dataType = switch ( args.size() ) {
-            case 0 -> factory.createPolyType( polyType );
-            case 1 -> factory.createPolyType( polyType, args.get( 0 ) );
-            case 2 -> factory.createPolyType( polyType, args.get( 0 ), args.get( 1 ) );
-            default -> throw new GenericRuntimeException( "Unexpected number of type arguments: " + args.size() );
-        };
+        AlgDataType dataType;
+        if ( pathFields != null ) {
+            if ( polyType != PolyType.PATH ) {
+                throw new GenericRuntimeException( "Named bindings require a PATH type." );
+            }
+            List<AlgDataTypeField> fields = new ArrayList<>();
+            for ( var field : pathFields ) {
+                fields.add( new AlgDataTypeFieldImpl( -1L, field.left, fields.size(), field.right.toAlgDataType() ) );
+            }
+            dataType = factory.createPathType( fields );
+        } else {
+            dataType = switch ( args.size() ) {
+                case 0 -> factory.createPolyType( polyType );
+                case 1 -> factory.createPolyType( polyType, args.get( 0 ) );
+                case 2 -> factory.createPolyType( polyType, args.get( 0 ), args.get( 1 ) );
+                default -> throw new GenericRuntimeException( "Unexpected number of type arguments: " + args.size() );
+            };
+        }
         if ( isArray ) {
             dataType = factory.createArrayType( dataType, -1 );
         }
@@ -58,7 +82,7 @@ public class PolyAlgDataType extends PolyAlgNode {
 
 
     public PolyType getPolyType() {
-        return PolyType.get( type );
+        return "Path".equalsIgnoreCase( type ) ? PolyType.PATH : PolyType.get( type );
     }
 
 

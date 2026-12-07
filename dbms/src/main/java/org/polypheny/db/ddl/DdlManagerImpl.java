@@ -2813,7 +2813,7 @@ public class DdlManagerImpl extends DdlManager {
             referencesIds.add( logicalColumn.id );
         }
         long keyId = catalog.getLogicalRel( table.namespaceId ).addForeignKey( table.id, columnIds, refTable.id, referencesIds, constraintName, onUpdate, onDelete );
-        catalog.getLogicalRel( table.namespaceId ).addConstraint( table.id, ConstraintType.FOREIGN.name(), keyId, ConstraintType.FOREIGN, statement );
+        catalog.getLogicalRel( table.namespaceId ).addConstraint( table.id, constraintName, keyId, ConstraintType.FOREIGN, statement );
 
         statement.getTransaction().addUsedTable( table );
     }
@@ -3252,8 +3252,14 @@ public class DdlManagerImpl extends DdlManager {
 
     @Override
     public void dropConstraint( Transaction transaction, LogicalTable table, String constraintName ) {
-        LogicalConstraint constraint = catalog.getSnapshot().rel().getConstraint( table.id, constraintName ).orElseThrow();
-        dropConstraint( transaction, table, constraint.id );
+        var rel = catalog.getSnapshot().rel();
+        Optional<LogicalConstraint> constraint = rel.getConstraint( table.id, constraintName );
+        if ( constraint.isPresent() ) {
+            dropConstraint( transaction, table, constraint.get().id );
+        } else {
+            // Old FOREIGN constraint records did not retain the user-supplied name on the companion record.
+            dropForeignKey( table, constraintName );
+        }
     }
 
 
@@ -3264,6 +3270,10 @@ public class DdlManagerImpl extends DdlManager {
         checkIfTableModifiable( table );
 
         LogicalConstraint constraint = catalog.getSnapshot().rel().getConstraint( table.id, id ).orElseThrow();
+        if ( constraint.type == ConstraintType.FOREIGN ) {
+            catalog.getLogicalRel( table.namespaceId ).deleteForeignKey( constraint.keyId );
+            return;
+        }
 
         Supplier<Boolean> stillUsed = () -> getKeyUniqueCount( constraint.keyId ) < 2;
         if ( constraint.type == ConstraintType.UNIQUE && isForeignKey( constraint.key.id ) && stillUsed.get() ) {
@@ -3310,12 +3320,8 @@ public class DdlManagerImpl extends DdlManager {
         checkIfDdlPossible( table.entityType );
         checkIfTableModifiable( table );
 
-        LogicalForeignKey foreignKey = catalog.getSnapshot().rel().getForeignKey( table.id, foreignKeyName ).orElseThrow();
-        catalog.getLogicalRel( table.namespaceId ).deleteForeignKey( foreignKey.id );
-        catalog.getSnapshot().rel().getConstraints( table.id )
-                .stream()
-                .filter( c -> c.type == ConstraintType.FOREIGN && c.name.equalsIgnoreCase( foreignKeyName ) )
-                .forEach( c -> catalog.getLogicalRel( table.namespaceId ).deleteConstraint( c.id ) );
+        LogicalForeignKey fk = catalog.getSnapshot().rel().getForeignKey( table.id, foreignKeyName ).orElseThrow();
+        catalog.getLogicalRel( table.namespaceId ).deleteForeignKey( fk.id );
     }
 
 
@@ -5159,7 +5165,7 @@ public class DdlManagerImpl extends DdlManager {
                 }
                 long columnId = catalog.getSnapshot().rel().getColumn( foreignTableId, information.foreignKeyColumnName ).orElseThrow().id;
                 long foreignKeyId = catalog.getLogicalRel( namespaceId ).addForeignKey( tableId, columnIds, foreignTableId, List.of( columnId ), constraintName, ForeignKeyOption.NONE, ForeignKeyOption.NONE );
-                catalog.getLogicalRel( namespaceId ).addConstraint( tableId, ConstraintType.FOREIGN.name(), foreignKeyId, ConstraintType.FOREIGN, statement );
+                catalog.getLogicalRel( namespaceId ).addConstraint( tableId, constraintName, foreignKeyId, ConstraintType.FOREIGN, statement );
 
                 break;
         }

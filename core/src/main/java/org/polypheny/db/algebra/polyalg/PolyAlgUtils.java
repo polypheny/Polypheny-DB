@@ -28,6 +28,7 @@ import java.util.Map.Entry;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.NotImplementedException;
 import org.polypheny.db.algebra.AlgNode;
@@ -61,6 +62,7 @@ import org.polypheny.db.rex.RexTableIndexRef;
 import org.polypheny.db.rex.RexVisitor;
 import org.polypheny.db.rex.RexWindow;
 import org.polypheny.db.rex.RexWindowBound;
+import org.polypheny.db.type.PathType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
@@ -320,6 +322,12 @@ public class PolyAlgUtils {
 
         @Override
         public String visitLocalRef( RexLocalRef localRef ) {
+            if ( localRef.getType() instanceof PathType path ) {
+                String fields = path.getFields().stream()
+                        .map( f -> PolyString.of( f.getName() ).toQuotedJson() + ":" + f.getType() + (f.getType().isNullable() ? "" : " NOT NULL") )
+                        .collect( Collectors.joining( ", " ) );
+                return RexLocalRef.PREFIX + localRef.getIndex() + ":Path(" + fields + ")" + (path.isNullable() ? "" : " NOT NULL");
+            }
             String type = localRef.getType().toString();
             if ( type.contains( "[" ) ) {
                 // DocumentTypes should probably be handled better

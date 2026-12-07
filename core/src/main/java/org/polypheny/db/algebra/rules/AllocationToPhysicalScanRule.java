@@ -26,6 +26,7 @@ import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.core.common.Scan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
+import org.polypheny.db.algebra.logical.relational.LogicalEdgeEndpointScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
@@ -70,6 +71,9 @@ public class AllocationToPhysicalScanRule extends AlgOptRule {
 
     private static AlgNode handleGraphEntity( AlgOptRuleCall call, Scan<?> scan, AllocationEntity alloc ) {
         Adapter<?> adapter = AdapterManager.getInstance().getAdapter( alloc.adapterId ).orElseThrow();
+        if ( scan instanceof LogicalEdgeEndpointScan edges ) {
+            return adapter.getGraphEdgeScan( alloc.id, edges.sourceLabel, edges.targetLabel, call.builder() );
+        }
         AlgNode alg = scan instanceof LogicalLpgScan graphScan && graphScan.isNodesOnly()
                 ? adapter.getGraphNodeScan( alloc.id, call.builder() )
                 : adapter.getGraphScan( alloc.id, call.builder() );

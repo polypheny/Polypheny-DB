@@ -613,6 +613,12 @@ public class PolyAlgParsingTest {
 
 
     @Test
+    public void sqlGraphEdgeRoundTrip() {
+        testQueryRoundTrip( "SELECT * FROM " + GRAPH_NAME + ".\"Person->Animal\"", QueryLanguage.from( "sql" ), GRAPH_NAME );
+    }
+
+
+    @Test
     public void mongoLpgCrossModelTest() throws NodeParseException {
         testQueryRoundTrip( "db.Person.find({})", QueryLanguage.from( "mql" ), GRAPH_NAME );
     }

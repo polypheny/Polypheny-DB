@@ -90,7 +90,10 @@ public class AlgMdPercentageOriginalRows implements MetadataHandler<BuiltInMetad
 
         for ( AlgNode input : alg.getInputs() ) {
             double rowCount = mq.getTupleCount( input ).orElse( Double.MAX_VALUE );
-            double percentage = mq.getPercentageOriginalRows( input );
+            Double percentage = mq.getPercentageOriginalRows( input );
+            if ( percentage == null ) {
+                return null;
+            }
             if ( percentage != 0.0 ) {
                 denominator += rowCount / percentage;
                 numerator += rowCount;
@@ -109,9 +112,9 @@ public class AlgMdPercentageOriginalRows implements MetadataHandler<BuiltInMetad
 
         // REVIEW jvs:  need any special casing for SemiJoin?
 
-        double left = mq.getPercentageOriginalRows( alg.getLeft() );
-        double right = mq.getPercentageOriginalRows( alg.getRight() );
-        return left * right;
+        Double left = mq.getPercentageOriginalRows( alg.getLeft() );
+        Double right = mq.getPercentageOriginalRows( alg.getRight() );
+        return left == null || right == null ? null : left * right;
     }
 
 

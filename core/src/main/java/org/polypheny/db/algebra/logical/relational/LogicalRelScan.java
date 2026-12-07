@@ -71,7 +71,7 @@ import org.polypheny.db.schema.trait.ModelTrait;
  *
  * can. It is the optimizer's responsibility to find these ways, by applying transformation rules.
  */
-public final class LogicalRelScan extends RelScan<Entity> {
+public class LogicalRelScan extends RelScan<Entity> {
 
 
     /**

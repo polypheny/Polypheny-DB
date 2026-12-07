@@ -133,10 +133,11 @@ public class CypherRegisterer {
 
         register( OperatorName.CYPHER_NODE_MATCH, new LangFunctionOperator( OperatorName.CYPHER_NODE_MATCH.name(), Kind.CYPHER_FUNCTION, PolyType.NODE ) );
 
-        register( OperatorName.CYPHER_EXTRACT_PROPERTY, new LangFunctionOperator( OperatorName.CYPHER_EXTRACT_PROPERTY.name(), Kind.CYPHER_FUNCTION, PolyType.ANY ) );
-        // A missing or null table property produces a null Cypher value, including in a replayed plan.
+        // A missing property yields null on both graph elements and relationally backed rows.
         var factory = AlgDataTypeFactory.DEFAULT;
         var nullableProperty = factory.createTypeWithNullability( factory.createPolyType( PolyType.ANY ), true );
+        register( OperatorName.CYPHER_EXTRACT_PROPERTY, new LangFunctionOperator( OperatorName.CYPHER_EXTRACT_PROPERTY.name(), Kind.CYPHER_FUNCTION,
+                binding -> nullableProperty, operands -> nullableProperty ) );
         register( OperatorName.CYPHER_PROPERTY_VALUE, new LangFunctionOperator( OperatorName.CYPHER_PROPERTY_VALUE.name(), Kind.CYPHER_FUNCTION,
                 binding -> nullableProperty, operands -> nullableProperty ) );
 

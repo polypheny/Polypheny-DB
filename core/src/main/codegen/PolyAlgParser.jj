@@ -42,6 +42,7 @@ import org.polypheny.db.type.entity.graph.PolyEdge;
 import org.polypheny.db.type.entity.graph.PolyEdge.EdgeDirection;
 import org.polypheny.db.type.entity.graph.PolyPath;
 import org.polypheny.db.algebra.polyalg.PolyAlgUtils;
+import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.Quadruple;
 import java.util.Arrays;
 import java.util.List;
@@ -582,19 +583,39 @@ String DocumentStr() :
 
 PolyAlgDataType DataType() :
 {
-    String type;
     Token t;
+    String type;
     List<Integer> args = new ArrayList<>();
+    List<Pair<String, PolyAlgDataType>> fields = null;
+    Pair<String, PolyAlgDataType> field;
     boolean nullable = true;
     boolean isArray = false;
 }
 {
     t = <IDENTIFIER> {type = t.image;} [<LPAR>
-        t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));} (<SEP> t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));})*
+        (
+            t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));} (<SEP> t = <UNSIGNED_INT> {args.add(Integer.parseInt(t.image));})*
+            |
+            {fields = new ArrayList<>();}
+            [field = PathTypeField() {fields.add(field);} (<SEP> field = PathTypeField() {fields.add(field);})*]
+        )
     <RPAR>]
     [<ARRAY> {isArray = true;}]
     [<NULL> | <NOT_NULL> {nullable = false;} ]
-    {return new PolyAlgDataType(type, args, nullable, isArray, getPos());}
+    {return new PolyAlgDataType(type, args, fields, nullable, isArray, getPos());}
+}
+
+Pair<String, PolyAlgDataType> PathTypeField() :
+{
+    Token t;
+    String name;
+    PolyAlgDataType type;
+}
+{
+    (t = <IDENTIFIER> {name = t.image;}
+     | t = <QUOTED> {name = org.bson.BsonArray.parse("[" + t.image + "]").get(0).asString().getValue();})
+    <COLON> type = DataType()
+    {return Pair.of(name, type);}
 }
 
 String UUID() :
