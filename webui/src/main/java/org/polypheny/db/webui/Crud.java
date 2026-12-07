@@ -3088,7 +3088,7 @@ public class Crud implements InformationObserver, PropertyChangeListener {
                 for ( Long ids : entry.getValue() ) {
                     columns.add( Catalog.snapshot().rel().getColumn( ids ).orElseThrow().name );
                 }
-                underlyingTable.put( Catalog.snapshot().rel().getTable( entry.getKey() ).orElseThrow().name, columns );
+                underlyingTable.put( Catalog.snapshot().getLogicalEntity( entry.getKey() ).orElseThrow().name, columns );
             }
             ctx.json( new UnderlyingTables( underlyingTable ) );
         } else {

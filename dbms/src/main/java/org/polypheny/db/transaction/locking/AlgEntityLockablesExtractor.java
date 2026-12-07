@@ -23,12 +23,17 @@ import lombok.Getter;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgVisitor;
 import org.polypheny.db.algebra.core.relational.RelAlg;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgMatch;
+import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.Entity;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
+import org.polypheny.db.catalog.logistic.DataModel;
+import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.partition.properties.PartitionProperty;
+import org.polypheny.db.routing.RelationalGraphInputs;
 import org.polypheny.db.transaction.locking.Lockable.LockType;
 
 @Getter
@@ -49,10 +54,20 @@ public class AlgEntityLockablesExtractor extends AlgVisitor {
         if ( entity == null ) {
             return;
         }
+        Snapshot snapshot = currentNode.getCluster().getSnapshot();
+        if ( currentNode instanceof LogicalLpgScan scan && entity instanceof SubstitutionGraph graph
+                && snapshot.getNamespace( graph.namespaceId ).orElseThrow().dataModel == DataModel.RELATIONAL ) {
+            LogicalLpgMatch match = parentNode instanceof LogicalLpgMatch m ? m : null;
+            boolean nodesOnly = scan.isNodesOnly() || (match != null && match.matchesOnlyNodes());
+            boolean onlyIncidentNodes = match != null && match.requiresIncidentNodes();
+            RelationalGraphInputs.tables( snapshot, graph, nodesOnly, onlyIncidentNodes )
+                    .forEach( table -> LockableUtils.updateMapEntry( table, LockType.SHARED, result ) );
+            return;
+        }
         if ( currentNode instanceof RelAlg ) {
             if ( entity instanceof SubstitutionGraph view ) {
                 // SQL node and edge views share the stored graph's lock with native graph readers and writers.
-                entity = currentNode.getCluster().getSnapshot().graph().getGraph( view.id ).orElseThrow();
+                entity = snapshot.graph().getGraph( view.id ).orElseThrow();
             } else if ( RuntimeConfig.FOREIGN_KEY_ENFORCEMENT.getBoolean() ) {
                 entity.unwrap( LogicalTable.class ).ifPresent( this::extractWriteConstraints );
             }

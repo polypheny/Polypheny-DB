@@ -75,9 +75,14 @@ public class LogicalGraph extends LogicalEntity {
     public static SubstitutionGraph relationalView( long graphId, boolean caseSensitive, String name ) {
         int arrow = name.indexOf( "->" );
         if ( arrow > 0 && arrow + 2 < name.length() && arrow == name.lastIndexOf( "->" ) ) {
-            return new EdgeTable( graphId, caseSensitive, name, name.substring( 0, arrow ), name.substring( arrow + 2 ) );
+            return edgeTable( graphId, caseSensitive, name.substring( 0, arrow ), name.substring( arrow + 2 ) );
         }
         return nodeTable( graphId, caseSensitive, name );
+    }
+
+
+    public static EdgeTable edgeTable( long graphId, boolean caseSensitive, String sourceLabel, String targetLabel ) {
+        return new EdgeTable( graphId, caseSensitive, sourceLabel + "->" + targetLabel, sourceLabel, targetLabel );
     }
 
 

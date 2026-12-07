@@ -442,11 +442,25 @@ PolyValue GraphPropertyValue() :
     | t = <QUOTED> {return new PolyString(t.image.substring(1, t.image.length() - 1));}
 }
 
+// After a label separator, a bare keyword names a label just as an identifier does.
+PolyString GraphLabel() :
+{
+    Token t;
+}
+{
+      ( t = <IDENTIFIER> | t = <AS> | t = <BOOL> | t = <NULL> | t = <ARRAY>
+        | t = <DIR> | t = <NULL_DIR> | t = <FILTER> | t = <APPROX> | t = <OVER>
+        | t = <POLY_NODE> | t = <POLY_PATH> | t = <POLY_EDGE> | t = <POLY_LIST> | t = <POLY_DOC> )
+        {return PolyString.of(t.image);}
+    | t = <QUOTED> {return PolyString.of(BsonArray.parse("[" + t.image + "]").get(0).asString().getValue());}
+}
+
 PolyValue PolyNode() :
 {
     Token t;
     Map<PolyString, PolyValue> properties = new HashMap<>();
     PolyString name = null;
+    PolyString label;
     List<PolyString> labels = new ArrayList<>();
 }
 {
@@ -454,7 +468,7 @@ PolyValue PolyNode() :
         [t = <IDENTIFIER> {name = new PolyString( t.image );}]
 
         (<COLON>
-            t = <IDENTIFIER> {labels.add(new PolyString( t.image ));}
+            label = GraphLabel() {labels.add(label);}
         )*
 
         [GraphProperties(properties)]
@@ -486,6 +500,7 @@ Quadruple<PolyDictionary, List<PolyString>, PolyString, EdgeDirection> PolyEdge(
     Token t;
     Map<PolyString, PolyValue> properties = new HashMap<>();
     PolyString name = null;
+    PolyString label;
     List<PolyString> labels = new ArrayList<>();
     EdgeDirection dir = EdgeDirection.NONE;
 }
@@ -497,7 +512,7 @@ Quadruple<PolyDictionary, List<PolyString>, PolyString, EdgeDirection> PolyEdge(
             [t = <IDENTIFIER> {name = new PolyString( t.image );}]
 
             (<COLON>
-                t = <IDENTIFIER> {labels.add(new PolyString( t.image ));}
+                label = GraphLabel() {labels.add(label);}
             )*
 
             [GraphProperties(properties)]

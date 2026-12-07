@@ -74,7 +74,6 @@ import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexDynamicParam;
 import org.polypheny.db.rex.RexFieldAccess;
-import org.polypheny.db.rex.RexIndexRef;
 import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.rex.RexShuttle;
@@ -348,7 +347,7 @@ public class ConstraintEnforceAttacher {
                 }
 
                 final AlgNode join = builder.join( JoinAlgType.LEFT, joinCondition ).build();
-                final AlgNode check = LogicalRelFilter.create( join, rexBuilder.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rexBuilder.makeInputRef( join, join.getTupleType().getFieldCount() - 1 ) ) );
+                final AlgNode check = LogicalConstraintEnforcer.missingForeignKeyTargets( join, foreignKey.fieldIds.size() );
                 final LogicalConditionalExecute lce = LogicalConditionalExecute.create( check, lceRoot, Condition.EQUAL_TO_ZERO, ForeignKeyConstraintViolationException.class,
                         String.format( "Insert violates foreign key constraint `%s`.`%s`", table.name, foreignKey.name ) );
                 lce.setCheckDescription( String.format( "Enforcement of foreign key `%s`.`%s`", table.name, foreignKey.name ) );
@@ -480,18 +479,12 @@ public class ConstraintEnforceAttacher {
                 final String constraintRule = "ON UPDATE " + foreignKey.updateRule;
                 AlgNode input = root.getInput().accept( new DeepCopyShuttle() );
                 final List<RexNode> projects = new ArrayList<>( foreignKey.fieldIds.size() );
-                final List<RexNode> foreignProjects = new ArrayList<>( foreignKey.fieldIds.size() );
                 final LogicalTable foreignTable = snapshot.getTable( foreignKey.referencedKeyEntityId ).orElseThrow();
                 builder.push( input );
-                for ( int i = 0; i < foreignKey.fieldIds.size(); ++i ) {
-                    final String columnName = foreignKey.getFieldNames().get( i );
-                    final String foreignColumnName = foreignKey.getReferencedKeyFieldNames().get( i );
-                    final LogicalColumn foreignColumn = snapshot.getColumn( foreignTable.id, foreignColumnName ).orElseThrow();
+                for ( String columnName : foreignKey.getFieldNames() ) {
                     RexNode newValue;
-                    int targetIndex;
-                    if ( root.isUpdate() ) {
-                        targetIndex = root.getUpdateColumns().indexOf( columnName );
-                        newValue = root.getSourceExpressions().get( targetIndex );
+                    if ( root.isUpdate() && root.getUpdateColumns().contains( columnName ) ) {
+                        newValue = root.getSourceExpressions().get( root.getUpdateColumns().indexOf( columnName ) );
                         newValue = new RexShuttle() {
                             @Override
                             public RexNode visitFieldAccess( RexFieldAccess fieldAccess ) {
@@ -499,17 +492,14 @@ public class ConstraintEnforceAttacher {
                             }
                         }.apply( newValue );
                     } else {
-                        targetIndex = input.getTupleType().getField( columnName, true, false ).getIndex();
-                        newValue = rexBuilder.makeInputRef( input, targetIndex );
+                        newValue = builder.field( columnName );
                     }
-                    RexNode foreignValue = rexBuilder.makeInputRef( foreignColumn.getAlgDataType( rexBuilder.getTypeFactory() ), targetIndex );
                     projects.add( newValue );
-                    foreignProjects.add( foreignValue );
                 }
                 builder
                         .project( projects )
-                        .relScan( foreignKey.getReferencedKeyEntityName() )
-                        .project( foreignProjects );
+                        .relScan( foreignTable )
+                        .project( foreignKey.getReferencedKeyFieldNames().stream().map( builder::field ).toList() );
                 RexNode condition = rexBuilder.makeLiteral( true );
                 for ( int i = 0; i < projects.size(); ++i ) {
                     condition = builder.and(
@@ -521,7 +511,7 @@ public class ConstraintEnforceAttacher {
                     );
                 }
                 final AlgNode join = builder.join( JoinAlgType.LEFT, condition ).build();
-                final AlgNode check = LogicalRelFilter.create( join, rexBuilder.makeCall( OperatorRegistry.get( OperatorName.IS_NULL ), rexBuilder.makeInputRef( join, projects.size() * 2 - 1 ) ) );
+                final AlgNode check = LogicalConstraintEnforcer.missingForeignKeyTargets( join, foreignKey.fieldIds.size() );
                 final LogicalConditionalExecute lce = LogicalConditionalExecute.create( check, lceRoot, Condition.EQUAL_TO_ZERO, ForeignKeyConstraintViolationException.class,
                         String.format( "Update violates foreign key constraint `%s` (`%s` %s -> `%s` %s, %s)",
                                 foreignKey.name, table.name, foreignKey.getFieldNames(), foreignTable.name, foreignKey.getReferencedKeyFieldNames(), constraintRule ) );
@@ -550,26 +540,14 @@ public class ConstraintEnforceAttacher {
                 } else {
                     pInput = root.getInput().accept( new DeepCopyShuttle() );
                 }
-                final List<RexNode> projects = new ArrayList<>( foreignKey.fieldIds.size() );
-                final List<RexNode> foreignProjects = new ArrayList<>( foreignKey.fieldIds.size() );
                 final LogicalTable foreignTable = snapshot.getTable( foreignKey.entityId ).orElseThrow();
-                for ( int i = 0; i < foreignKey.fieldIds.size(); ++i ) {
-                    final String columnName = foreignKey.getReferencedKeyFieldNames().get( i );
-                    final String foreignColumnName = foreignKey.getFieldNames().get( i );
-                    final LogicalColumn column = snapshot.getColumn( table.id, columnName ).orElseThrow();
-                    final LogicalColumn foreignColumn = snapshot.getColumn( foreignTable.id, foreignColumnName ).orElseThrow();
-                    final RexNode inputRef = new RexIndexRef( column.position - 1, rexBuilder.getTypeFactory().createPolyType( column.type ) );
-                    final RexNode foreignInputRef = new RexIndexRef( foreignColumn.position - 1, rexBuilder.getTypeFactory().createPolyType( foreignColumn.type ) );
-                    projects.add( inputRef );
-                    foreignProjects.add( foreignInputRef );
-                }
                 builder
                         .push( pInput )
-                        .project( projects )
-                        .relScan( foreignKey.getTableName() )
-                        .project( foreignProjects );
+                        .project( foreignKey.getReferencedKeyFieldNames().stream().map( builder::field ).toList() )
+                        .relScan( foreignTable )
+                        .project( foreignKey.getFieldNames().stream().map( builder::field ).toList() );
                 RexNode condition = rexBuilder.makeLiteral( true );
-                for ( int i = 0; i < projects.size(); ++i ) {
+                for ( int i = 0; i < foreignKey.fieldIds.size(); ++i ) {
                     condition = builder.and(
                             condition,
                             builder.equals(

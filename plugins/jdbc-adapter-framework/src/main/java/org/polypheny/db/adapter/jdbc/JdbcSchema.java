@@ -108,7 +108,8 @@ public class JdbcSchema extends Namespace implements Expressible {
             SqlDialect dialect,
             Adapter<?> adapter ) {
         final Expression expression = adapter.getNamespaceAsExpression( id );
-        final JdbcConvention convention = JdbcConvention.of( dialect, expression, name + adapter.adapterId ); // fixes multiple placement errors
+        // Volcano registers converter rules by name. Logical namespaces on the same physical schema need distinct rules.
+        final JdbcConvention convention = JdbcConvention.of( dialect, expression, name + "_" + adapter.adapterId + "_" + id );
         return new JdbcSchema( id, connectionFactory, dialect, convention, adapter );
     }
 

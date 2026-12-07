@@ -61,6 +61,7 @@ import org.polypheny.db.catalog.entity.LogicalDefaultValue;
 import org.polypheny.db.catalog.entity.allocation.AllocationPlacement;
 import org.polypheny.db.catalog.entity.logical.IdentityColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph.SubstitutionGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.snapshot.Snapshot;
@@ -149,6 +150,11 @@ final class IdentityDmlMaterializer {
     }
 
 
+    private static boolean containsGraphView( AlgNode node ) {
+        return node.getEntity() instanceof SubstitutionGraph || node.getInputs().stream().anyMatch( IdentityDmlMaterializer::containsGraphView );
+    }
+
+
     static boolean usesIdentityUpdate( AlgRoot root ) {
         return root.alg instanceof LogicalRelModify modify && modify.isUpdate()
                 && modify.getSourceExpressions().stream().anyMatch( expression -> expression.getKind() == Kind.DEFAULT );
@@ -174,7 +180,9 @@ final class IdentityDmlMaterializer {
                 identities.add( new IdentityField( field.getIndex(), flagIndex++, column.getIdentity(), field.getType().getPolyType() ) );
             }
         }
-        if ( identities.isEmpty() && !statement.isInsertRowCaptureRequested() ) {
+        // A graph view belongs to the read router. Evaluate its SELECT once before distributing rows to target placements.
+        boolean graphSource = containsGraphView( source );
+        if ( identities.isEmpty() && !statement.isInsertRowCaptureRequested() && !graphSource ) {
             return root;
         }
         if ( flagIndex != sourceFields.size() ) {
@@ -184,7 +192,7 @@ final class IdentityDmlMaterializer {
         Set<Long> nativeTemporalFields = nativeTemporalFields( table, statement );
         List<List<AssignmentInput>> assignmentInputs = new ArrayList<>();
         Optional<List<List<PolyValue>>> nativeRows = Optional.empty();
-        if ( identities.isEmpty() && !isScalarInsertSource( source )
+        if ( !graphSource && identities.isEmpty() && !isScalarInsertSource( source )
                 && statement.getQueryProcessor() instanceof AbstractQueryProcessor processor ) {
             nativeRows = processor.readNativeInsertSource( modify, table, parameterRowType, nativeTemporalFields );
         }

@@ -537,6 +537,13 @@ public class PolyAlgToAlgConverter {
                     if ( exp.getLastLiteral().isDoubleQuoted() && rest.startsWith( "nodes." ) ) {
                         yield LogicalGraph.nodeTable( ns.id, ns.caseSensitive, rest.substring( "nodes.".length() ) );
                     }
+                    if ( exp.getLastLiteral().isDoubleQuoted() && rest.startsWith( "edgePair." ) ) {
+                        BsonArray pair = BsonArray.parse( rest.substring( "edgePair.".length() ) );
+                        if ( pair.size() != 2 ) {
+                            throw exception;
+                        }
+                        yield LogicalGraph.edgeTable( ns.id, ns.caseSensitive, pair.get( 0 ).asString().getValue(), pair.get( 1 ).asString().getValue() );
+                    }
                     String viewName = exp.getLastLiteral().isDoubleQuoted() && rest.startsWith( "edges." )
                             ? rest.substring( "edges.".length() ) : rest;
                     yield LogicalGraph.relationalView( ns.id, ns.caseSensitive, viewName );

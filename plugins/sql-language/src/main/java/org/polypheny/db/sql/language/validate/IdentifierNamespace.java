@@ -160,12 +160,6 @@ public class IdentifierNamespace extends AbstractNamespace {
             };
 
             return new EntityNamespace( validator, entity );
-        } else if ( ns.size() == 3 && ns.get( 1 ).equalsIgnoreCase( "nodes" ) ) {
-            // An explicit node label remains addressable even when its spelling contains the edge delimiter.
-            var graph = validator.snapshot.getNamespace( ns.get( 0 ) ).flatMap( n -> validator.snapshot.graph().getGraph( n.id ) );
-            if ( graph.isPresent() ) {
-                return new EntityNamespace( validator, LogicalGraph.nodeTable( graph.get().id, graph.get().caseSensitive, ns.get( 2 ) ) );
-            }
         }
         throw new SqlStateException( "Entity not found", "42P01" );
     }
@@ -180,7 +174,8 @@ public class IdentifierNamespace extends AbstractNamespace {
                 // TODO:  expand qualifiers for column references also
                 List<String> qualifiedNames;
                 try {
-                    qualifiedNames = List.of( table.name );
+                    // A graph table is identified by its graph and labels. Its display name alone cannot resolve a stored view.
+                    qualifiedNames = table instanceof LogicalGraph.SubstitutionGraph ? id.names : List.of( table.name );
                 } catch ( NullPointerException e ) {
                     if ( table != null ) {
                         throw e;

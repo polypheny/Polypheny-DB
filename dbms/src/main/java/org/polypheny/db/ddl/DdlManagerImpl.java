@@ -53,8 +53,6 @@ import org.polypheny.db.adapter.index.IndexManager;
 import org.polypheny.db.algebra.AlgCollation;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
-import org.polypheny.db.algebra.BiAlg;
-import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelViewScan;
@@ -83,6 +81,7 @@ import org.polypheny.db.catalog.entity.allocation.AllocationTableWrapper;
 import org.polypheny.db.catalog.entity.logical.IdentityColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
+import org.polypheny.db.catalog.entity.logical.LogicalEntity;
 import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph;
 import org.polypheny.db.catalog.entity.logical.LogicalIndex;
@@ -200,12 +199,12 @@ public class DdlManagerImpl extends DdlManager {
     }
 
 
-    private void checkViewDependencies( LogicalTable catalogTable ) {
-        List<LogicalView> entities = catalog.getSnapshot().rel().getConnectedViews( catalogTable.id );
+    private void checkViewDependencies( LogicalEntity entity ) {
+        List<LogicalView> entities = catalog.getSnapshot().rel().getConnectedViews( entity.id );
         if ( entities.isEmpty() ) {
             return;
         }
-        throw new GenericRuntimeException( "Cannot alter table because of underlying views: %s ", String.join( ", ", entities.stream().map( view -> view.name ).toList() ) );
+        throw new GenericRuntimeException( "Cannot alter %s because of dependent views: %s", entity.name, String.join( ", ", entities.stream().map( view -> view.name ).toList() ) );
 
     }
 
@@ -3111,7 +3110,7 @@ public class DdlManagerImpl extends DdlManager {
 
         checkModelLogic( table );
 
-        LogicalPrimaryKey oldPk = catalog.getSnapshot().rel().getPrimaryKey( table.primaryKey ).orElse( null );
+        LogicalPrimaryKey oldPk = table.primaryKey == null ? null : catalog.getSnapshot().rel().getPrimaryKey( table.primaryKey ).orElseThrow();
 
         List<Long> columnIds = new ArrayList<>();
         for ( String columnName : columnNames ) {
@@ -3124,7 +3123,7 @@ public class DdlManagerImpl extends DdlManager {
         }
 
         if ( oldPk != null ) {
-            dropConstraint( statement.getTransaction(), table, oldPk.id );
+            dropPrimaryKey( table );
         }
 
         catalog.getLogicalRel( table.namespaceId ).addPrimaryKey( table.id, columnIds, statement );
@@ -3252,12 +3251,16 @@ public class DdlManagerImpl extends DdlManager {
     @Override
     public void dropConstraint( Transaction transaction, LogicalTable table, String constraintName ) {
         var rel = catalog.getSnapshot().rel();
-        Optional<LogicalConstraint> constraint = rel.getConstraint( table.id, constraintName );
-        if ( constraint.isPresent() ) {
-            dropConstraint( transaction, table, constraint.get().id );
-        } else {
-            // Old FOREIGN constraint records did not retain the user-supplied name on the companion record.
+        List<LogicalConstraint> matches = rel.getConstraints( table.id ).stream().filter( c -> c.name.equals( constraintName ) ).toList();
+        Optional<LogicalForeignKey> fk = rel.getForeignKey( table.id, constraintName );
+        // Older catalogs may already contain collisions or a companion record named FOREIGN.
+        if ( matches.size() > 1 || (matches.size() == 1 && fk.isPresent() && matches.get( 0 ).keyId != fk.get().id) ) {
+            throw new GenericRuntimeException( "Constraint name %s is ambiguous on %s. Drop the foreign key by its declared name first.", constraintName, table.name );
+        }
+        if ( matches.isEmpty() ) {
             dropForeignKey( table, constraintName );
+        } else {
+            dropConstraint( transaction, table, matches.get( 0 ).id );
         }
     }
 
@@ -3276,27 +3279,13 @@ public class DdlManagerImpl extends DdlManager {
 
         LogicalRelationalCatalog logical = catalog.getLogicalRel( table.namespaceId );
         if ( constraint.type == ConstraintType.UNIQUE ) {
-            // Catalog snapshots published at commit still contain this constraint during deferred DDL validation.
-            var referencing = catalog.getSnapshot().rel().getForeignKeys().stream().filter( fk -> fk.referencedKeyId == constraint.keyId )
-                    .collect( Collectors.toMap( fk -> fk.id, fk -> catalog.getLogicalRel( fk.namespaceId ) ) );
-            if ( !referencing.isEmpty() ) {
-                transaction.acquireCatalogWriteLock();
-                transaction.attachCommitConstraint(
-                        () -> referencing.entrySet().stream().noneMatch( e -> e.getValue().getKeys().get( e.getKey() ) instanceof LogicalForeignKey )
-                                || getKeyUniqueCount( logical, table.id, constraint.keyId ) > 0,
-                        "The constraint " + constraint.name + " is used on a key which is referenced by at least one foreign key which requires this key to be unique. Unable to drop unique constraint." );
-            }
+            transaction.acquireCatalogWriteLock();
+            // Evaluate against the final live catalog, including any other constraints dropped in this transaction.
+            transaction.attachCommitConstraint( () -> logical.retainForeignKeyTarget( constraint.key, false, null ),
+                    "The constraint " + constraint.name + " is the last uniqueness guarantee for a referenced key." );
         }
 
         logical.deleteConstraint( constraint.id );
-    }
-
-
-    private long getKeyUniqueCount( LogicalRelationalCatalog logical, long tableId, long keyId ) {
-        var table = logical.getTables().get( tableId );
-        long primary = table != null && Objects.equals( table.primaryKey, keyId ) ? 1 : 0;
-        return primary + logical.getConstraints().values().stream().filter( c -> c.keyId == keyId && c.type == ConstraintType.UNIQUE ).count()
-                + logical.getIndexes().values().stream().filter( i -> i.keyId == keyId && i.unique ).count();
     }
 
 
@@ -3319,10 +3308,7 @@ public class DdlManagerImpl extends DdlManager {
 
         LogicalIndex index = catalog.getSnapshot().rel().getIndex( table.id, indexName ).orElseThrow();
 
-        if ( index.unique && catalog.getSnapshot().rel().getForeignKeys().stream().anyMatch( fk -> fk.referencedKeyId == index.keyId )
-                && getKeyUniqueCount( catalog.getLogicalRel( table.namespaceId ), table.id, index.keyId ) == 1 ) {
-            throw new GenericRuntimeException( "Cannot drop index %s while a foreign key requires its uniqueness.", index.name );
-        }
+        checkIndexRemoval( table, index );
         if ( index.location < 0 ) {
             IndexManager.getInstance().deleteIndex( index );
         } else {
@@ -3340,6 +3326,13 @@ public class DdlManagerImpl extends DdlManager {
     }
 
 
+    private void checkIndexRemoval( LogicalTable table, LogicalIndex index ) {
+        if ( index.unique && !catalog.getLogicalRel( table.namespaceId ).retainForeignKeyTarget( index.key, false, index ) ) {
+            throw new GenericRuntimeException( "Cannot drop index %s while a foreign key requires its uniqueness.", index.name );
+        }
+    }
+
+
     @Override
     public void dropPlacement( LogicalTable table, DataStore<?> store, Statement statement ) {
         // Check whether this placement exists
@@ -3354,6 +3347,7 @@ public class DdlManagerImpl extends DdlManager {
         // Drop all indexes on this storeId
         for ( LogicalIndex index : catalog.getSnapshot().rel().getIndexes( table.id, false ) ) {
             if ( index.location == store.getAdapterId() ) {
+                checkIndexRemoval( table, index );
                 if ( index.location < 0 ) {
                     // Delete polystore index
                     IndexManager.getInstance().deleteIndex( index );
@@ -4260,6 +4254,7 @@ public class DdlManagerImpl extends DdlManager {
             }
             return;
         }
+        checkViewDependencies( optionalGraph.orElseThrow() );
         AllocSnapshot allocSnapshot = catalog.getSnapshot().alloc();
         for ( AllocationEntity alloc : allocSnapshot.getFromLogical( graphId ) ) {
             AdapterManager.getInstance()
@@ -4342,14 +4337,13 @@ public class DdlManagerImpl extends DdlManager {
 
     private Map<Long, List<Long>> findUnderlyingTablesOfView( AlgNode algNode, Map<Long, List<Long>> underlyingTables, AlgDataType fieldList ) {
         if ( algNode instanceof LogicalRelScan || algNode instanceof LogicalRelViewScan ) {
-            List<Long> underlyingColumns = getUnderlyingColumns( algNode, fieldList );
+            // Virtual graph columns have no relational column IDs. The view depends on the stored graph itself.
+            List<Long> underlyingColumns = algNode.getEntity() instanceof LogicalGraph.SubstitutionGraph
+                    ? List.of() : getUnderlyingColumns( algNode, fieldList );
             underlyingTables.put( algNode.getEntity().id, underlyingColumns );
         }
-        if ( algNode instanceof BiAlg biAlg ) {
-            findUnderlyingTablesOfView( biAlg.getLeft(), underlyingTables, fieldList );
-            findUnderlyingTablesOfView( biAlg.getRight(), underlyingTables, fieldList );
-        } else if ( algNode instanceof SingleAlg singleAlg ) {
-            findUnderlyingTablesOfView( singleAlg.getInput(), underlyingTables, fieldList );
+        for ( AlgNode input : algNode.getInputs() ) {
+            findUnderlyingTablesOfView( input, underlyingTables, fieldList );
         }
         return underlyingTables;
     }

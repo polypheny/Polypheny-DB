@@ -1273,9 +1273,11 @@ public class SqlValidatorImpl implements SqlValidatorWithHints {
             case MERGE -> ((SqlMerge) call).getTargetTable();
             default -> null;
         };
-        if ( target instanceof SqlIdentifier id && id.names.size() == 2 && id.names.get( 1 ).contains( "->" ) ) {
+        if ( target instanceof SqlIdentifier id && id.names.size() >= 2 ) {
+            boolean endpointPair = id.names.size() == 4 && id.names.get( 1 ).equalsIgnoreCase( "edges" );
             var graph = snapshot.getNamespace( id.names.get( 0 ) ).flatMap( n -> snapshot.graph().getGraph( n.id ) );
-            if ( graph.isPresent() && LogicalGraph.relationalView( graph.get().id, graph.get().caseSensitive, id.names.get( 1 ) ) instanceof EdgeTable ) {
+            if ( graph.isPresent() && (endpointPair || (id.names.size() == 2
+                    && LogicalGraph.relationalView( graph.get().id, graph.get().caseSensitive, id.names.get( 1 ) ) instanceof EdgeTable)) ) {
                 throw newValidationError( target, RESOURCE.accessNotAllowed( call.getKind().name(), id.toString() ) );
             }
         }

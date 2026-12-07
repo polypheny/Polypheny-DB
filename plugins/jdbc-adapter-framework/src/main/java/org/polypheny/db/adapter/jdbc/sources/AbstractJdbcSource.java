@@ -134,7 +134,11 @@ public abstract class AbstractJdbcSource extends DataSource<RelAdapterCatalog> i
 
     @Override
     public void updateNamespace( String name, long id ) {
-        currentJdbcSchema = JdbcSchema.create( id, name, connectionFactory, dialect, this );
+        if ( getNamespace( id ) instanceof JdbcSchema schema ) {
+            currentJdbcSchema = schema;
+        } else {
+            currentJdbcSchema = JdbcSchema.create( id, name, connectionFactory, dialect, this );
+        }
         putNamespace( currentJdbcSchema );
     }
 

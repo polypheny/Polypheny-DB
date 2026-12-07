@@ -89,6 +89,7 @@ public enum CatalogEvent {
     // foreign key
 
     FOREIGN_KEY_CREATED(),
+    FOREIGN_KEY_REBOUND(),
     FOREIGN_KEY_DROPPED(),
 
     // primary key

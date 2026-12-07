@@ -19,6 +19,7 @@ package org.polypheny.db.catalog.catalogs;
 import io.activej.serializer.annotations.SerializeClass;
 import java.util.List;
 import java.util.Map;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.algebra.AlgCollation;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -280,6 +281,12 @@ public interface LogicalRelationalCatalog extends LogicalCatalog {
      * @param tableId The id of the key to drop
      */
     void deletePrimaryKey( long tableId );
+
+    /** Retain incoming FKs on the same unique column set. A retiring primary key or index is excluded from consideration. */
+    boolean retainForeignKeyTarget( LogicalKey key, boolean retiringPrimary, @Nullable LogicalIndex retiringIndex );
+
+    /** Change only the uniqueness provider of an existing FK. Its declared column correspondence stays intact. */
+    void rebindForeignKey( long foreignKeyId, long targetKeyId );
 
     /**
      * Delete the specified foreign key (does not delete the referenced key).

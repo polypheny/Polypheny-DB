@@ -99,11 +99,9 @@ public class EntityArg implements PolyAlgArg {
         if ( entity instanceof PhysicalEntity e ) {
             return getAdapterName( e.adapterId ) + "." + e.id;
         }
-        String name = getFullName();
+        String name = getFullName( context );
         if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph && entity.name.contains( "->" ) ) {
-            // Separate the entity kind from the label spelling to preserve literal arrow-named nodes on replay.
-            String kind = entity instanceof EdgeTable ? "edges" : "nodes";
-            return PolyString.of( namespaceName + "." + kind + "." + entity.name ).toQuotedJson();
+            return PolyString.of( name ).toQuotedJson();
         }
         if ( entity instanceof AllocationEntity e ) {
             return name + "@" + getAdapterName( e.adapterId ) + "." + e.partitionId;
@@ -117,7 +115,17 @@ public class EntityArg implements PolyAlgArg {
     }
 
 
-    private String getFullName() {
+    private String getFullName( AlgNode context ) {
+        if ( context.getModel() == DataModel.RELATIONAL && entity instanceof SubstitutionGraph && entity.name.contains( "->" ) ) {
+            if ( entity instanceof EdgeTable edge ) {
+                if ( edge.sourceLabel.contains( "->" ) || edge.targetLabel.contains( "->" ) || edge.sourceLabel.isEmpty() || edge.targetLabel.isEmpty() ) {
+                    String pair = "[" + PolyString.of( edge.sourceLabel ).toQuotedJson() + "," + PolyString.of( edge.targetLabel ).toQuotedJson() + "]";
+                    return namespaceName + ".edgePair." + pair;
+                }
+                return namespaceName + ".edges." + entity.name;
+            }
+            return namespaceName + ".nodes." + entity.name;
+        }
         if ( entityName == null ) {
             return namespaceName;
         }
@@ -129,7 +137,7 @@ public class EntityArg implements PolyAlgArg {
     public ObjectNode serialize( AlgNode context, @NonNull List<String> inputFieldNames, ObjectMapper mapper ) {
         ObjectNode node = mapper.createObjectNode();
 
-        node.put( "fullName", getFullName() );
+        node.put( "fullName", getFullName( context ) );
 
         if ( entity instanceof AllocationEntity e ) {
             node.put( "adapterName", getAdapterName( e.adapterId ) );

@@ -30,6 +30,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 import lombok.Value;
 import lombok.experimental.SuperBuilder;
 import org.jetbrains.annotations.Nullable;
@@ -59,6 +60,7 @@ import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.impl.CatalogRollback;
 import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.catalog.logistic.ConstraintType;
+import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.ForeignKeyOption;
 import org.polypheny.db.catalog.logistic.IndexType;
@@ -222,6 +224,10 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
     @Override
     public void setPrimaryKey( long tableId, @Nullable Long keyId ) {
+        Long previous = tables.get( tableId ).primaryKey;
+        if ( previous != null && !previous.equals( keyId ) && keys.get( previous ) instanceof LogicalPrimaryKey pk ) {
+            keys.put( previous, pk.key );
+        }
         // we temporarily can remove the primary, to clean-up old primaries before adding a new one
         tables.computeIfPresent( tableId, ( k, oldTable ) -> oldTable.toBuilder().primaryKey( keyId ).build() );
 
@@ -263,35 +269,16 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
     private long getOrAddKey( long tableId, List<Long> columnIds, EnforcementTime enforcementTime ) {
         return getKey( tableId, columnIds, enforcementTime )
-                .orElse( addKey( tableId, columnIds, enforcementTime ) );
+                .orElseGet( () -> addKey( tableId, columnIds, enforcementTime ) );
     }
 
 
     private Optional<Long> getKey( long tableId, List<Long> columnIds, EnforcementTime enforcementTime ) {
-        return Catalog.snapshot()
-                .rel()
-                .getKeys( columnIds.stream().mapToLong( Long::longValue ).toArray() )
-                .filter( k -> k.entityId == tableId )
-                .filter( k -> k.enforcementTime == enforcementTime )
-                .map( k -> k.id );
-    }
-
-
-    private long getOrAddKeyRefresh( long tableId, List<Long> columnIds, EnforcementTime enforcementTime ) {
-        return getKeyRefresh( tableId, columnIds, enforcementTime )
-                .orElse( addKey( tableId, columnIds, enforcementTime ) );
-    }
-
-
-    private Optional<Long> getKeyRefresh( long tableId, List<Long> columnIds, EnforcementTime enforcementTime ) {
-        Set<Long> columnIdSet = new HashSet<>( columnIds );
+        // Read the live catalog: a CREATE TABLE can add several objects before publishing a snapshot.
         return keys.values().stream()
-                .filter( k -> k.entityId == tableId )
-                .filter( k -> k.enforcementTime == enforcementTime )
-                .filter( k -> k.fieldIds.size() == columnIds.size() )
-                .filter( k -> columnIdSet.containsAll( k.fieldIds ) )
-                .map( k -> k.id )
-                .findFirst();
+                .filter( key -> key.entityId == tableId && key.enforcementTime == enforcementTime && key.fieldIds.equals( columnIds ) )
+                .map( key -> key.id )
+                .min( Long::compare );
     }
 
 
@@ -316,7 +303,10 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
     @Override
     public void deleteIndex( long indexId ) {
-        indexes.remove( indexId );
+        LogicalIndex removed = indexes.remove( indexId );
+        if ( removed != null ) {
+            deleteKeyIfNoLongerUsed( removed.keyId );
+        }
         change( CatalogEvent.INDEX_DROPPED, indexId, null );
     }
 
@@ -450,17 +440,17 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
     @Override
     public void addPrimaryKey( long tableId, List<Long> columnIds, Statement statement ) {
-        addPrimaryKey( tableId, columnIds, false );
+        setPrimaryKeyColumns( tableId, columnIds );
     }
 
 
     @Override
     public void addPrimaryKeyRefresh( long tableId, List<Long> columnIds, Statement statement ) {
-        addPrimaryKey( tableId, columnIds, true );
+        setPrimaryKeyColumns( tableId, columnIds );
     }
 
 
-    private void addPrimaryKey( long tableId, List<Long> columnIds, boolean refresh ) {
+    private void setPrimaryKeyColumns( long tableId, List<Long> columnIds ) {
         if ( columnIds.stream().anyMatch( id -> columns.get( id ).nullable ) ) {
             throw new GenericRuntimeException( "Primary key is not allowed to use nullable columns." );
         }
@@ -469,32 +459,24 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
         LogicalTable table = tables.get( tableId );
 
         if ( table.primaryKey != null ) {
-            if ( getKeyUniqueCount( table.primaryKey ) == 1 && isForeignKey( table.primaryKey ) ) {
-                // This primary key is the only constraint for the uniqueness of this key.
-                throw new GenericRuntimeException( "This key is referenced by at least one foreign key which requires this key to be unique. To drop this primary key, first drop the foreign keys or create a unique constraint." );
-            }
-            synchronized ( this ) {
-                setPrimaryKey( tableId, null );
-                deleteKeyIfNoLongerUsed( table.primaryKey );
-            }
+            deletePrimaryKey( tableId );
         }
-        long keyId = refresh
-                ? getOrAddKeyRefresh( tableId, columnIds, EnforcementTime.ON_QUERY )
-                : getOrAddKey( tableId, columnIds, EnforcementTime.ON_QUERY );
+        long keyId = getOrAddKey( tableId, columnIds, EnforcementTime.ON_QUERY );
         setPrimaryKey( tableId, keyId );
 
         change( CatalogEvent.PRIMARY_KEY_CREATED, tableId, keyId );
     }
 
 
-    private boolean isForeignKey( long key ) {
-        return keys.values().stream().anyMatch( k -> k instanceof LogicalForeignKey fk && fk.referencedKeyId == key )
-                || Catalog.snapshot().rel().getForeignKeys().stream().anyMatch( fk -> fk.namespaceId != logicalNamespace.id && fk.referencedKeyId == key );
-    }
-
-
-    private boolean isPrimaryKey( long key ) {
-        return keys.values().stream().filter( k -> k instanceof LogicalPrimaryKey ).map( k -> (LogicalPrimaryKey) k ).anyMatch( k -> k.id == key );
+    private Stream<LogicalForeignKey> referencingForeignKeys( long keyId ) {
+        var catalog = Catalog.getInstance();
+        var others = Catalog.snapshot().getNamespaces( null ).stream()
+                .filter( ns -> ns.dataModel == DataModel.RELATIONAL && ns.id != logicalNamespace.id )
+                .map( ns -> catalog.getLogicalRel( ns.id ) );
+        return Stream.concat( Stream.of( this ), others )
+                .flatMap( logical -> logical.getKeys().values().stream() )
+                .filter( key -> key instanceof LogicalForeignKey fk && fk.referencedKeyId == keyId )
+                .map( key -> (LogicalForeignKey) key );
     }
 
 
@@ -516,7 +498,7 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
         if ( constraints.values().stream().anyMatch( c -> c.keyId == keyId ) ) {
             return;
         }
-        if ( key instanceof LogicalForeignKey || isForeignKey( keyId ) ) {
+        if ( key instanceof LogicalForeignKey || referencingForeignKeys( keyId ).findAny().isPresent() ) {
             return;
         }
         if ( indexes.values().stream().anyMatch( i -> i.keyId == keyId ) ) {
@@ -529,16 +511,46 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
     }
 
 
-    private long getKeyUniqueCount( long keyId ) {
-        long count = 0;
-        if ( Catalog.snapshot().rel().getPrimaryKey( keyId ).isPresent() ) {
-            count++;
+    @Override
+    public boolean retainForeignKeyTarget( LogicalKey target, boolean retiringPrimary, @Nullable LogicalIndex retiringIndex ) {
+        List<LogicalForeignKey> incoming = referencingForeignKeys( target.id ).toList();
+        if ( incoming.isEmpty() ) {
+            return true;
         }
+        Set<Long> supported = new HashSet<>();
+        LogicalTable table = tables.get( target.entityId );
+        if ( !retiringPrimary && table.primaryKey != null ) {
+            supported.add( table.primaryKey );
+        }
+        constraints.values().stream().filter( c -> c.type == ConstraintType.UNIQUE && c.key.entityId == table.id )
+                .forEach( c -> supported.add( c.keyId ) );
+        indexes.values().stream().filter( i -> i.unique && i.key.entityId == table.id && (retiringIndex == null || i.id != retiringIndex.id) )
+                .forEach( i -> supported.add( i.keyId ) );
+        if ( supported.contains( target.id ) ) {
+            return true;
+        }
+        // Index order matters for scans. Uniqueness of the complete tuple holds for every permutation.
+        Set<Long> fields = Set.copyOf( target.fieldIds );
+        Optional<Long> replacement = supported.stream().filter( id -> Set.copyOf( keys.get( id ).fieldIds ).equals( fields ) ).min( Long::compare );
+        if ( replacement.isEmpty() ) {
+            return false;
+        }
+        for ( LogicalForeignKey fk : incoming ) {
+            Catalog.getInstance().getLogicalRel( fk.namespaceId ).rebindForeignKey( fk.id, replacement.get() );
+        }
+        deleteKeyIfNoLongerUsed( target.id );
+        return true;
+    }
 
-        count += constraints.values().stream().filter( c -> c.keyId == keyId && c.type == ConstraintType.UNIQUE ).count();
-        count += indexes.values().stream().filter( i -> i.keyId == keyId && i.unique ).count();
 
-        return count;
+    @Override
+    public synchronized void rebindForeignKey( long foreignKeyId, long targetKeyId ) {
+        LogicalForeignKey old = (LogicalForeignKey) keys.get( foreignKeyId );
+        LogicalForeignKey updated = new LogicalForeignKey( old.id, old.name, old.entityId, old.namespaceId, targetKeyId,
+                old.referencedKeyEntityId, old.referencedKeyNamespaceId, old.fieldIds, old.referencedKeyFieldIds, old.updateRule, old.deleteRule );
+        keys.put( old.id, updated );
+        constraints.replaceAll( ( id, c ) -> c.keyId == old.id ? new LogicalConstraint( c.id, c.keyId, c.type, c.name, updated ) : c );
+        change( CatalogEvent.FOREIGN_KEY_REBOUND, old.referencedKeyId, targetKeyId );
     }
 
 
@@ -602,7 +614,7 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
                     throw new GenericRuntimeException( "The data type of the referenced columns does not match the data type of the referencing column: %s != %s", referencingColumn.type.name(), referencedColumn.type );
                 }
             }
-            long referencedKeyId = getOrAddKeyRefresh( referencesTableId, referencesIds, EnforcementTime.ON_QUERY );
+            long referencedKeyId = getOrAddKey( referencesTableId, referencesIds, EnforcementTime.ON_QUERY );
             LogicalTable referencedTable = Objects.requireNonNull( tables.get( referencesTableId ) );
             return addForeignKey( constraintName, table, referencedKeyId, referencedTable.id, referencedTable.namespaceId, columnIds, referencesIds, onUpdate, onDelete );
         }
@@ -636,12 +648,7 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
                 onUpdate,
                 onDelete );
         synchronized ( this ) {
-            boolean duplicate = keys.values().stream().anyMatch( k -> k.entityId == table.id && k instanceof LogicalForeignKey fk
-                    && fk.name.equals( constraintName ) )
-                    || constraints.values().stream().anyMatch( c -> c.key.entityId == table.id && c.name.equals( constraintName ) );
-            if ( duplicate ) {
-                throw new GenericRuntimeException( "Constraint %s already exists on %s.", constraintName, table.name );
-            }
+            checkConstraintName( table.id, constraintName, null );
             keys.put( keyId, key );
             change( CatalogEvent.KEY_CREATED, null, keyId );
             change( CatalogEvent.FOREIGN_KEY_CREATED, null, keyId );
@@ -650,38 +657,41 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
     }
 
 
+    private void checkConstraintName( long tableId, String name, @Nullable Long ownForeignKeyId ) {
+        boolean duplicate = constraints.values().stream().anyMatch( c -> c.key.entityId == tableId && c.name.equals( name ) )
+                || keys.values().stream().anyMatch( key -> key instanceof LogicalForeignKey fk && fk.entityId == tableId
+                        && fk.name.equals( name ) && !Objects.equals( fk.id, ownForeignKeyId ) );
+        if ( duplicate ) {
+            throw new GenericRuntimeException( "Constraint %s already exists on %s.", name, tables.get( tableId ).name );
+        }
+    }
+
+
     @Override
     public void addUniqueConstraint( long tableId, String constraintName, List<Long> columnIds, Statement statement ) {
-        Optional<Long> keyId = getKey( tableId, columnIds, EnforcementTime.ON_QUERY );
-        if ( keyId.isPresent() ) {
-            // Check if there is already a unique constraint
-            List<LogicalConstraint> logicalConstraints = constraints.values().stream()
-                    .filter( c -> c.keyId == keyId.get() && c.type == ConstraintType.UNIQUE )
-                    .toList();
-            if ( !logicalConstraints.isEmpty() ) {
-                throw new GenericRuntimeException( "There is already a unique constraint!" );
-            }
-        }
-        long id = addConstraint( tableId, constraintName, columnIds, ConstraintType.UNIQUE, statement );
-        statement.getTransaction().addNewConstraint( tableId, constraints.get( id ) );
+        addConstraint( tableId, constraintName, columnIds, ConstraintType.UNIQUE, statement );
     }
 
 
     @Override
-    public long addConstraint( long tableId, String constraintName, List<Long> columnIds, ConstraintType type, Statement statement ) {
-        long keyId = getOrAddKey( tableId, columnIds, EnforcementTime.ON_QUERY );
-        return addConstraint( tableId, constraintName, keyId, type, statement );
+    public synchronized long addConstraint( long tableId, String constraintName, List<Long> columnIds, ConstraintType type, Statement statement ) {
+        checkConstraintName( tableId, constraintName, null );
+        return addConstraintRecord( tableId, constraintName, getOrAddKey( tableId, columnIds, EnforcementTime.ON_QUERY ), type, statement );
     }
 
 
     @Override
-    public long addConstraint( long tableId, String constraintName, long keyId, ConstraintType type, Statement statement ) {
+    public synchronized long addConstraint( long tableId, String constraintName, long keyId, ConstraintType type, Statement statement ) {
+        checkConstraintName( tableId, constraintName, type == ConstraintType.FOREIGN ? keyId : null );
+        return addConstraintRecord( tableId, constraintName, keyId, type, statement );
+    }
+
+
+    private long addConstraintRecord( long tableId, String constraintName, long keyId, ConstraintType type, Statement statement ) {
         long id = idBuilder.getNewConstraintId();
         LogicalConstraint constraint = new LogicalConstraint( id, keyId, type, constraintName, Objects.requireNonNull( keys.get( keyId ) ) );
-        synchronized ( this ) {
-            constraints.put( id, constraint );
-            change( CatalogEvent.CONSTRAINT_CREATED, null, id );
-        }
+        constraints.put( id, constraint );
+        change( CatalogEvent.CONSTRAINT_CREATED, null, id );
         statement.getTransaction().addNewConstraint( tableId, constraint );
         return id;
     }
@@ -693,14 +703,9 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
         // TODO: Check if the currently stored values are unique
         if ( table.primaryKey != null ) {
-            // Check if this primary key is required to maintain to uniqueness
-            // CatalogCombinedKey key = getCombinedKey( table.primaryKey );
-            if ( isForeignKey( table.primaryKey ) ) {
-                if ( getKeyUniqueCount( table.primaryKey ) < 2 ) {
-                    throw new GenericRuntimeException( "This key is referenced by at least one foreign key which requires this key to be unique. To drop this primary key either drop the foreign key or create a unique constraint." );
-                }
+            if ( !retainForeignKeyTarget( keys.get( table.primaryKey ), true, null ) ) {
+                throw new GenericRuntimeException( "A foreign key requires this primary key to be unique." );
             }
-
             setPrimaryKey( tableId, null );
             deleteKeyIfNoLongerUsed( table.primaryKey );
         }

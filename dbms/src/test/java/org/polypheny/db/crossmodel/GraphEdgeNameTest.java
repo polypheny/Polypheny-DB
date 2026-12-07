@@ -18,17 +18,35 @@ package org.polypheny.db.crossmodel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.TestHelper.CypherConnection;
 import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.algebra.PlanKeys;
+import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
+import org.polypheny.db.algebra.polyalg.parser.PolyAlgParser;
+import org.polypheny.db.algebra.polyalg.parser.PolyAlgToAlgConverter;
+import org.polypheny.db.algebra.polyalg.parser.nodes.PolyAlgNode;
+import org.polypheny.db.algebra.type.AlgDataTypeFactory;
+import org.polypheny.db.catalog.Catalog;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph;
+import org.polypheny.db.catalog.entity.logical.LogicalView;
+import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.cypher.CypherTestTemplate;
+import org.polypheny.db.information.InformationPolyAlg.PlanType;
+import org.polypheny.db.plan.AlgCluster;
+import org.polypheny.db.plan.volcano.VolcanoPlanner;
+import org.polypheny.db.rex.RexBuilder;
 
 
 @Tag("adapter")
@@ -65,6 +83,81 @@ class GraphEdgeNameTest {
             }
         } finally {
             CypherTestTemplate.deleteData( graph );
+        }
+    }
+
+
+    @Test
+    void endpointPairsComposeInInsertsAndStoredViews() throws Exception {
+        TestHelper.getInstance();
+        String graph = "edgeviewpairs";
+        String left = graph + ".edges.\"a->b\".c";
+        String right = graph + ".edges.a.\"b->c\"";
+        CypherTestTemplate.createGraph( graph );
+        var direct = RuntimeConfig.CROSS_MODEL_DIRECT_EDGE_SCAN;
+        boolean previous = direct.getBoolean();
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            try {
+                CypherTestTemplate.execute( "CREATE (:`a->b`)-[:FIRST]->(:c), (:a)-[:SECOND]->(:`b->c`)", graph );
+                sql.executeUpdate( "CREATE TABLE public.edgepaircopy (id VARCHAR(64) PRIMARY KEY, kind VARCHAR(64))" );
+                sql.executeUpdate( "ALTER TABLE public.edgepaircopy PARTITION BY HASH (id) PARTITIONS 2" );
+                sql.executeUpdate( "CREATE VIEW public.edgepairview AS SELECT e._id, e.label FROM " + left + " AS e" );
+                var view = (LogicalView) Catalog.snapshot().rel().getTable( "public", "edgepairview" ).orElseThrow();
+                assertEquals( List.of( "FIRST" ), values( sql, "SELECT label FROM (" + view.query + ") persisted" ) );
+                for ( boolean enabled : List.of( false, true ) ) {
+                    direct.setBoolean( enabled );
+                    assertEquals( List.of( "FIRST" ), values( sql, "SELECT label FROM " + left ) );
+                    assertEquals( List.of( "SECOND" ), values( sql, "SELECT label FROM " + right ) );
+                    assertEquals( List.of( "FIRST" ), values( sql, "SELECT label FROM public.edgepairview" ) );
+                    sql.executeUpdate( "INSERT INTO public.edgepaircopy SELECT _id, label FROM " + right );
+                    assertEquals( List.of( "SECOND" ), values( sql, "SELECT kind FROM public.edgepaircopy" ) );
+                    sql.executeUpdate( "DELETE FROM public.edgepaircopy" );
+                }
+                sql.executeUpdate( "INSERT INTO public.edgepaircopy SELECT _id, label FROM public.edgepairview" );
+                assertEquals( List.of( "FIRST" ), values( sql, "SELECT kind FROM public.edgepaircopy" ) );
+                assertRejected( sql, "DELETE FROM " + left );
+                assertPairRoundTrip( graph );
+                var drop = assertThrows( SQLException.class, () -> sql.executeUpdate( "DROP SCHEMA " + graph ) );
+                assertTrue( drop.getMessage().contains( "edgepairview" ), drop::getMessage );
+                String error = CypherConnection.executeGetResponse( "DROP DATABASE " + graph ).getError();
+                assertTrue( error != null && error.contains( "edgepairview" ), () -> String.valueOf( error ) );
+                CypherTestTemplate.execute( "MATCH (a:`a->b`)-[:FIRST]->(c:c) CREATE (a)-[:THIRD]->(c)", graph );
+                assertEquals( List.of( "FIRST", "THIRD" ), values( sql, "SELECT label FROM public.edgepairview ORDER BY label" ) );
+            } finally {
+                sql.executeUpdate( "DROP VIEW IF EXISTS public.edgepairview" );
+                sql.executeUpdate( "DROP TABLE IF EXISTS public.edgepaircopy" );
+            }
+        } finally {
+            direct.setBoolean( previous );
+            CypherTestTemplate.deleteData( graph );
+        }
+    }
+
+
+    private static List<String> values( Statement sql, String query ) throws SQLException {
+        List<String> values = new ArrayList<>();
+        try ( ResultSet rows = sql.executeQuery( query ) ) {
+            while ( rows.next() ) {
+                values.add( rows.getString( 1 ) );
+            }
+        }
+        return values;
+    }
+
+
+    private static void assertPairRoundTrip( String graphName ) throws Exception {
+        var snapshot = Catalog.snapshot();
+        var graph = snapshot.graph().getGraph( snapshot.getNamespace( graphName ).orElseThrow().id ).orElseThrow();
+        var cluster = AlgCluster.create( new VolcanoPlanner(), new RexBuilder( AlgDataTypeFactory.DEFAULT ), null, snapshot );
+        var left = LogicalRelScan.create( cluster, LogicalGraph.edgeTable( graph.id, graph.caseSensitive, "a->b", "c" ) );
+        var right = LogicalRelScan.create( cluster, LogicalGraph.edgeTable( graph.id, graph.caseSensitive, "a", "b->c" ) );
+        assertNotEquals( PlanKeys.forTree( left ).orElseThrow(), PlanKeys.forTree( right ).orElseThrow() );
+        var converter = new PolyAlgToAlgConverter( PlanType.LOGICAL, snapshot, cluster );
+        for ( var scan : List.of( left, right ) ) {
+            String text = scan.buildPolyAlgebra( "" );
+            var replay = converter.convert( (PolyAlgNode) PolyAlgParser.create( text ).parseQuery() ).alg;
+            assertEquals( scan.entity, replay.getEntity() );
+            assertEquals( text, replay.buildPolyAlgebra( "" ) );
         }
     }
 

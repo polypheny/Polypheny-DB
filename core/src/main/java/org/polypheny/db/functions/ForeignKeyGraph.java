@@ -45,10 +45,10 @@ public class ForeignKeyGraph {
     private final List<PolyString> labels;
     private final List<List<PolyString>> columns;
     private final List<Link> links;
-    private final Map<Integer, PrimaryKey> primaryKeys;
-    private final Map<Object, PolyString> identities;
+    private final List<TableIdentity> tables;
+    private final StatementIdentities identities;
 
-    record PrimaryKey( long tableId, List<Integer> fields ) {
+    record TableIdentity( long tableId, List<Integer> primaryKey ) {
     }
 
 
@@ -72,27 +72,60 @@ public class ForeignKeyGraph {
     }
 
 
-    ForeignKeyGraph( List<String> labels, List<List<String>> columns, List<Link> links, Map<Integer, PrimaryKey> primaryKeys, Map<Object, PolyString> identities ) {
+    private record KeylessTable( List<PolyString> columns, List<Row> rows ) {
+
+        Enumerable<Row> project( List<PolyString> requested ) {
+            Enumerable<Row> source = Linq4j.asEnumerable( rows );
+            if ( columns.equals( requested ) ) {
+                return source;
+            }
+            // A replayed physical input can expose the same columns in a different order.
+            List<Integer> ordinals = requested.stream().map( columns::indexOf ).toList();
+            if ( ordinals.contains( -1 ) ) {
+                throw new IllegalArgumentException( "Incompatible columns in repeated keyless table input" );
+            }
+            return source.select( row -> {
+                PolyValue[] values = new PolyValue[ordinals.size()];
+                for ( int i = 0; i < values.length; i++ ) {
+                    values[i] = row.values[ordinals.get( i )];
+                }
+                return new Row( row.nodeId, values );
+            } );
+        }
+    }
+
+
+    static final class StatementIdentities {
+        private final Map<Object, PolyString> ids = new ConcurrentHashMap<>();
+        private final Map<Long, KeylessTable> keylessTables = new ConcurrentHashMap<>();
+
+
+        private PolyString id( Object key ) {
+            return ids.computeIfAbsent( key, ignored -> PolyString.of( UUID.randomUUID().toString() ) );
+        }
+    }
+
+
+    ForeignKeyGraph( List<String> labels, List<List<String>> columns, List<Link> links, List<TableIdentity> tables, StatementIdentities identities ) {
         this.labels = labels.stream().map( PolyString::of ).toList();
         this.columns = columns.stream().map( names -> names.stream().map( PolyString::of ).toList() ).toList();
         this.links = List.copyOf( links );
-        this.primaryKeys = Map.copyOf( primaryKeys );
+        this.tables = List.copyOf( tables );
         this.identities = identities;
     }
 
 
     public static ForeignKeyGraph bind( DataContext context, String namespace, List<String> names, List<List<String>> columns, boolean nodesOnly ) {
         Snapshot snapshot = context.getSnapshot();
-        Map<Integer, PrimaryKey> primaryKeys = new HashMap<>();
+        List<TableIdentity> tables = new ArrayList<>();
         Map<Long, Integer> inputs = new HashMap<>();
         long namespaceId = snapshot.getNamespace( namespace ).orElseThrow().id;
         for ( int i = 0; i < names.size(); i++ ) {
             var table = snapshot.rel().getTable( namespaceId, names.get( i ) ).orElseThrow();
             inputs.put( table.id, i );
-            if ( table.primaryKey != null ) {
-                List<Long> fields = snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds;
-                primaryKeys.put( i, new PrimaryKey( table.id, ordinals( snapshot, columns.get( i ), fields ) ) );
-            }
+            List<Integer> key = table.primaryKey == null ? List.of()
+                    : ordinals( snapshot, columns.get( i ), snapshot.rel().getPrimaryKey( table.primaryKey ).orElseThrow().fieldIds );
+            tables.add( new TableIdentity( table.id, key ) );
         }
         List<Link> links = new ArrayList<>();
         for ( LogicalForeignKey fk : nodesOnly ? List.<LogicalForeignKey>of() : snapshot.rel().getForeignKeys() ) {
@@ -104,29 +137,23 @@ public class ForeignKeyGraph {
                 links.add( new Link( fk.id, PolyString.of( fk.name ), from, to ) );
             }
         }
-        return new ForeignKeyGraph( names, columns, links, primaryKeys, statementIdentities( context ) );
+        return new ForeignKeyGraph( names, columns, links, tables, statementIdentities( context ) );
     }
 
 
     /** Independent MATCH inputs in one statement must agree on graph IDs for repeated bindings. */
-    @SuppressWarnings("unchecked")
-    private static Map<Object, PolyString> statementIdentities( DataContext context ) {
+    private static StatementIdentities statementIdentities( DataContext context ) {
         DataContext owner = context.getStatement().getDataContext();
         synchronized ( owner ) {
             String name = "_foreignKeyGraphIdentities";
             Object existing = owner.get( name );
             if ( existing != null ) {
-                return (Map<Object, PolyString>) existing;
+                return (StatementIdentities) existing;
             }
-            Map<Object, PolyString> ids = new ConcurrentHashMap<>();
+            StatementIdentities ids = new StatementIdentities();
             owner.addAll( Map.of( name, ids ) );
             return ids;
         }
-    }
-
-
-    private PolyString identity( Object key ) {
-        return identities.computeIfAbsent( key, ignored -> PolyString.of( UUID.randomUUID().toString() ) );
     }
 
 
@@ -140,23 +167,19 @@ public class ForeignKeyGraph {
 
 
     /** Generated code supplies exactly one reconstructed stream per table, regardless of the number of its placements. */
-    public Enumerable<PolyValue[]> build( List<Enumerable<?>> tables ) {
+    public Enumerable<PolyValue[]> build( List<Enumerable<?>> inputs ) {
         List<List<Row>> rows = new ArrayList<>();
         Map<PolyString, PolyNode> nodes = new HashMap<>();
-        for ( int i = 0; i < tables.size(); i++ ) {
+        for ( int i = 0; i < inputs.size(); i++ ) {
             List<Row> table = new ArrayList<>();
             rows.add( table );
-            PrimaryKey pk = primaryKeys.get( i );
-            try ( Enumerator<?> input = tables.get( i ).enumerator() ) {
+            try ( Enumerator<Row> input = identifyRows( tables.get( i ), columns.get( i ), inputs.get( i ) ).enumerator() ) {
                 while ( input.moveNext() ) {
-                    Object item = input.current();
-                    PolyValue[] values = item instanceof PolyValue[] array ? array.clone() : new PolyValue[]{ (PolyValue) item };
-                    List<Object> key = pk == null ? null : keyValues( values, pk.fields );
-                    PolyString nodeId = key == null ? null : identity( new NodeKey( pk.tableId, key ) );
-                    PolyNode node = CrossModelFunctions.tableRowToNode( values, labels.get( i ), columns.get( i ), nodeId );
+                    Row row = input.current();
+                    PolyNode node = CrossModelFunctions.tableRowToNode( row.values, labels.get( i ), columns.get( i ), row.nodeId );
                     nodes.put( node.id, node );
                     if ( !links.isEmpty() ) {
-                        table.add( new Row( node.id, values ) );
+                        table.add( row );
                     }
                 }
             }
@@ -168,13 +191,40 @@ public class ForeignKeyGraph {
             Map<List<Object>, List<PolyString>> targets = indexes.computeIfAbsent( link.target, key -> index( rows.get( key.table ), key.fields ) );
             for ( Row row : rows.get( link.source.table ) ) {
                 for ( PolyString target : targets.getOrDefault( keyValues( row.values, link.source.fields ), List.of() ) ) {
-                    PolyString id = identity( new EdgeKey( link.constraint, row.nodeId, target ) );
+                    PolyString id = identities.id( new EdgeKey( link.constraint, row.nodeId, target ) );
                     PolyEdge edge = new PolyEdge( id, new PolyDictionary(), List.of( link.name ), row.nodeId, target, EdgeDirection.LEFT_TO_RIGHT, null );
                     edges.put( edge.id, edge );
                 }
             }
         }
         return Linq4j.singletonEnumerable( new PolyValue[]{ new PolyGraph( PolyMap.of( nodes ), PolyMap.of( edges ) ) } );
+    }
+
+
+    private Enumerable<Row> identifyRows( TableIdentity table, List<PolyString> names, Enumerable<?> input ) {
+        if ( !table.primaryKey.isEmpty() ) {
+            return input.select( item -> {
+                PolyValue[] values = rowValues( item );
+                return new Row( identities.id( new NodeKey( table.tableId, keyValues( values, table.primaryKey ) ) ), values );
+            } );
+        }
+        // Independently scanning a bag gives no stable ordinal to distinguish equal row occurrences.
+        // All scans of a keyless table use the same complete input, with one ID assigned to each occurrence.
+        KeylessTable snapshot = identities.keylessTables.computeIfAbsent( table.tableId, ignored -> {
+            List<Row> occurrences = new ArrayList<>();
+            try ( Enumerator<?> cursor = input.enumerator() ) {
+                while ( cursor.moveNext() ) {
+                    occurrences.add( new Row( PolyString.of( UUID.randomUUID().toString() ), rowValues( cursor.current() ) ) );
+                }
+            }
+            return new KeylessTable( names, occurrences );
+        } );
+        return snapshot.project( names );
+    }
+
+
+    private static PolyValue[] rowValues( Object item ) {
+        return item instanceof PolyValue[] array ? array.clone() : new PolyValue[]{ (PolyValue) item };
     }
 
 

@@ -87,6 +87,7 @@ public class PolyAlgUtils {
     private static final EnumSet<OperatorName> TYPED_SCALAR_CALLS = EnumSet.of(
             OperatorName.CYPHER_EXTRACT_ID, OperatorName.CYPHER_TYPE, OperatorName.CYPHER_EXTRACT_PROPERTIES, OperatorName.TO_JSON );
     private static final Pattern CAST_PATTERN;
+    private static final Pattern BARE_GRAPH_LABEL = Pattern.compile( "[A-Za-z_][A-Za-z_0-9]*" );
 
 
     static {
@@ -665,7 +666,9 @@ public class PolyAlgUtils {
 
         private String visitGraphLabelProps( PolyList<PolyString> lbls, PolyDictionary props, PolyString varName ) {
             String name = (varName == null || varName.isNull()) ? "" : varName.toString();
-            String labels = String.join( ":", lbls.stream().map( PolyString::toString ).toList() );
+            String labels = lbls.stream()
+                    .map( label -> BARE_GRAPH_LABEL.matcher( label.value ).matches() ? label.value : label.toQuotedJson() )
+                    .collect( Collectors.joining( ":" ) );
             String properties = visitPolyDictionary( props );
             if ( properties.equals( "{}" ) ) {
                 properties = "";

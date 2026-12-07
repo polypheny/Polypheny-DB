@@ -26,6 +26,7 @@ import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.Entity;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
+import org.polypheny.db.catalog.entity.logical.LogicalGraph;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.sql.language.SqlCall;
 import org.polypheny.db.sql.language.SqlDataTypeSpec;
@@ -90,6 +91,19 @@ class EmptyScope implements SqlValidatorScope {
 
     @Override
     public void resolveEntity( List<String> names, Path path, Resolved resolved ) {
+        // Resolve graph namespaces before interpreting a three-part name as catalog.schema.table.
+        if ( (names.size() == 3 && names.get( 1 ).equalsIgnoreCase( "nodes" ))
+                || (names.size() == 4 && names.get( 1 ).equalsIgnoreCase( "edges" )) ) {
+            var graph = validator.snapshot.getNamespace( names.get( 0 ) ).flatMap( n -> validator.snapshot.graph().getGraph( n.id ) );
+            if ( graph.isPresent() ) {
+                var g = graph.get();
+                var view = names.size() == 3
+                        ? LogicalGraph.nodeTable( g.id, g.caseSensitive, names.get( 2 ) )
+                        : LogicalGraph.edgeTable( g.id, g.caseSensitive, names.get( 2 ), names.get( 3 ) );
+                resolved.found( new EntityNamespace( validator, view ), false, null, Path.EMPTY, List.of() );
+                return;
+            }
+        }
         LogicalEntity entity;
         if ( names.size() == 3 ) {
             entity = validator.snapshot.rel().getTable( names.get( 1 ), names.get( 2 ) ).orElse( null );

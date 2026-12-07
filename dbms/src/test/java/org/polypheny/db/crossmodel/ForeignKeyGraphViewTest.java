@@ -139,6 +139,51 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
 
 
     @Test
+    void repeatedNodeBindingsPreserveRowOccurrencesRegardlessOfKeys() {
+        String schema = "fkgraphidentity";
+        String fk = "ALTER TABLE fkgraphidentity.children ADD CONSTRAINT buyer FOREIGN KEY (pid) REFERENCES fkgraphidentity.parents(id)";
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkgraphidentity.orders (id INTEGER PRIMARY KEY, quantity INTEGER)" );
+                sql.executeUpdate( "CREATE TABLE fkgraphidentity.parents (id INTEGER PRIMARY KEY)" );
+                sql.executeUpdate( "CREATE TABLE fkgraphidentity.children (row_id INTEGER PRIMARY KEY, pid INTEGER, note VARCHAR(8))" );
+                sql.executeUpdate( "INSERT INTO fkgraphidentity.orders VALUES (90,2)" );
+                sql.executeUpdate( "INSERT INTO fkgraphidentity.parents VALUES (1)" );
+                sql.executeUpdate( "INSERT INTO fkgraphidentity.children VALUES (7,1,NULL),(9,1,NULL)" );
+
+                String repeated = "MATCH (o:orders), (o:orders) RETURN count(*)";
+                String successive = "MATCH (o:orders) MATCH (o:orders) RETURN count(*)";
+                assertEquals( 1, cypher( schema, repeated ).scalarCount() );
+                assertEquals( 1, cypher( schema, successive ).scalarCount() );
+                sql.executeUpdate( fk );
+                assertEquals( 1, cypher( schema, repeated ).scalarCount() );
+                assertEquals( 1, cypher( schema, successive ).scalarCount() );
+
+                // Two physically distinct rows become identical, including their null property.
+                sql.executeUpdate( "ALTER TABLE fkgraphidentity.children DROP PRIMARY KEY" );
+                sql.executeUpdate( "ALTER TABLE fkgraphidentity.children DROP COLUMN row_id" );
+                var nodes = cypher( schema, "MATCH (c:children) RETURN c" ).rows;
+                assertEquals( 2, nodes.size() );
+                assertEquals( 2, nodes.stream().map( row -> row.get( 0 ).asNode().id ).distinct().count() );
+                assertEquals( 2, cypher( schema, "MATCH (:children)-[:buyer]->(:parents) RETURN count(*)" ).scalarCount() );
+                assertEquals( 2, cypher( schema, "MATCH (c:children), (c)-[:buyer]->(:parents) RETURN count(*)" ).scalarCount() );
+                assertEquals( 0, cypher( schema, "MATCH (c:CHILDREN) RETURN count(*)" ).scalarCount() );
+                assertEquals( 0, cypher( schema, "MATCH (:CHILDREN)-[:buyer]->(:parents) RETURN count(*)" ).scalarCount() );
+
+                sql.executeUpdate( "ALTER TABLE fkgraphidentity.children DROP CONSTRAINT buyer" );
+                assertEquals( 1, cypher( schema, repeated ).scalarCount() );
+                assertEquals( 1, cypher( schema, successive ).scalarCount() );
+                assertEquals( 2, cypher( schema, "MATCH (c:children) MATCH (c:children) RETURN count(*)" ).scalarCount() );
+            } finally {
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphidentity.children" );
+                sql.executeUpdate( "DROP SCHEMA " + schema );
+            }
+        } );
+    }
+
+
+    @Test
     void textAndReorderedCompositeColumnsAgreeWithTheCoordinatorJoinAcrossLayouts() {
         String schema = "fkgraphtext";
         String store = "fkgraphtextstore";

@@ -19,14 +19,14 @@ package org.polypheny.db.functions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.apache.calcite.linq4j.Linq4j;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.functions.ForeignKeyGraph.Key;
 import org.polypheny.db.functions.ForeignKeyGraph.Link;
+import org.polypheny.db.functions.ForeignKeyGraph.StatementIdentities;
+import org.polypheny.db.functions.ForeignKeyGraph.TableIdentity;
 import org.polypheny.db.type.entity.PolyBinary;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
@@ -51,7 +51,7 @@ class ForeignKeyGraphTest {
     void selfReferencesUseTheNodeAllocatedForTheReferencedRow() {
         var key = new Key( 0, List.of( 0 ) );
         var view = new ForeignKeyGraph( List.of( "employees" ), List.of( List.of( "id", "manager" ) ),
-                List.of( new Link( 1, PolyString.of( "reports_to" ), new Key( 0, List.of( 1 ) ), key ) ), Map.of( 0, new ForeignKeyGraph.PrimaryKey( 123, List.of( 0 ) ) ), new HashMap<>() );
+                List.of( new Link( 1, PolyString.of( "reports_to" ), new Key( 0, List.of( 1 ) ), key ) ), List.of( new TableIdentity( 123, List.of( 0 ) ) ), new StatementIdentities() );
         var rows = Linq4j.asEnumerable( List.of(
                 new PolyValue[]{ PolyInteger.of( 1 ), PolyInteger.of( 1 ) },
                 new PolyValue[]{ PolyInteger.of( 2 ), PolyNull.NULL } ) );
@@ -67,9 +67,32 @@ class ForeignKeyGraphTest {
 
 
     @Test
+    void reorderedKeylessInputsReuseEachOccurrenceAndItsProperties() {
+        var statement = new StatementIdentities();
+        var table = List.of( new TableIdentity( 1, List.of() ) );
+        var first = new ForeignKeyGraph( List.of( "orders" ), List.of( List.of( "sku", "quantity" ) ), List.of(), table, statement );
+        var second = new ForeignKeyGraph( List.of( "orders" ), List.of( List.of( "quantity", "sku" ) ), List.of(), table, statement );
+        PolyValue sku = PolyString.of( "pear" );
+        PolyValue quantity = PolyInteger.of( 2 );
+        var rows = Linq4j.asEnumerable( List.of( new PolyValue[]{ sku, quantity }, new PolyValue[]{ sku, quantity } ) );
+        var reordered = Linq4j.asEnumerable( List.of( new PolyValue[]{ quantity, sku }, new PolyValue[]{ quantity, sku } ) );
+
+        var before = first.build( List.of( rows ) ).single()[0].asGraph().getNodes();
+        var after = second.build( List.of( reordered ) ).single()[0].asGraph().getNodes();
+        assertEquals( 2, before.size() );
+        assertEquals( before.keySet(), after.keySet() );
+        for ( var id : before.keySet() ) {
+            assertEquals( sku, after.get( id ).properties.get( PolyString.of( "sku" ) ) );
+            assertEquals( quantity, after.get( id ).properties.get( PolyString.of( "quantity" ) ) );
+        }
+    }
+
+
+    @Test
     void binaryKeysUseByteContentAcrossDistinctRows() {
         var view = new ForeignKeyGraph( List.of( "children", "parents" ), List.of( List.of( "fk" ), List.of( "pk" ) ),
-                List.of( new Link( 1, PolyString.of( "parent" ), new Key( 0, List.of( 0 ) ), new Key( 1, List.of( 0 ) ) ) ), Map.of(), new HashMap<>() );
+                List.of( new Link( 1, PolyString.of( "parent" ), new Key( 0, List.of( 0 ) ), new Key( 1, List.of( 0 ) ) ) ),
+                List.of( new TableIdentity( 1, List.of() ), new TableIdentity( 2, List.of() ) ), new StatementIdentities() );
         var children = Linq4j.asEnumerable( List.of( PolyBinary.of( new byte[]{ 0, -1 } ), PolyBinary.of( new byte[]{ 0, 1 } ) ) );
         var parents = Linq4j.singletonEnumerable( PolyBinary.of( new byte[]{ 0, -1 } ) );
         var graph = view.build( List.of( children, parents ) ).single()[0].asGraph();
@@ -81,7 +104,8 @@ class ForeignKeyGraphTest {
     @Test
     void scalarPrimaryKeyAndDifferentDecimalScalesUseSqlEquality() {
         var view = new ForeignKeyGraph( List.of( "invoices", "tariffs" ), List.of( List.of( "id", "amount" ), List.of( "amount" ) ),
-                List.of( new Link( 1, PolyString.of( "tariff" ), new Key( 0, List.of( 1 ) ), new Key( 1, List.of( 0 ) ) ) ), Map.of(), new HashMap<>() );
+                List.of( new Link( 1, PolyString.of( "tariff" ), new Key( 0, List.of( 1 ) ), new Key( 1, List.of( 0 ) ) ) ),
+                List.of( new TableIdentity( 1, List.of() ), new TableIdentity( 2, List.of() ) ), new StatementIdentities() );
         var invoices = Linq4j.singletonEnumerable( new PolyValue[]{ PolyInteger.of( 17 ), PolyBigDecimal.of( "2.00" ) } );
         var tariffs = Linq4j.singletonEnumerable( PolyBigDecimal.of( "2.0" ) );
         var graph = view.build( List.of( invoices, tariffs ) ).single()[0].asGraph();

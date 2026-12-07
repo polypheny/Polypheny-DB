@@ -268,6 +268,8 @@ public final class PlanKeys {
             attributes = Arrays.asList( table.primaryKey, table.synchronizedSourceEntityId );
         } else if ( type == LogicalCollection.class ) {
             attributes = Arrays.asList( ((LogicalCollection) entity).synchronizedSourceEntityId );
+        } else if ( entity instanceof LogicalGraph.EdgeTable edge ) {
+            attributes = List.of( edge.caseSensitive, edge.sourceLabel, edge.targetLabel );
         } else if ( type == LogicalGraph.class ) {
             attributes = List.of( ((LogicalGraph) entity).caseSensitive );
         } else {

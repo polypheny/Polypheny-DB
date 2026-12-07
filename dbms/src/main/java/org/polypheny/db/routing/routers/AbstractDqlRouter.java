@@ -72,7 +72,6 @@ import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.type.PolyTypeUtil;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.graph.PolyNode;
-import org.polypheny.db.type.entity.graph.PolyPath;
 
 
 /**
@@ -153,8 +152,7 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
         AlgNode matchInput = project == null ? alg : project.getInput();
         if ( matchInput instanceof LogicalLpgMatch match && match.getInput() instanceof LogicalLpgScan scan
                 && scan.entity instanceof SubstitutionGraph ) {
-            boolean nodesOnly = match.getMatches().stream().allMatch( call -> call.op.getOperatorName() == OperatorName.CYPHER_NODE_MATCH
-                    || call.op.getOperatorName() == OperatorName.CYPHER_NODE_EXTRACT );
+            boolean nodesOnly = match.matchesOnlyNodes();
             if ( nodesOnly ) {
                 scan = new LogicalLpgScan( scan.getCluster(), scan.getTraitSet(), scan.entity, scan.getTupleType(), true );
             }
@@ -185,7 +183,7 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
                     return alg;
                 }
             }
-            boolean onlyIncidentNodes = match.getMatches().stream().allMatch( AbstractDqlRouter::requiresEdge );
+            boolean onlyIncidentNodes = match.requiresIncidentNodes();
             if ( nodesOnly || onlyIncidentNodes ) {
                 AlgNode routedScan = handleGraphScan( scan, statement, null, null, Set.of(), null, onlyIncidentNodes );
                 AlgNode routedMatch = match.copy( match.getTraitSet(), List.of( routedScan ) );
@@ -213,13 +211,6 @@ public abstract class AbstractDqlRouter extends BaseRouter implements Router {
             return alg;
         }
         throw new UnsupportedOperationException();
-    }
-
-
-    private static boolean requiresEdge( RexCall call ) {
-        return call.op.getOperatorName() == OperatorName.CYPHER_PATH_MATCH && call.operands.size() == 2
-                && call.operands.get( 1 ) instanceof RexLiteral literal && literal.value instanceof PolyPath path
-                && path.getEdges().stream().anyMatch( edge -> edge.getMinLength() > 0 );
     }
 
 

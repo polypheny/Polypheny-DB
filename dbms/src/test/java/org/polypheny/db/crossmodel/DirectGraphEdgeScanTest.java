@@ -54,6 +54,7 @@ import org.polypheny.db.prepare.Prepare.PreparedResultImpl;
 import org.polypheny.db.processing.QueryContext;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.runtime.Hook;
+import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.webui.PolyPlanBuilder;
 
@@ -84,6 +85,7 @@ class DirectGraphEdgeScanTest {
                     CypherTestTemplate.execute( "MATCH (a:a), (b:b) CREATE (a)-[:" + LONG_TYPE + "]->(b)", GRAPH );
                     assertEdgeScans( sql );
                     assertPhysicalReplay();
+                    assertQuotedLabelReplay();
                 } finally {
                     CypherTestTemplate.deleteData( GRAPH );
                 }
@@ -170,6 +172,26 @@ class DirectGraphEdgeScanTest {
             assertEquals( reference.rows, optimized.rows );
             direct.setBoolean( false );
             assertEquals( reference.rows, replay( optimized.plan ), optimized::plan );
+        } finally {
+            direct.setBoolean( previous );
+        }
+    }
+
+
+    private static void assertQuotedLabelReplay() throws Exception {
+        var direct = RuntimeConfig.CROSS_MODEL_DIRECT_EDGE_SCAN;
+        boolean previous = direct.getBoolean();
+        try {
+            for ( String label : List.of( "cust:vip", "loyal customer", "AS", "quoted\"label" ) ) {
+                CypherTestTemplate.execute( "CREATE (a:`" + label + "`)-[:VISITS]->(b:destination)", GRAPH );
+                String table = GRAPH + ".\"" + label.replace( "\"", "\"\"" ) + "->destination\"";
+                for ( boolean enabled : List.of( false, true ) ) {
+                    direct.setBoolean( enabled );
+                    Captured original = capture( "SELECT label FROM " + table );
+                    assertEquals( List.of( List.of( PolyString.of( "VISITS" ) ) ), original.rows );
+                    assertEquals( original.rows, replay( original.plan ), original::plan );
+                }
+            }
         } finally {
             direct.setBoolean( previous );
         }
