@@ -20,13 +20,12 @@ import java.util.List;
 import org.polypheny.db.adapter.neo4j.NeoRelationalImplementor;
 import org.polypheny.db.adapter.neo4j.rules.NeoRelAlg;
 import org.polypheny.db.algebra.AlgNode;
-import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.core.Project;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.plan.AlgCluster;
-import org.polypheny.db.plan.AlgOptUtil;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.rex.RexUtil;
 
 public class NeoProject extends Project implements NeoRelAlg {
 
@@ -45,8 +44,8 @@ public class NeoProject extends Project implements NeoRelAlg {
     public void implement( NeoRelationalImplementor implementor ) {
         implementor.visitChild( 0, getInput() );
 
-        if ( AlgOptUtil.areRowTypesEqual( implementor.getLast().getTupleType(), this.rowType, false )
-                && getProjects().stream().allMatch( p -> p.isA( Kind.INPUT_REF ) ) ) {
+        AlgDataType inputType = getInput().getTupleType();
+        if ( RexUtil.isIdentity( getProjects(), inputType ) && getTupleType().getFieldNames().equals( inputType.getFieldNames() ) ) {
             return;
         }
 
