@@ -79,8 +79,8 @@ public abstract class JoinInfo {
     public static JoinInfo of( AlgNode left, AlgNode right, RexNode condition ) {
         final List<Integer> leftKeys = new ArrayList<>();
         final List<Integer> rightKeys = new ArrayList<>();
-        final List<Boolean> filterNulls = new ArrayList<>();
-        RexNode remaining = AlgOptUtil.splitJoinCondition( left, right, condition, leftKeys, rightKeys, filterNulls );
+        // The key lists encode ordinary equality. Retain null-safe comparisons in the residual condition.
+        RexNode remaining = AlgOptUtil.splitJoinCondition( left, right, condition, leftKeys, rightKeys, null );
         if ( remaining.isAlwaysTrue() ) {
             return new EquiJoinInfo( ImmutableList.copyOf( leftKeys ), ImmutableList.copyOf( rightKeys ) );
         } else {

@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.calcite.linq4j.function.Predicate1;
 import org.apache.calcite.linq4j.tree.BlockBuilder;
 import org.apache.calcite.linq4j.tree.Expression;
 import org.apache.calcite.linq4j.tree.Expressions;
@@ -162,13 +163,23 @@ public class EnumerableMergeJoin extends EquiJoin implements EnumerableAlg {
                         Expressions.call(
                                 BuiltInMethod.MERGE_JOIN.method,
                                 Expressions.list(
-                                        leftExpression,
-                                        rightExpression,
+                                        withoutNullKeys( leftExpression, leftResult.physType(), left_, leftKeys ),
+                                        withoutNullKeys( rightExpression, rightResult.physType(), right_, rightKeys ),
                                         Expressions.lambda( leftKeyPhysType.record( leftExpressions ), left_ ),
                                         Expressions.lambda( rightKeyPhysType.record( rightExpressions ), right_ ),
                                         EnumUtils.joinSelector( joinType, physType, ImmutableList.of( leftResult.physType(), rightResult.physType() ) ),
                                         Expressions.constant( joinType.generatesNullsOnLeft() ),
                                         Expressions.constant( joinType.generatesNullsOnRight() ) ) ) ).toBlock() );
+    }
+
+
+    private static Expression withoutNullKeys( Expression input, PhysType type, ParameterExpression row, List<Integer> keys ) {
+        if ( keys.stream().noneMatch( type::fieldNullable ) ) {
+            return input;
+        }
+        // This inner merge join only needs complete keys. Removing a row preserves input ordering.
+        return Expressions.call( input, BuiltInMethod.WHERE.method,
+                Expressions.lambda( Predicate1.class, Expressions.not( EnumUtils.hasNullJoinKey( type, row, keys ) ), row ) );
     }
 
 

@@ -184,7 +184,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
 
 
     @Test
-    void textAndReorderedCompositeColumnsAgreeWithTheCoordinatorJoinAcrossLayouts() {
+    void textAndReorderedCompositeColumnsAgreeWithSqlAcrossLayouts() {
         String schema = "fkgraphtext";
         String store = "fkgraphtextstore";
         String second = "fkgraphtextsecond";
@@ -198,7 +198,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
 
                 sql.executeUpdate( "CREATE TABLE fkgraphtext.purchases (id INTEGER PRIMARY KEY, region INTEGER, code VARCHAR(16) COLLATE CASE INSENSITIVE) ON STORE " + store );
                 sql.executeUpdate( "INSERT INTO fkgraphtext.buyers VALUES (1,7,'Alice'), (2,7,'Bob')" );
-                sql.executeUpdate( "INSERT INTO fkgraphtext.purchases VALUES (11,7,'Alice'), (12,7,'alice'), (13,7,'Bob'), (14,7,NULL), (15,7,'Bob ')" );
+                sql.executeUpdate( "INSERT INTO fkgraphtext.purchases VALUES (11,7,'Alice'), (12,7,'alice'), (13,7,'Bob'), (14,7,NULL), (15,7,'Bob '), (16,8,'Bob'), (17,NULL,'Bob'), (18,7,'Bob')" );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers ADD INDEX ix_nonunique ON (region,code) ON STORE " + store );
                 assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD CONSTRAINT buyer FOREIGN KEY (code,region) REFERENCES fkgraphtext.buyers(code,region)" ) );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers ADD CONSTRAINT uq_buyer UNIQUE (region,code)" );
@@ -206,20 +206,18 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD CONSTRAINT buyer FOREIGN KEY (code,region) REFERENCES fkgraphtext.buyers(code,region)" );
                 connection.commit();
                 String join = "SELECT p.id,b.id FROM fkgraphtext.purchases p JOIN fkgraphtext.buyers b ON p.code=b.code AND p.region=b.region";
-                // HSQLDB ignores trailing spaces on a pushed join. The graph always compares text at the coordinator.
-                assertEquals( ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ), List.of( 15, 2 ) ), idPairs( sql, join ) );
                 String query = "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id";
-                var before = cypher( schema, query ).integerRows();
+                var expected = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ), List.of( 18, 2 ) );
+                assertEquals( expected, idPairs( sql, join ) );
+                assertEquals( expected, cypher( schema, query ).integerRows() );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD PLACEMENT ON STORE " + second );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases DROP PLACEMENT ON STORE " + store );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD INDEX idx_key ON (code,region) ON STORE " + second );
                 connection.commit();
-                var sqlRows = idPairs( sql, join );
-                assertEquals( ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ) ), sqlRows );
-                assertEquals( sqlRows, before );
-                assertEquals( sqlRows, cypher( schema, query ).integerRows() );
+                assertEquals( expected, idPairs( sql, join ) );
+                assertEquals( expected, cypher( schema, query ).integerRows() );
                 assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers DROP CONSTRAINT uq_buyer" ) );
-                assertEquals( sqlRows, cypher( schema, query ).integerRows() );
+                assertEquals( expected, cypher( schema, query ).integerRows() );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases DROP CONSTRAINT buyer" );
                 connection.commit();
                 assertEquals( 0, cypher( schema, query ).rows.size() );
@@ -233,12 +231,37 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers ADD UNIQUE INDEX ix_unique ON (region,code) ON STORE " + store );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD CONSTRAINT buyer_by_index FOREIGN KEY (code,region) REFERENCES fkgraphtext.buyers(code,region)" );
                 assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers DROP INDEX ix_unique" ) );
-                assertEquals( sqlRows, cypher( schema, query.replace( ":buyer]", ":buyer_by_index]" ) ).integerRows() );
+                assertEquals( expected, cypher( schema, query.replace( ":buyer]", ":buyer_by_index]" ) ).integerRows() );
             } finally {
                 sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphtext.purchases" );
                 sql.executeUpdate( "DROP SCHEMA fkgraphtext" );
                 TestHelper.dropAdapter( second, sql );
                 TestHelper.dropAdapter( store, sql );
+            }
+        } );
+    }
+
+
+    @Test
+    void exactTextForeignKeysMatchSqlOnTheDefaultStore() {
+        String schema = "fkgraphadapter";
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkgraphadapter.buyers (id INTEGER PRIMARY KEY, region INTEGER NOT NULL, code VARCHAR(16) NOT NULL COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkgraphadapter.purchases (id INTEGER PRIMARY KEY, region INTEGER, code VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "INSERT INTO fkgraphadapter.buyers VALUES (1,7,'Alice'),(2,7,'Bob')" );
+                sql.executeUpdate( "INSERT INTO fkgraphadapter.purchases VALUES (11,7,'Alice'),(12,7,'alice'),(13,7,'Bob'),(14,7,NULL),(15,7,'Bob '),(16,8,'Bob')" );
+                sql.executeUpdate( "ALTER TABLE fkgraphadapter.buyers ADD CONSTRAINT uq_buyer UNIQUE (region,code)" );
+                sql.executeUpdate( "ALTER TABLE fkgraphadapter.purchases ADD CONSTRAINT buyer FOREIGN KEY (code,region) REFERENCES fkgraphadapter.buyers(code,region)" );
+                connection.commit();
+
+                var expected = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ) );
+                assertEquals( expected, idPairs( sql, "SELECT p.id,b.id FROM fkgraphadapter.purchases p JOIN fkgraphadapter.buyers b ON p.code=b.code AND p.region=b.region" ) );
+                assertEquals( expected, cypher( schema, "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id" ).integerRows() );
+            } finally {
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphadapter.purchases" );
+                sql.executeUpdate( "DROP SCHEMA " + schema );
             }
         } );
     }

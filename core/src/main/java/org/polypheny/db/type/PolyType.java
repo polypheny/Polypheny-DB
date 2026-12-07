@@ -363,6 +363,7 @@ public enum PolyType {
     public static final List<PolyType> APPROX_TYPES = ImmutableList.of( FLOAT, REAL, DOUBLE );
     public static final List<PolyType> NUMERIC_TYPES = combine( EXACT_TYPES, APPROX_TYPES );
     public static final List<PolyType> FRACTIONAL_TYPES = combine( APPROX_TYPES, ImmutableList.of( DECIMAL ) );
+    public static final List<PolyType> TEXT_TYPES = ImmutableList.of( CHAR, VARCHAR, TEXT );
     public static final List<PolyType> CHAR_TYPES = ImmutableList.of( CHAR, VARCHAR, JSON, TEXT );
     public static final List<PolyType> STRING_TYPES = combine( CHAR_TYPES, BINARY_TYPES );
     public static final List<PolyType> DATETIME_TYPES = ImmutableList.of( DATE, TIME, TIMESTAMP );

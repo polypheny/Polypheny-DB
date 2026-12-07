@@ -429,6 +429,13 @@ public class EnumUtils {
     }
 
 
+    /** Whether an ordinary equijoin key contains a SQL NULL, including a typed null returned by a store. */
+    static Expression hasNullJoinKey( PhysType type, ParameterExpression row, List<Integer> keys ) {
+        return Expressions.foldOr( keys.stream().filter( type::fieldNullable )
+                .map( key -> PolyValue.isNullExpression( type.fieldReference( row, key, PolyValue.class ) ) ).toList() );
+    }
+
+
     /**
      * Returns a predicate expression based on a join condition.
      */

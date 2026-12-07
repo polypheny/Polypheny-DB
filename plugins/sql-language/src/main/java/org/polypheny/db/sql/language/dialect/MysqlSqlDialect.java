@@ -147,7 +147,7 @@ public class MysqlSqlDialect extends SqlDialect {
     @Override
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
         if ( rexCall.getOperator().getOperatorName() != OperatorName.REPLACE ) {
-            return true;
+            return super.supportsRexCall( alg, rexCall );
         }
 
         // The guard repeats nullable operands. JDBC may substitute a derived expression for a field reference when merging SELECTs.

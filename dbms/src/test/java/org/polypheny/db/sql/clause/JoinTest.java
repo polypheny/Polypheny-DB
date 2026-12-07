@@ -149,6 +149,34 @@ public class JoinTest {
 
 
     @Test
+    public void exactVarcharKeysPreserveOuterRowsAndMatchMultiplicity() throws SQLException {
+        try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
+            sql.executeUpdate( "CREATE TABLE Join_Text_Keys (id INTEGER PRIMARY KEY, code VARCHAR(16), region INTEGER)" );
+            try {
+                sql.executeUpdate( "INSERT INTO Join_Text_Keys VALUES (1,'Bob',7),(2,'Bob ',7),(3,'bob',7),(4,NULL,7),(5,'Bob',8),(6,'Bob',7),(7,'Bob',NULL),(8,NULL,NULL)" );
+                String keys = "l.region=r.region AND l.code=r.code";
+                List<Object[]> matches = List.of( new Object[]{ 1, 1 }, new Object[]{ 1, 6 }, new Object[]{ 2, 2 },
+                        new Object[]{ 3, 3 }, new Object[]{ 5, 5 }, new Object[]{ 6, 1 }, new Object[]{ 6, 6 } );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT l.id,r.id FROM Join_Text_Keys l INNER JOIN Join_Text_Keys r ON " + keys ), matches, true );
+                var nullSafe = ImmutableList.<Object[]>builder().addAll( matches ).add( new Object[]{ 4, 4 } ).build();
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT l.id,r.id FROM Join_Text_Keys l JOIN Join_Text_Keys r"
+                        + " ON l.region=r.region AND l.code IS NOT DISTINCT FROM r.code" ), nullSafe, true );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT r.id FROM Join_Text_Keys l JOIN Join_Text_Keys r ON l.code=r.code WHERE l.id=4" ),
+                        List.of(), true );
+                var outer = ImmutableList.<Object[]>builder().addAll( matches ).add( new Object[]{ 4, null }, new Object[]{ 7, null }, new Object[]{ 8, null } ).build();
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT l.id,r.id FROM Join_Text_Keys l LEFT JOIN Join_Text_Keys r ON " + keys ), outer, true );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT l.id,r.id FROM Join_Text_Keys l, Join_Text_Keys r WHERE " + keys + " AND l.code='Bob'" ),
+                        List.of( new Object[]{ 1, 1 }, new Object[]{ 1, 6 }, new Object[]{ 5, 5 }, new Object[]{ 6, 1 }, new Object[]{ 6, 6 } ), true );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT r.id FROM Join_Text_Keys l JOIN Join_Text_Keys r ON l.region=r.region WHERE l.id=1" ),
+                        List.of( new Object[]{ 1 }, new Object[]{ 2 }, new Object[]{ 3 }, new Object[]{ 4 }, new Object[]{ 6 } ), true );
+            } finally {
+                sql.executeUpdate( "DROP TABLE Join_Text_Keys" );
+            }
+        }
+    }
+
+
+    @Test
     public void naturalJoinTests() throws SQLException {
         try ( TestHelper.JdbcConnection polyphenyDbConnection = new TestHelper.JdbcConnection( true ) ) {
             Connection connection = polyphenyDbConnection.getConnection();

@@ -537,7 +537,13 @@ public class SqlDialect {
      * Returns whether this dialect can evaluate the call in a pushed-down JDBC plan.
      */
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
-        return true;
+        // A store's text equality may fold case or ignore padding. The same predicate can
+        // occur in a join, or in a filter/calc after predicate inference and pushdown.
+        return switch ( rexCall.getKind() ) {
+            case EQUALS, NOT_EQUALS, IS_DISTINCT_FROM, IS_NOT_DISTINCT_FROM ->
+                    rexCall.getOperands().stream().noneMatch( operand -> PolyType.TEXT_TYPES.contains( operand.getType().getPolyType() ) );
+            default -> true;
+        };
     }
 
 
