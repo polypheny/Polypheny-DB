@@ -151,7 +151,7 @@ public class JoinTest {
     @Test
     public void exactVarcharKeysPreserveOuterRowsAndMatchMultiplicity() throws SQLException {
         try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
-            sql.executeUpdate( "CREATE TABLE Join_Text_Keys (id INTEGER PRIMARY KEY, code VARCHAR(16), region INTEGER)" );
+            sql.executeUpdate( "CREATE TABLE Join_Text_Keys (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE SENSITIVE, region INTEGER)" );
             try {
                 sql.executeUpdate( "INSERT INTO Join_Text_Keys VALUES (1,'Bob',7),(2,'Bob ',7),(3,'bob',7),(4,NULL,7),(5,'Bob',8),(6,'Bob',7),(7,'Bob',NULL),(8,NULL,NULL)" );
                 String keys = "l.region=r.region AND l.code=r.code";

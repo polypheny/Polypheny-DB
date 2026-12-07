@@ -34,6 +34,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
 
@@ -345,10 +347,13 @@ public class JdbcPreparedStatementsTest {
     }
 
 
-    @Test
-    public void textEqualityRestrictsPreparedUpdatesAndDeletes() throws SQLException {
+    @ParameterizedTest
+    @ValueSource(strings = { "CASE SENSITIVE", "CASE INSENSITIVE" })
+    public void textEqualityRestrictsPreparedUpdatesAndDeletes( String collation ) throws SQLException {
+        boolean caseSensitive = collation.equals( "CASE SENSITIVE" );
+        int caseVariantMarker = caseSensitive ? 0 : 7;
         try ( JdbcConnection jdbc = new JdbcConnection( true ); Statement sql = jdbc.getConnection().createStatement() ) {
-            sql.executeUpdate( "CREATE TABLE dml_text_keys (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE INSENSITIVE, marker INTEGER)" );
+            sql.executeUpdate( "CREATE TABLE dml_text_keys (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE " + collation + ", marker INTEGER)" );
             try {
                 sql.executeUpdate( "INSERT INTO dml_text_keys VALUES (1,'Bob',0),(2,'Bob ',0),(3,'bob',0),(4,NULL,0),(5,'Bob',0)" );
                 try ( PreparedStatement update = jdbc.getConnection().prepareStatement( "UPDATE dml_text_keys SET marker=? WHERE code=?" ) ) {
@@ -363,25 +368,31 @@ public class JdbcPreparedStatementsTest {
                     query.setNull( 1, Types.VARCHAR );
                     TestHelper.checkResultSet( query.executeQuery(), ImmutableList.<Object[]>of( new Object[]{ 2 } ) );
                     query.setString( 1, "Bob" );
-                    TestHelper.checkResultSet( query.executeQuery(), ImmutableList.of( new Object[]{ 2 }, new Object[]{ 3 } ) );
+                    TestHelper.checkResultSet( query.executeQuery(), caseSensitive
+                            ? ImmutableList.of( new Object[]{ 2 }, new Object[]{ 3 } ) : ImmutableList.<Object[]>of( new Object[]{ 2 } ) );
                 }
                 try ( PreparedStatement query = jdbc.getConnection().prepareStatement( "SELECT id FROM dml_text_keys WHERE NOT (code=? OR id=2) ORDER BY id" ) ) {
                     query.setNull( 1, Types.VARCHAR );
                     TestHelper.checkResultSet( query.executeQuery(), ImmutableList.of() );
                     query.setString( 1, "Bob" );
-                    TestHelper.checkResultSet( query.executeQuery(), ImmutableList.<Object[]>of( new Object[]{ 3 } ) );
+                    TestHelper.checkResultSet( query.executeQuery(), caseSensitive
+                            ? ImmutableList.<Object[]>of( new Object[]{ 3 } ) : ImmutableList.of() );
                 }
                 String rows = "SELECT id,marker FROM dml_text_keys ORDER BY id";
                 TestHelper.checkResultSet( sql.executeQuery( rows ), ImmutableList.of(
-                        new Object[]{ 1, 7 }, new Object[]{ 2, 0 }, new Object[]{ 3, 0 }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } ) );
+                        new Object[]{ 1, 7 }, new Object[]{ 2, 0 }, new Object[]{ 3, caseVariantMarker }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } ) );
                 try ( PreparedStatement delete = jdbc.getConnection().prepareStatement( "DELETE FROM dml_text_keys WHERE code=?" ) ) {
                     delete.setNull( 1, Types.VARCHAR );
                     delete.executeUpdate();
                     delete.setString( 1, "Bob " );
                     delete.executeUpdate();
+                    var afterPaddingMatch = ImmutableList.of( new Object[]{ 1, 7 }, new Object[]{ 3, caseVariantMarker }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } );
+                    TestHelper.checkResultSet( sql.executeQuery( rows ), afterPaddingMatch );
+                    delete.setString( 1, "bOb" );
+                    delete.executeUpdate();
+                    TestHelper.checkResultSet( sql.executeQuery( rows ), caseSensitive
+                            ? afterPaddingMatch : ImmutableList.<Object[]>of( new Object[]{ 4, 0 } ) );
                 }
-                TestHelper.checkResultSet( sql.executeQuery( rows ), ImmutableList.of(
-                        new Object[]{ 1, 7 }, new Object[]{ 3, 0 }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } ) );
             } finally {
                 sql.executeUpdate( "DROP TABLE dml_text_keys" );
             }

@@ -20,9 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.calcite.linq4j.Linq4j;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.catalog.logistic.Collation;
+import org.polypheny.db.functions.ForeignKeyGraph.Component;
 import org.polypheny.db.functions.ForeignKeyGraph.Key;
 import org.polypheny.db.functions.ForeignKeyGraph.Link;
 import org.polypheny.db.functions.ForeignKeyGraph.StatementIdentities;
@@ -38,6 +42,11 @@ import org.polypheny.db.util.RunMode;
 
 class ForeignKeyGraphTest {
 
+    private static Key key( int table, int ordinal ) {
+        return new Key( table, List.of( new Component( ordinal, null ) ) );
+    }
+
+
     @BeforeAll
     static void initializeTestHome() {
         if ( PolyphenyHomeDirManager.getMode() == null ) {
@@ -48,9 +57,9 @@ class ForeignKeyGraphTest {
 
     @Test
     void selfReferencesUseTheNodeAllocatedForTheReferencedRow() {
-        var key = new Key( 0, List.of( 0 ) );
+        var key = key( 0, 0 );
         var view = new ForeignKeyGraph( List.of( "employees" ), List.of( List.of( "id", "manager" ) ),
-                List.of( new Link( 1, PolyString.of( "reports_to" ), new Key( 0, List.of( 1 ) ), key ) ), List.of( 123L ), new StatementIdentities() );
+                List.of( new Link( 1, PolyString.of( "reports_to" ), key( 0, 1 ), key ) ), List.of( 123L ), new StatementIdentities() );
         var rows = Linq4j.asEnumerable( List.of(
                 new PolyValue[]{ PolyInteger.of( 1 ), PolyInteger.of( 1 ) },
                 new PolyValue[]{ PolyInteger.of( 2 ), PolyNull.NULL } ) );
@@ -111,7 +120,7 @@ class ForeignKeyGraphTest {
     @Test
     void binaryKeysUseByteContentAcrossDistinctRows() {
         var view = new ForeignKeyGraph( List.of( "children", "parents" ), List.of( List.of( "fk" ), List.of( "pk" ) ),
-                List.of( new Link( 1, PolyString.of( "parent" ), new Key( 0, List.of( 0 ) ), new Key( 1, List.of( 0 ) ) ) ),
+                List.of( new Link( 1, PolyString.of( "parent" ), key( 0, 0 ), key( 1, 0 ) ) ),
                 List.of( 1L, 2L ), new StatementIdentities() );
         var children = Linq4j.asEnumerable( List.of( PolyBinary.of( new byte[]{ 0, -1 } ), PolyBinary.of( new byte[]{ 0, 1 } ) ) );
         var parents = Linq4j.singletonEnumerable( PolyBinary.of( new byte[]{ 0, -1 } ) );
@@ -122,9 +131,42 @@ class ForeignKeyGraphTest {
 
 
     @Test
+    void collationsAreAppliedPerComponentAndDistinguishIndexesOnTheSameTarget() {
+        List<Component> folded = List.of( new Component( 1, Collation.CASE_INSENSITIVE ), new Component( 2, Collation.CASE_SENSITIVE ) );
+        List<Component> exact = List.of( new Component( 1, Collation.CASE_SENSITIVE ), new Component( 2, Collation.CASE_SENSITIVE ) );
+        List<String> fields = List.of( "id", "code", "market" );
+        var view = new ForeignKeyGraph( List.of( "purchases", "buyers" ), List.of( fields, fields ), List.of(
+                new Link( 1, PolyString.of( "folded" ), new Key( 0, folded ), new Key( 1, folded ) ),
+                new Link( 2, PolyString.of( "exact" ), new Key( 0, exact ), new Key( 1, exact ) ) ), List.of( 1L, 2L ), new StatementIdentities() );
+        var purchases = Linq4j.asEnumerable( List.of(
+                row( 10, "alpha", "EU" ), row( 11, "ALPHA", "EU" ), row( 12, "ALPHA ", "EU" ), row( 13, "alpha", "eu" ), row( 14, null, "EU" ) ) );
+        var buyers = Linq4j.asEnumerable( List.of( row( 1, "ALPHA", "EU" ), row( 2, "Alpha", "EU" ), row( 3, "ALPHA", "eu" ) ) );
+        var graph = view.build( List.of( purchases, buyers ) ).single()[0].asGraph();
+
+        record Match( String relationship, int purchase, int buyer ) {
+        }
+        PolyString id = PolyString.of( "id" );
+        Set<Match> matches = graph.getEdges().values().stream().map( edge -> new Match(
+                edge.labels.get( 0 ).value, graph.getNodes().get( edge.left ).properties.get( id ).asInteger().value,
+                graph.getNodes().get( edge.right ).properties.get( id ).asInteger().value ) ).collect( Collectors.toSet() );
+        assertEquals( 6, graph.getEdges().size() );
+        assertEquals( Set.of( new Match( "folded", 10, 1 ), new Match( "folded", 10, 2 ), new Match( "folded", 11, 1 ),
+                new Match( "folded", 11, 2 ), new Match( "folded", 13, 3 ), new Match( "exact", 11, 1 ) ), matches );
+        PolyString code = PolyString.of( "code" );
+        assertEquals( PolyString.of( "Alpha" ), graph.getNodes().values().stream()
+                .filter( n -> n.properties.get( id ).equals( PolyInteger.of( 2 ) ) ).findFirst().orElseThrow().properties.get( code ) );
+    }
+
+
+    private static PolyValue[] row( int id, String code, String market ) {
+        return new PolyValue[]{ PolyInteger.of( id ), code == null ? PolyNull.NULL : PolyString.of( code ), PolyString.of( market ) };
+    }
+
+
+    @Test
     void scalarPrimaryKeyAndDifferentDecimalScalesUseSqlEquality() {
         var view = new ForeignKeyGraph( List.of( "invoices", "tariffs" ), List.of( List.of( "id", "amount" ), List.of( "amount" ) ),
-                List.of( new Link( 1, PolyString.of( "tariff" ), new Key( 0, List.of( 1 ) ), new Key( 1, List.of( 0 ) ) ) ),
+                List.of( new Link( 1, PolyString.of( "tariff" ), key( 0, 1 ), key( 1, 0 ) ) ),
                 List.of( 1L, 2L ), new StatementIdentities() );
         var invoices = Linq4j.singletonEnumerable( new PolyValue[]{ PolyInteger.of( 17 ), PolyBigDecimal.of( "2.00" ) } );
         var tariffs = Linq4j.singletonEnumerable( PolyBigDecimal.of( "2.0" ) );
