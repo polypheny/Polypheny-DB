@@ -19,6 +19,7 @@ package org.polypheny.db.crossmodel;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.enumerable.EnumerableJoin;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
@@ -373,6 +376,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
         String derived = "SELECT p.id,b.id FROM (SELECT id,region,CAST(code AS VARCHAR(24)) AS buyer_code FROM " + schema + ".purchases) p,"
                 + " (SELECT id,region,code AS customer_code FROM " + schema + ".buyers) b WHERE b.customer_code=p.buyer_code AND b.region=p.region";
         String projected = "SELECT p.code,b.code,p.code=b.code" + from + keys + " WHERE p.id=12";
+        String pure = "SELECT p.id,b.id" + from + "p.code=b.code WHERE p.region=7";
         String traversal = "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id";
         var expected = caseSensitive
                 ? ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ) )
@@ -384,10 +388,27 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 () -> assertEquals( expected, idPairs( sql, join ) ),
                 () -> assertEquals( filtered, idPairs( sql, join + " WHERE p.id=12 AND p.code='alice'" ) ),
                 () -> assertEquals( filterOnBuyer, idPairs( sql, join + " WHERE b.code='alice'" ) ),
-                () -> assertEquals( expected, idPairs( sql, derived ) ),
+                () -> assertTextHashJoin( schema, derived, 2, caseSensitive, expected ),
+                () -> assertTextHashJoin( schema, pure, 1, caseSensitive, expected ),
                 () -> assertEquals( expected, idPairs( sql, "SELECT p.id,b.id" + from + "p.code IS NOT DISTINCT FROM b.code AND p.region=b.region" ) ),
                 () -> TestHelper.checkResultSet( sql.executeQuery( projected ), caseVariant ),
                 () -> assertEquals( expected, cypher( schema, traversal ).integerRows() ) );
+    }
+
+
+    private static void assertTextHashJoin( String schema, String sql, int keyCount, boolean caseSensitive, ImmutableMultiset<List<Integer>> expected ) {
+        Result result = executeQuery( schema, "sql", sql );
+        assertEquals( expected, result.integerRows() );
+        AlgNode node = result.physical;
+        while ( node.getInputs().size() == 1 ) {
+            node = node.getInput( 0 );
+        }
+        var join = assertInstanceOf( EnumerableJoin.class, node, result.plan );
+        assertEquals( keyCount, join.leftKeys.size(), result.plan );
+        assertEquals( keyCount, join.rightKeys.size(), result.plan );
+        for ( AlgNode input : join.getInputs() ) {
+            assertEquals( !caseSensitive, input.buildPolyAlgebra( "" ).contains( "CASE_INSENSITIVE_KEY(" ), result.plan );
+        }
     }
 
 
@@ -526,7 +547,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
     }
 
 
-    private record Result( List<List<PolyValue>> rows, String plan ) {
+    private record Result( List<List<PolyValue>> rows, String plan, AlgNode physical ) {
 
         ImmutableMultiset<List<Integer>> integerRows() {
             return rows.stream().map( row -> row.stream().map( value -> value.asNumber().IntValue() ).toList() )
@@ -549,7 +570,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
             var physical = statement.getQueryProcessor().prepareQuery( root, true, true, false );
             var rows = physical.execute( statement, -1 ).getAllRowsAndClose();
             tx.commit();
-            return new Result( rows, original.plan );
+            return new Result( rows, original.plan, root.alg );
         } finally {
             if ( tx.isActive() ) {
                 tx.rollback( "Replay did not complete" );
@@ -634,6 +655,57 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
     }
 
 
+    @Test
+    void correlatedAliasesKeepTheOuterKeyCollationInEitherFromPosition() {
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA fkcorrelated" );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkcorrelated.purchases (pid INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkcorrelated.buyers (bid INTEGER PRIMARY KEY, code VARCHAR(24) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkcorrelated.sellers (sid INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE SENSITIVE)" );
+                sql.executeUpdate( "INSERT INTO fkcorrelated.purchases VALUES (11,'Alice'),(12,'alice')" );
+                sql.executeUpdate( "INSERT INTO fkcorrelated.buyers VALUES (1,'Alice')" );
+                sql.executeUpdate( "INSERT INTO fkcorrelated.sellers VALUES (1,'Alice')" );
+                connection.commit();
+                String seller = "(SELECT sid,code AS tag FROM fkcorrelated.sellers) q";
+                String probe = " WHERE EXISTS (SELECT 1 FROM (SELECT code AS tag FROM fkcorrelated.purchases WHERE pid=12) p WHERE p.tag=q.tag)";
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT sid FROM " + seller + probe ), List.of() );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT q.sid FROM (SELECT bid FROM fkcorrelated.buyers WHERE bid=1) f CROSS JOIN " + seller + probe ), List.of() );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT pid FROM (SELECT pid,code AS tag FROM fkcorrelated.purchases WHERE pid=12) q "
+                        + "WHERE EXISTS (SELECT 1 FROM (SELECT code AS tag FROM fkcorrelated.sellers) s WHERE s.tag=q.tag)" ), List.of() );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT bid FROM (SELECT bid,code AS tag FROM fkcorrelated.buyers) q" + probe ), List.<Object[]>of( new Object[]{ 1 } ) );
+            } finally {
+                sql.executeUpdate( "DROP SCHEMA fkcorrelated" );
+            }
+        } );
+    }
+
+
+    @Test
+    void identicallyShapedTablesRetainTheirOwnDeclaredCollations() {
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA fkcollationshape" );
+            try {
+                for ( String mode : List.of( "SENSITIVE", "INSENSITIVE" ) ) {
+                    String table = "fkcollationshape." + (mode.equals( "SENSITIVE" ) ? "s" : "i");
+                    sql.executeUpdate( "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE " + mode + ")" );
+                    sql.executeUpdate( "INSERT INTO " + table + " VALUES (1,'Alice'),(2,'alice')" );
+                }
+                connection.commit();
+                var exact = ImmutableMultiset.of( List.of( 1, 1 ), List.of( 2, 2 ) );
+                var folded = ImmutableMultiset.of( List.of( 1, 1 ), List.of( 1, 2 ), List.of( 2, 1 ), List.of( 2, 2 ) );
+                String join = "SELECT l.id,r.id FROM fkcollationshape.%s l JOIN fkcollationshape.%s r ON l.code=r.code";
+                assertEquals( exact, idPairs( sql, join.formatted( "s", "s" ) ) );
+                assertEquals( folded, idPairs( sql, join.formatted( "i", "i" ) ) );
+                assertEquals( exact, idPairs( sql, join.formatted( "s", "i" ) ) );
+                assertEquals( exact, idPairs( sql, join.formatted( "i", "s" ) ) );
+            } finally {
+                sql.executeUpdate( "DROP SCHEMA fkcollationshape" );
+            }
+        } );
+    }
+
+
     private static Result cypher( String query ) {
         return cypher( SCHEMA, query );
     }
@@ -655,9 +727,10 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
             var result = results.get( 0 );
             result.getException().ifPresent( error -> fail( query, error ) );
             var rows = result.getIterator().getAllRowsAndClose();
-            var plan = ((PreparedResultImpl<?>) result.getImplementation().getPreparedResult()).getRootAlg().buildPolyAlgebra( "" );
+            var physical = ((PreparedResultImpl<?>) result.getImplementation().getPreparedResult()).getRootAlg();
+            String plan = physical.buildPolyAlgebra( "" );
             tx.commit();
-            return new Result( rows, plan );
+            return new Result( rows, plan, physical );
         } finally {
             if ( tx.isActive() ) {
                 tx.rollback( "Test did not complete" );
