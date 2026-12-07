@@ -112,9 +112,7 @@ public class MongoFilter extends Filter implements MongoAlg {
     @Override
     public void implement( Implementor implementor ) {
         implementor.visitChild( 0, getInput() );
-        // to not break the existing functionality for now we have to handle it this way
-        Translator translator;
-        translator = new Translator( MongoRules.mongoFieldNames( getTupleType() ), getTupleType(), implementor );
+        Translator translator = new Translator( MongoRules.mongoFieldNames( getTupleType() ), getTupleType(), implementor, getModel() == DataModel.RELATIONAL );
 
         if ( condition.getKind() == Kind.MQL_NEAR ) {
             // $near, $nearSphere and $geoNear are not allowed in an aggregation pipeline, which is why we cannot translate them inside the match stage.
@@ -141,18 +139,15 @@ public class MongoFilter extends Filter implements MongoAlg {
         private final GridFSBucket bucket;
         private final BsonDocument preProjections = new BsonDocument();
         private final Implementor implementor;
+        private final boolean relational;
         private Map<String, List<BsonValue>> map = new HashMap<>();
         private RexNode tempElem = null;
 
         private String modifier = null;
 
 
-        Translator( List<String> fieldNames, Implementor implementor ) {
-            this( fieldNames, null, implementor );
-        }
-
-
-        Translator( List<String> fieldNames, AlgDataType rowType, Implementor implementor ) {
+        Translator( List<String> fieldNames, AlgDataType rowType, Implementor implementor, boolean relational ) {
+            this.relational = relational;
             this.builder.setMongo( true );
             this.fieldNames = fieldNames;
             this.rowType = rowType;
@@ -1058,6 +1053,11 @@ public class MongoFilter extends Filter implements MongoAlg {
             }
             final RexNode left = call.operands.get( 0 );
             final RexNode right = call.operands.get( 1 );
+            if ( relational && (call.getKind() == Kind.EQUALS || call.getKind() == Kind.NOT_EQUALS)
+                    && (PolyType.TEXT_TYPES.contains( left.getType().getPolyType() ) || PolyType.TEXT_TYPES.contains( right.getType().getPolyType() ))
+                    && (translateSqlTextComparison( call.getKind(), left, right ) || translateSqlTextComparison( call.getKind(), right, left )) ) {
+                return;
+            }
             boolean b = translateBinary2( op, left, right );
             if ( b ) {
                 return;
@@ -1090,6 +1090,38 @@ public class MongoFilter extends Filter implements MongoAlg {
             }
 
             throw new AssertionError( "cannot translate op " + op + " call " + call );
+        }
+
+
+        private boolean translateSqlTextComparison( Kind kind, RexNode left, RexNode right ) {
+            if ( !(left instanceof RexIndexRef field) ) {
+                return false;
+            }
+            String name = getPhysicalName( field );
+            boolean equal = (kind == Kind.EQUALS) == (modifier == null);
+            String op = equal ? "$eq" : "$ne";
+            List<BsonValue> predicates = new ArrayList<>();
+            if ( right instanceof RexIndexRef other ) {
+                String otherName = getPhysicalName( other );
+                predicates.add( new BsonDocument( otherName, new BsonDocument( "$ne", BsonNull.VALUE ) ) );
+                predicates.add( new BsonDocument( "$expr", new BsonDocument( op, new BsonArray(
+                        List.of( new BsonString( "$" + name ), new BsonString( "$" + otherName ) ) ) ) ) );
+            } else if ( right instanceof RexDynamicParam || right instanceof RexLiteral ) {
+                BsonValue value = right instanceof RexLiteral literal && (literal.value == null || literal.value.isNull())
+                        ? BsonNull.VALUE : getItem( right );
+                // Leave the indexed field comparison in the selector. A bound NULL cannot satisfy
+                // either SQL comparison; MongoDB's native equality also matches a missing field.
+                predicates.add( new BsonDocument( name, new BsonDocument( op, value ) ) );
+                if ( !equal ) {
+                    predicates.add( new BsonDocument( "$expr", new BsonDocument( "$ne", new BsonArray(
+                            List.of( new BsonDocument( "$literal", value ), BsonNull.VALUE ) ) ) ) );
+                }
+            } else {
+                return false;
+            }
+            predicates.add( new BsonDocument( name, new BsonDocument( "$ne", BsonNull.VALUE ) ) );
+            map.computeIfAbsent( "$and", ignored -> new ArrayList<>() ).addAll( predicates );
+            return true;
         }
 
 

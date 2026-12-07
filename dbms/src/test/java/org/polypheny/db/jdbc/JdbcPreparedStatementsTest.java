@@ -359,6 +359,18 @@ public class JdbcPreparedStatementsTest {
                     update.setNull( 2, Types.VARCHAR );
                     update.executeUpdate();
                 }
+                try ( PreparedStatement query = jdbc.getConnection().prepareStatement( "SELECT id FROM dml_text_keys WHERE code<>? OR id=2 ORDER BY id" ) ) {
+                    query.setNull( 1, Types.VARCHAR );
+                    TestHelper.checkResultSet( query.executeQuery(), ImmutableList.<Object[]>of( new Object[]{ 2 } ) );
+                    query.setString( 1, "Bob" );
+                    TestHelper.checkResultSet( query.executeQuery(), ImmutableList.of( new Object[]{ 2 }, new Object[]{ 3 } ) );
+                }
+                try ( PreparedStatement query = jdbc.getConnection().prepareStatement( "SELECT id FROM dml_text_keys WHERE NOT (code=? OR id=2) ORDER BY id" ) ) {
+                    query.setNull( 1, Types.VARCHAR );
+                    TestHelper.checkResultSet( query.executeQuery(), ImmutableList.of() );
+                    query.setString( 1, "Bob" );
+                    TestHelper.checkResultSet( query.executeQuery(), ImmutableList.<Object[]>of( new Object[]{ 3 } ) );
+                }
                 String rows = "SELECT id,marker FROM dml_text_keys ORDER BY id";
                 TestHelper.checkResultSet( sql.executeQuery( rows ), ImmutableList.of(
                         new Object[]{ 1, 7 }, new Object[]{ 2, 0 }, new Object[]{ 3, 0 }, new Object[]{ 4, 0 }, new Object[]{ 5, 7 } ) );
