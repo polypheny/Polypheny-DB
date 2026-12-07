@@ -34,6 +34,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.convert.ConverterRule;
 import org.polypheny.db.algebra.logical.relational.LogicalBatchLookupJoin;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
+import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.AlgTraitSet;
 import org.polypheny.db.plan.Convention;
@@ -56,7 +57,7 @@ public final class EnumerableBatchLookupJoin extends LogicalBatchLookupJoin impl
 
 
     private EnumerableBatchLookupJoin( AlgTraitSet traits, LogicalBatchLookupJoin lookup, List<AlgNode> inputs ) {
-        super( traits, inputs.get( 0 ), lookup.target, lookup.leftKey, lookup.rightKey, lookup.rightOrdinals, lookup.rightNames );
+        super( traits, inputs.get( 0 ), lookup.target, lookup.leftKey, lookup.rightKey, lookup.rightOrdinals, lookup.rightNames, lookup.scanThreshold );
     }
 
 
@@ -77,11 +78,20 @@ public final class EnumerableBatchLookupJoin extends LogicalBatchLookupJoin impl
         BlockBuilder builder = new BlockBuilder();
         Result candidates = implementor.visitChild( this, 0, (EnumerableAlg) input, Prefer.ARRAY );
         Expression leftRows = builder.append( "candidates", candidates.block() );
-        // The lookup target is only accessed by the bound key requests inside the enumerator.
-        Expression lookup = Expressions.convert_( target.asExpression(), BatchedKeyLookup.class );
         Expression ordinals = Expressions.newArrayInit( Integer.class, rightOrdinals.stream().map( Expressions::constant ).toList() );
-        builder.add( Expressions.return_( null, Expressions.call( EnumerableBatchLookupJoin.class, "reconstruct", leftRows, DataContext.ROOT,
-                lookup, Expressions.constant( leftKey ), Expressions.constant( rightKey ), ordinals ) ) );
+        Expression execution;
+        if ( scanThreshold < 0 ) {
+            Expression lookup = Expressions.convert_( target.asExpression(), BatchedKeyLookup.class );
+            execution = Expressions.call( EnumerableBatchLookupJoin.class, "reconstruct", leftRows, DataContext.ROOT,
+                    lookup, Expressions.constant( leftKey ), Expressions.constant( rightKey ), ordinals );
+        } else {
+            Expression lookup = Expressions.convert_( target.asExpression(), BatchedKeyLookup.Scannable.class );
+            long partition = Catalog.getInstance().getAdapterCatalog( target.adapterId ).orElseThrow().getAlloc( target.allocationId ).partitionId;
+            execution = Expressions.call( EnumerableBatchLookupJoin.class, "reconstructAdaptive", leftRows, DataContext.ROOT,
+                    lookup, Expressions.constant( leftKey ), Expressions.constant( rightKey ), ordinals, Expressions.constant( scanThreshold ),
+                    Expressions.constant( target.adapterId ), Expressions.constant( target.allocationId ), Expressions.constant( partition ) );
+        }
+        builder.add( Expressions.return_( null, execution ) );
         return implementor.result( PhysTypeImpl.of( implementor.getTypeFactory(), getTupleType(), JavaTupleFormat.ARRAY ), builder.toBlock() );
     }
 
@@ -99,7 +109,21 @@ public final class EnumerableBatchLookupJoin extends LogicalBatchLookupJoin impl
     }
 
 
-    private static final class LookupEnumerator implements Enumerator<PolyValue[]> {
+    /** Delays access to the payload allocation until the partition's local decision is known. */
+    public static Enumerable<PolyValue[]> reconstructAdaptive( Enumerable<PolyValue[]> candidates, DataContext context, BatchedKeyLookup.Scannable target,
+            int leftKey, int rightKey, Integer[] ordinals, int threshold, long adapterId, long allocationId, long partitionId ) {
+        return new AdaptiveFragmentEnumerable( candidates, context, target, leftKey, rightKey, List.of( ordinals ), threshold, adapterId, allocationId, partitionId );
+    }
+
+
+    static PolyValue[] joinRows( PolyValue[] left, PolyValue[] right ) {
+        PolyValue[] joined = Arrays.copyOf( left, left.length + right.length );
+        System.arraycopy( right, 0, joined, left.length, right.length );
+        return joined;
+    }
+
+
+    static final class LookupEnumerator implements Enumerator<PolyValue[]> {
 
         private final Enumerator<PolyValue[]> source;
         private final DataContext context;
@@ -113,7 +137,7 @@ public final class EnumerableBatchLookupJoin extends LogicalBatchLookupJoin impl
         private boolean closed;
 
 
-        private LookupEnumerator( Enumerator<PolyValue[]> source, DataContext context, BatchedKeyLookup target, int leftKey, int rightKey, List<Integer> columns ) {
+        LookupEnumerator( Enumerator<PolyValue[]> source, DataContext context, BatchedKeyLookup target, int leftKey, int rightKey, List<Integer> columns ) {
             this.source = source;
             this.context = context;
             this.target = target;
@@ -178,9 +202,7 @@ public final class EnumerableBatchLookupJoin extends LogicalBatchLookupJoin impl
             for ( PolyValue[] left : batch ) {
                 PolyValue[] right = byKey.get( left[leftKey] );
                 if ( right != null ) {
-                    PolyValue[] joined = Arrays.copyOf( left, left.length + right.length );
-                    System.arraycopy( right, 0, joined, left.length, right.length );
-                    output.add( joined );
+                    output.add( joinRows( left, right ) );
                 }
             }
         }

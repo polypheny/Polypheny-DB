@@ -51,6 +51,9 @@ public enum Hook {
     /** A completed parameterized JDBC fragment lookup; carries a BatchedKeyLookup.Batch. */
     BATCH_KEY_LOOKUP,
 
+    /** Carries the BatchedKeyLookup.Decision for one adaptive reconstruction branch. */
+    FRAGMENT_RECONSTRUCTION,
+
     /**
      * Called to get the current time. Use this to return a predictable time in tests.
      */
@@ -87,6 +90,9 @@ public enum Hook {
      * The query might be a SQL string (for the JDBC adapter), a list of Mongo pipeline expressions (for the MongoDB adapter), et cetera.
      */
     QUERY_PLAN,
+
+    /** Called with the SQL string just before a JDBC request starts. */
+    JDBC_QUERY_START,
 
     /** Called on closing an observed JDBC cursor with the executed SQL and the number of rows read from it. */
     JDBC_RESULT_SET;

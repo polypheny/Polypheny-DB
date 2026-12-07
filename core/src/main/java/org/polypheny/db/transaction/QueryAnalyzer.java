@@ -30,6 +30,7 @@ import java.util.function.Consumer;
 import javax.annotation.Nullable;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.polypheny.db.adapter.BatchedKeyLookup.Decision;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
 import org.polypheny.db.catalog.entity.logical.LogicalGraph;
@@ -153,17 +154,21 @@ public class QueryAnalyzer {
     }
 
 
-    private void registerQueryPlan( Statement statement, PlanType planType, String jsonPolyAlg, @Nullable String textualPolyAlg ) {
-        String title = planType.getDisplayName() + " Query Plan";
-        InformationPage page = new InformationPage( title )
+    private InformationPage addPlanPage( Statement statement, PlanType planType ) {
+        InformationPage page = new InformationPage( planType.getDisplayName() + " Query Plan" )
                 .setStmtLabel( statement.getIndex() )
                 .fullWidth();
-        InformationGroup group = new InformationGroup( page, title );
+        manager.addPage( page );
+        return page;
+    }
+
+
+    private void registerQueryPlan( InformationPage page, PlanType planType, String jsonPolyAlg, @Nullable String textualPolyAlg ) {
+        InformationGroup group = new InformationGroup( page, planType.getDisplayName() + " Query Plan" );
         InformationPolyAlg infoPolyAlg = new InformationPolyAlg( group, jsonPolyAlg, planType );
         if ( textualPolyAlg != null ) {
             infoPolyAlg.setTextualPolyAlg( textualPolyAlg );
         }
-        manager.addPage( page );
         manager.addGroup( group );
         manager.registerInformation( infoPolyAlg );
     }
@@ -342,6 +347,8 @@ public class QueryAnalyzer {
         private final Map<String, InformationDuration> durations = new HashMap<>();
 
         private InformationPage routingPage;
+        private InformationPage physicalPlanPage;
+        private InformationTable fragmentDecisions;
 
 
         public StatementAnalyzer( QueryAnalyzer analyzer, Statement statement ) {
@@ -360,8 +367,29 @@ public class QueryAnalyzer {
         }
 
 
-        public void registerQueryPlan( PlanType planType, String jsonPolyAlg, @Nullable String textualPolyAlg ) {
-            analyzer.registerQueryPlan( statement, planType, jsonPolyAlg, textualPolyAlg );
+        // The physical plan is published asynchronously. Either it or an executing branch can arrive first.
+        private InformationPage physicalPlanPage() {
+            if ( physicalPlanPage == null ) {
+                physicalPlanPage = analyzer.addPlanPage( statement, PlanType.PHYSICAL );
+            }
+            return physicalPlanPage;
+        }
+
+
+        public synchronized void registerQueryPlan( PlanType planType, String jsonPolyAlg, @Nullable String textualPolyAlg ) {
+            InformationPage page = planType == PlanType.PHYSICAL ? physicalPlanPage() : analyzer.addPlanPage( statement, planType );
+            analyzer.registerQueryPlan( page, planType, jsonPolyAlg, textualPolyAlg );
+        }
+
+
+        public synchronized void registerFragmentDecision( Decision decision ) {
+            if ( fragmentDecisions == null ) {
+                InformationGroup group = new InformationGroup( physicalPlanPage(), "Adaptive fragment accesses" );
+                fragmentDecisions = new InformationTable( group, List.of( "Partition", "Adapter", "Allocation", "Scan threshold", "Buffered candidates", "Access" ) );
+                analyzer.manager.addGroup( group );
+                analyzer.manager.registerInformation( fragmentDecisions );
+            }
+            fragmentDecisions.addRow( decision.partitionId(), decision.adapterId(), decision.allocationId(), decision.threshold(), decision.bufferedRows(), decision.access() );
         }
 
 

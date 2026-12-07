@@ -17,6 +17,7 @@
 package org.polypheny.db.adapter;
 
 import java.util.List;
+import org.apache.calcite.linq4j.Enumerable;
 import org.polypheny.db.type.entity.PolyValue;
 
 
@@ -24,6 +25,26 @@ import org.polypheny.db.type.entity.PolyValue;
 public interface BatchedKeyLookup {
 
     int BATCH_SIZE = 64;
+    int MAX_SCAN_THRESHOLD = 4096;
+
+    /** An allocation supporting the same projected rows through either key lookup or one sequential scan. */
+    interface Scannable extends BatchedKeyLookup {
+
+        Enumerable<PolyValue[]> scanFragment( DataContext context, List<Integer> ordinals );
+
+    }
+
+
+    enum Access {
+        EMPTY, BATCHED, SCAN
+    }
+
+
+    /** Observed before the first payload request. For SCAN, bufferedRows is a lower bound. */
+    record Decision( long adapterId, long allocationId, long partitionId, int threshold, int bufferedRows, Access access ) {
+
+    }
+
 
     /** rightKey identifies the key in the projected result, ordinals identify physical table columns. */
     boolean supportsKeyLookup( List<Integer> ordinals, int rightKey );

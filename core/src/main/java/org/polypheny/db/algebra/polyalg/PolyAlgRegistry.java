@@ -98,6 +98,7 @@ import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.Parameter;
 import org.polypheny.db.algebra.polyalg.PolyAlgDeclaration.SimpleType;
 import org.polypheny.db.algebra.polyalg.arguments.BooleanArg;
 import org.polypheny.db.algebra.polyalg.arguments.EnumArg;
+import org.polypheny.db.algebra.polyalg.arguments.IntArg;
 import org.polypheny.db.algebra.polyalg.arguments.ListArg;
 import org.polypheny.db.algebra.polyalg.arguments.RexArg;
 import org.polypheny.db.algebra.polyalg.arguments.StringArg;
@@ -189,6 +190,7 @@ public class PolyAlgRegistry {
                 .param( Parameter.builder().name( "rightKey" ).type( ParamType.INTEGER ).build() )
                 .param( Parameter.builder().name( "rightOrdinals" ).type( ParamType.INTEGER ).multiValued( 1 ).build() )
                 .param( Parameter.builder().name( "rightNames" ).tag( ParamTag.QUOTED_STRING ).type( ParamType.STRING ).multiValued( 1 ).build() )
+                .param( Parameter.builder().name( "scanThreshold" ).type( ParamType.INTEGER ).defaultValue( new IntArg( -1 ) ).build() )
                 .build() );
         declarations.put( LogicalRelJoin.class, PolyAlgDeclaration.builder()
                 .creator( LogicalRelJoin::create ).model( DataModel.RELATIONAL )

@@ -168,7 +168,7 @@ public enum RuntimeConfig {
 
     CROSS_MODEL_LATE_RECONSTRUCTION(
             "runtime/crossModelLateReconstruction",
-            "Choose when a scalar Cypher match filters vertically fragmented tables and whether to fetch matching keys in batches.",
+            "Choose when a scalar Cypher match filters vertically fragmented tables and whether to scan, fetch matching keys in batches, or choose per partition at execution.",
             LateReconstruction.OFF,
             ConfigType.ENUM,
             "planningGroup" ),
@@ -790,7 +790,8 @@ public enum RuntimeConfig {
     public enum LateReconstruction {
         OFF,
         FILTER_ONLY,
-        BATCHED
+        BATCHED,
+        AUTO
     }
 
 

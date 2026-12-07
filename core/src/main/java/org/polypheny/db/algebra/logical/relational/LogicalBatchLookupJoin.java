@@ -49,17 +49,23 @@ public class LogicalBatchLookupJoin extends SingleAlg implements RelAlg {
     public final PhysicalTable target;
     public final int leftKey;
     public final int rightKey;
+    // -1 preserves the fixed lookup operator and its existing PolyAlgebra representation.
+    public final int scanThreshold;
     public final List<Integer> rightOrdinals;
     public final List<String> rightNames;
 
 
-    protected LogicalBatchLookupJoin( AlgTraitSet traits, AlgNode left, PhysicalTable target, int leftKey, int rightKey, List<Integer> rightOrdinals, List<String> rightNames ) {
+    protected LogicalBatchLookupJoin( AlgTraitSet traits, AlgNode left, PhysicalTable target, int leftKey, int rightKey, List<Integer> rightOrdinals, List<String> rightNames, int scanThreshold ) {
         super( left.getCluster(), traits, left );
         if ( !(target instanceof BatchedKeyLookup lookup) || !lookup.supportsKeyLookup( rightOrdinals, rightKey )
                 || leftKey < 0 || leftKey >= left.getTupleType().getFieldCount() || rightNames.size() != rightOrdinals.size()
                 || left.getTupleType().getFields().get( leftKey ).getType().getPolyType() != target.columns.get( rightOrdinals.get( rightKey ) ).type ) {
             throw new IllegalArgumentException( "Invalid fragment lookup key or projection" );
         }
+        if ( scanThreshold < -1 || scanThreshold > BatchedKeyLookup.MAX_SCAN_THRESHOLD || (scanThreshold >= 0 && !(target instanceof BatchedKeyLookup.Scannable)) ) {
+            throw new IllegalArgumentException( "Unsupported adaptive fragment scan or threshold" );
+        }
+        this.scanThreshold = scanThreshold;
         this.target = target;
         this.leftKey = leftKey;
         this.rightKey = rightKey;
@@ -69,7 +75,15 @@ public class LogicalBatchLookupJoin extends SingleAlg implements RelAlg {
 
 
     public static LogicalBatchLookupJoin create( AlgNode left, AlgNode right, PhysicalTable target, int leftKey, int rightKey, List<Integer> rightOrdinals ) {
-        return new LogicalBatchLookupJoin( left.getCluster().traitSetOf( Convention.NONE ).replace( ModelTrait.RELATIONAL ), left, target, leftKey, rightKey, rightOrdinals, right.getTupleType().getFieldNames() );
+        return new LogicalBatchLookupJoin( left.getCluster().traitSetOf( Convention.NONE ).replace( ModelTrait.RELATIONAL ), left, target, leftKey, rightKey, rightOrdinals, right.getTupleType().getFieldNames(), -1 );
+    }
+
+
+    public static LogicalBatchLookupJoin createAdaptive( AlgNode left, AlgNode right, PhysicalTable target, int leftKey, int rightKey, List<Integer> rightOrdinals, int threshold ) {
+        if ( threshold < 0 ) {
+            throw new IllegalArgumentException( "Adaptive threshold must be nonnegative" );
+        }
+        return new LogicalBatchLookupJoin( left.getCluster().traitSetOf( Convention.NONE ).replace( ModelTrait.RELATIONAL ), left, target, leftKey, rightKey, rightOrdinals, right.getTupleType().getFieldNames(), threshold );
     }
 
 
@@ -84,13 +98,14 @@ public class LogicalBatchLookupJoin extends SingleAlg implements RelAlg {
         }
         return new LogicalBatchLookupJoin( cluster.traitSetOf( Convention.NONE ).replace( ModelTrait.RELATIONAL ), inputs.get( 0 ), entity.unwrapOrThrow( PhysicalTable.class ),
                 args.getArg( "leftKey", IntArg.class ).getArg(), args.getArg( "rightKey", IntArg.class ).getArg(),
-                args.getListArg( "rightOrdinals", IntArg.class ).map( IntArg::getArg ), args.getListArg( "rightNames", StringArg.class ).map( StringArg::getArg ) );
+                args.getListArg( "rightOrdinals", IntArg.class ).map( IntArg::getArg ), args.getListArg( "rightNames", StringArg.class ).map( StringArg::getArg ),
+                args.getArg( "scanThreshold", IntArg.class ).getArg() );
     }
 
 
     @Override
     public AlgNode copy( AlgTraitSet traits, List<AlgNode> inputs ) {
-        return new LogicalBatchLookupJoin( traits, inputs.get( 0 ), target, leftKey, rightKey, rightOrdinals, rightNames );
+        return new LogicalBatchLookupJoin( traits, inputs.get( 0 ), target, leftKey, rightKey, rightOrdinals, rightNames, scanThreshold );
     }
 
 
@@ -136,7 +151,8 @@ public class LogicalBatchLookupJoin extends SingleAlg implements RelAlg {
     @Override
     public AlgWriter explainTerms( AlgWriter writer ) {
         return super.explainTerms( writer ).item( "target", target.id ).item( "adapter", target.adapterId )
-                .item( "leftKey", leftKey ).item( "rightKey", rightKey ).item( "rightOrdinals", rightOrdinals ).item( "rightNames", rightNames );
+                .item( "leftKey", leftKey ).item( "rightKey", rightKey ).item( "rightOrdinals", rightOrdinals ).item( "rightNames", rightNames )
+                .itemIf( "scanThreshold", scanThreshold, scanThreshold >= 0 );
     }
 
 
@@ -146,7 +162,7 @@ public class LogicalBatchLookupJoin extends SingleAlg implements RelAlg {
                 .put( "target", new EntityArg( getEntity(), Catalog.snapshot(), DataModel.RELATIONAL ) )
                 .put( "leftKey", new IntArg( leftKey ) ).put( "rightKey", new IntArg( rightKey ) )
                 .put( "rightOrdinals", new ListArg<>( rightOrdinals, IntArg::new ) )
-                .put( "rightNames", new ListArg<>( rightNames, StringArg::quoted ) );
+                .put( "rightNames", new ListArg<>( rightNames, StringArg::quoted ) ).put( "scanThreshold", new IntArg( scanThreshold ) );
     }
 
 }
