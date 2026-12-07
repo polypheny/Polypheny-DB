@@ -191,7 +191,12 @@ public class Condition {
                 return false;
             }
         } else if ( parameterValues.size() == 2 ) {
-            comparison = value.compareTo( parameterValues.get( 1 ) );
+            PolyValue right = parameterValues.get( 1 );
+            if ( value == null || value.isNull() || right == null || right.isNull() ) {
+                // SQL comparisons with NULL are UNKNOWN and do not select the row.
+                return false;
+            }
+            comparison = value.compareTo( right );
         } else {
             throw new GenericRuntimeException( "Unsupported number of values in condition: " + values.size() );
         }
