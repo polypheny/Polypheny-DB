@@ -88,6 +88,10 @@ public class AggregateProjectMergeRule extends AlgOptRule {
 
 
     public static AlgNode apply( AlgOptRuleCall call, Aggregate aggregate, Project project ) {
+        // Removing the projection must not attach a native aggregate to another execution convention.
+        if ( aggregate.getConvention() != project.getInput().getConvention() ) {
+            return null;
+        }
         // Find all fields which we need to be straightforward field projections.
         final Set<Integer> interestingFields = new TreeSet<>( aggregate.getGroupSet().asList() );
         for ( AggregateCall aggregateCall : aggregate.getAggCallList() ) {

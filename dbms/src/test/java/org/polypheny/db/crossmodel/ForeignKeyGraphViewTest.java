@@ -19,6 +19,7 @@ package org.polypheny.db.crossmodel;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -31,7 +32,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.polypheny.db.TestHelper;
+import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.enumerable.EnumerableJoin;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.config.RuntimeConfig;
 import org.polypheny.db.information.InformationPolyAlg.PlanType;
@@ -295,7 +300,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 connection.commit();
                 String join = "SELECT p.id,b.id FROM fkgraphtext.purchases p JOIN fkgraphtext.buyers b ON p.code=b.code AND p.region=b.region";
                 String query = "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id";
-                var expected = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ), List.of( 18, 2 ) );
+                var expected = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 12, 1 ), List.of( 13, 2 ), List.of( 18, 2 ) );
                 assertEquals( expected, idPairs( sql, join ) );
                 assertEquals( expected, cypher( schema, query ).integerRows() );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD PLACEMENT ON STORE " + second );
@@ -303,7 +308,8 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases ADD INDEX idx_key ON (code,region) ON STORE " + second );
                 connection.commit();
                 assertEquals( expected, idPairs( sql, join ) );
-                assertEquals( expected, cypher( schema, query ).integerRows() );
+                assertEquals( expected, replay( cypher( schema, query ) ).integerRows() );
+                assertEquals( expected, replay( executeQuery( schema, "sql", join ) ).integerRows() );
                 assertThrows( SQLException.class, () -> sql.executeUpdate( "ALTER TABLE fkgraphtext.buyers DROP CONSTRAINT uq_buyer" ) );
                 assertEquals( expected, cypher( schema, query ).integerRows() );
                 sql.executeUpdate( "ALTER TABLE fkgraphtext.purchases DROP CONSTRAINT buyer" );
@@ -330,25 +336,119 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
     }
 
 
-    @Test
-    void exactTextForeignKeysMatchSqlOnTheDefaultStore() {
+    @ParameterizedTest
+    @ValueSource(strings = { "CASE SENSITIVE", "CASE INSENSITIVE" })
+    void textForeignKeysFollowDeclaredCollationAcrossPlacements( String collation ) {
         String schema = "fkgraphadapter";
+        String destination = "fkgraphadaptersecond";
+        boolean caseSensitive = collation.equals( "CASE SENSITIVE" );
         executeStatements( ( sql, connection ) -> {
+            TestHelper.addHsqldb( destination, sql );
             sql.executeUpdate( "CREATE SCHEMA " + schema );
             try {
-                sql.executeUpdate( "CREATE TABLE fkgraphadapter.buyers (id INTEGER PRIMARY KEY, region INTEGER NOT NULL, code VARCHAR(16) NOT NULL COLLATE CASE INSENSITIVE)" );
-                sql.executeUpdate( "CREATE TABLE fkgraphadapter.purchases (id INTEGER PRIMARY KEY, region INTEGER, code VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                // hsqldb is the registered name of the selected bootstrap store in every adapter job.
+                sql.executeUpdate( "CREATE TABLE fkgraphadapter.buyers (id INTEGER PRIMARY KEY, region INTEGER NOT NULL, code VARCHAR(16) NOT NULL COLLATE " + collation + ") ON STORE hsqldb" );
+                sql.executeUpdate( "CREATE TABLE fkgraphadapter.purchases (id INTEGER PRIMARY KEY, region INTEGER, code VARCHAR(16) COLLATE " + collation + ") ON STORE hsqldb" );
                 sql.executeUpdate( "INSERT INTO fkgraphadapter.buyers VALUES (1,7,'Alice'),(2,7,'Bob')" );
-                sql.executeUpdate( "INSERT INTO fkgraphadapter.purchases VALUES (11,7,'Alice'),(12,7,'alice'),(13,7,'Bob'),(14,7,NULL),(15,7,'Bob '),(16,8,'Bob')" );
+                sql.executeUpdate( "INSERT INTO fkgraphadapter.purchases VALUES (11,7,'Alice'),(12,7,'alice'),(13,7,'Bob'),(14,7,NULL),(15,7,'Bob '),(16,8,'Bob'),(17,NULL,'Alice')" );
                 sql.executeUpdate( "ALTER TABLE fkgraphadapter.buyers ADD CONSTRAINT uq_buyer UNIQUE (region,code)" );
                 sql.executeUpdate( "ALTER TABLE fkgraphadapter.purchases ADD CONSTRAINT buyer FOREIGN KEY (code,region) REFERENCES fkgraphadapter.buyers(code,region)" );
                 connection.commit();
+                assertTextKeyComparisons( sql, schema, caseSensitive, "co-located" );
 
-                var expected = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ) );
-                assertEquals( expected, idPairs( sql, "SELECT p.id,b.id FROM fkgraphadapter.purchases p JOIN fkgraphadapter.buyers b ON p.code=b.code AND p.region=b.region" ) );
-                assertEquals( expected, cypher( schema, "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id" ).integerRows() );
+                sql.executeUpdate( "ALTER TABLE fkgraphadapter.purchases ADD PLACEMENT ON STORE " + destination );
+                sql.executeUpdate( "ALTER TABLE fkgraphadapter.purchases DROP PLACEMENT ON STORE hsqldb" );
+                connection.commit();
+                assertTextKeyComparisons( sql, schema, caseSensitive, "separate" );
             } finally {
                 sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphadapter.purchases" );
+                sql.executeUpdate( "DROP SCHEMA " + schema );
+                TestHelper.dropAdapter( destination, sql );
+            }
+        } );
+    }
+
+
+    private static void assertTextKeyComparisons( Statement sql, String schema, boolean caseSensitive, String layout ) {
+        String from = " FROM " + schema + ".purchases p JOIN " + schema + ".buyers b ON ";
+        String keys = "p.code=b.code AND p.region=b.region";
+        String join = "SELECT p.id,b.id" + from + keys;
+        String derived = "SELECT p.id,b.id FROM (SELECT id,region,CAST(code AS VARCHAR(24)) AS buyer_code FROM " + schema + ".purchases) p,"
+                + " (SELECT id,region,code AS customer_code FROM " + schema + ".buyers) b WHERE b.customer_code=p.buyer_code AND b.region=p.region";
+        String projected = "SELECT p.code,b.code,p.code=b.code" + from + keys + " WHERE p.id=12";
+        String pure = "SELECT p.id,b.id" + from + "p.code=b.code WHERE p.region=7";
+        String traversal = "MATCH (p:purchases)-[:buyer]->(b:buyers) RETURN p.id,b.id";
+        var expected = caseSensitive
+                ? ImmutableMultiset.of( List.of( 11, 1 ), List.of( 13, 2 ) )
+                : ImmutableMultiset.of( List.of( 11, 1 ), List.of( 12, 1 ), List.of( 13, 2 ) );
+        var filtered = caseSensitive ? ImmutableMultiset.of() : ImmutableMultiset.of( List.of( 12, 1 ) );
+        var filterOnBuyer = caseSensitive ? ImmutableMultiset.of() : ImmutableMultiset.of( List.of( 11, 1 ), List.of( 12, 1 ) );
+        List<Object[]> caseVariant = caseSensitive ? List.of() : List.<Object[]>of( new Object[]{ "alice", "Alice", true } );
+        assertAll( layout,
+                () -> assertEquals( expected, idPairs( sql, join ) ),
+                () -> assertEquals( filtered, idPairs( sql, join + " WHERE p.id=12 AND p.code='alice'" ) ),
+                () -> assertEquals( filterOnBuyer, idPairs( sql, join + " WHERE b.code='alice'" ) ),
+                () -> assertTextHashJoin( schema, derived, 2, caseSensitive, expected ),
+                () -> assertTextHashJoin( schema, pure, 1, caseSensitive, expected ),
+                () -> assertEquals( expected, idPairs( sql, "SELECT p.id,b.id" + from + "p.code IS NOT DISTINCT FROM b.code AND p.region=b.region" ) ),
+                () -> TestHelper.checkResultSet( sql.executeQuery( projected ), caseVariant ),
+                () -> assertEquals( expected, cypher( schema, traversal ).integerRows() ) );
+    }
+
+
+    private static void assertTextHashJoin( String schema, String sql, int keyCount, boolean caseSensitive, ImmutableMultiset<List<Integer>> expected ) {
+        Result result = executeQuery( schema, "sql", sql );
+        assertEquals( expected, result.integerRows() );
+        AlgNode node = result.physical;
+        while ( node.getInputs().size() == 1 ) {
+            node = node.getInput( 0 );
+        }
+        var join = assertInstanceOf( EnumerableJoin.class, node, result.plan );
+        assertEquals( keyCount, join.leftKeys.size(), result.plan );
+        assertEquals( keyCount, join.rightKeys.size(), result.plan );
+        for ( AlgNode input : join.getInputs() ) {
+            assertEquals( !caseSensitive, input.buildPolyAlgebra( "" ).contains( "CASE_INSENSITIVE_KEY(" ), result.plan );
+        }
+    }
+
+
+    @Test
+    void mixedTextKeyCollationsRequireAgreementInBothDirections() {
+        String schema = "fkgraphmixed";
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkgraphmixed.buyers (id INTEGER PRIMARY KEY, cs VARCHAR(16) NOT NULL COLLATE CASE SENSITIVE,"
+                        + " ci VARCHAR(16) NOT NULL COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkgraphmixed.purchases (id INTEGER PRIMARY KEY, cs VARCHAR(16) COLLATE CASE SENSITIVE,"
+                        + " ci VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "INSERT INTO fkgraphmixed.buyers VALUES (1,'Alice','Alice')" );
+                sql.executeUpdate( "INSERT INTO fkgraphmixed.purchases VALUES (11,'Alice','Alice'),(12,'alice','alice'),(13,'Alice ','Alice '),(14,NULL,NULL),(15,'Alice','alice'),(16,'alice','Alice')" );
+                sql.executeUpdate( "ALTER TABLE fkgraphmixed.buyers ADD CONSTRAINT uq_cs UNIQUE (cs)" );
+                sql.executeUpdate( "ALTER TABLE fkgraphmixed.buyers ADD CONSTRAINT uq_ci UNIQUE (ci)" );
+                sql.executeUpdate( "ALTER TABLE fkgraphmixed.buyers ADD CONSTRAINT uq_pair UNIQUE (cs,ci)" );
+                sql.executeUpdate( "ALTER TABLE fkgraphmixed.purchases ADD CONSTRAINT sensitive_target FOREIGN KEY (ci) REFERENCES fkgraphmixed.buyers(cs)" );
+                sql.executeUpdate( "ALTER TABLE fkgraphmixed.purchases ADD CONSTRAINT insensitive_target FOREIGN KEY (cs) REFERENCES fkgraphmixed.buyers(ci)" );
+                sql.executeUpdate( "ALTER TABLE fkgraphmixed.purchases ADD CONSTRAINT per_component FOREIGN KEY (cs,ci) REFERENCES fkgraphmixed.buyers(cs,ci)" );
+                connection.commit();
+                var exactCs = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 15, 1 ) );
+                var exactCi = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 16, 1 ) );
+                String join = "SELECT p.id,b.id FROM fkgraphmixed.purchases p JOIN fkgraphmixed.buyers b ON ";
+                for ( String comparison : List.of( "p.cs=b.ci", "b.ci=p.cs", "p.cs=b.cs AND p.ci=b.ci" ) ) {
+                    assertEquals( exactCs, idPairs( sql, join + comparison ), comparison );
+                }
+                for ( String comparison : List.of( "p.ci=b.cs", "b.cs=p.ci" ) ) {
+                    assertEquals( exactCi, idPairs( sql, join + comparison ), comparison );
+                }
+                String correlated = "SELECT b.id,b.id FROM (SELECT id,cs AS tag FROM fkgraphmixed.buyers) b "
+                        + "WHERE EXISTS (SELECT 1 FROM (SELECT ci AS tag FROM fkgraphmixed.purchases WHERE id=12) p WHERE p.tag=b.tag)";
+                assertTrue( idPairs( sql, correlated ).isEmpty(), "The outer alias retains its case-sensitive declaration" );
+                for ( String edge : List.of( "insensitive_target", "per_component" ) ) {
+                    assertEquals( exactCs, cypher( schema, "MATCH (p:purchases)-[:" + edge + "]->(b:buyers) RETURN p.id,b.id" ).integerRows(), edge );
+                }
+                assertEquals( exactCi, cypher( schema, "MATCH (p:purchases)-[:sensitive_target]->(b:buyers) RETURN p.id,b.id" ).integerRows() );
+            } finally {
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkgraphmixed.purchases" );
                 sql.executeUpdate( "DROP SCHEMA " + schema );
             }
         } );
@@ -447,7 +547,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
     }
 
 
-    private record Result( List<List<PolyValue>> rows, String plan ) {
+    private record Result( List<List<PolyValue>> rows, String plan, AlgNode physical ) {
 
         ImmutableMultiset<List<Integer>> integerRows() {
             return rows.stream().map( row -> row.stream().map( value -> value.asNumber().IntValue() ).toList() )
@@ -470,7 +570,7 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
             var physical = statement.getQueryProcessor().prepareQuery( root, true, true, false );
             var rows = physical.execute( statement, -1 ).getAllRowsAndClose();
             tx.commit();
-            return new Result( rows, original.plan );
+            return new Result( rows, original.plan, root.alg );
         } finally {
             if ( tx.isActive() ) {
                 tx.rollback( "Replay did not complete" );
@@ -494,15 +594,132 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
     }
 
 
+    @Test
+    void changesToDeclaredCollationsRebindSqlAndCypherKeys() {
+        String schema = "fkcollationchange";
+        String sqlJoin = "SELECT c.id,p.id FROM fkcollationchange.children c JOIN fkcollationchange.parents p ON c.code=p.code";
+        String traversal = "MATCH (c:children)-[:buyer]->(p:parents) RETURN c.id,p.id";
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkcollationchange.parents (id INTEGER PRIMARY KEY, code VARCHAR(16) NOT NULL COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkcollationchange.children (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "INSERT INTO fkcollationchange.parents VALUES (1,'Alice')" );
+                sql.executeUpdate( "INSERT INTO fkcollationchange.children VALUES (11,'Alice'),(12,'alice')" );
+                sql.executeUpdate( "ALTER TABLE fkcollationchange.parents ADD CONSTRAINT uq_code UNIQUE (code)" );
+                sql.executeUpdate( "ALTER TABLE fkcollationchange.children ADD CONSTRAINT buyer FOREIGN KEY (code) REFERENCES fkcollationchange.parents(code)" );
+                connection.commit();
+
+                var folded = ImmutableMultiset.of( List.of( 11, 1 ), List.of( 12, 1 ) );
+                var exact = ImmutableMultiset.of( List.of( 11, 1 ) );
+                assertEquals( folded, idPairs( sql, sqlJoin ) );
+                assertEquals( folded, cypher( schema, traversal ).integerRows() );
+                for ( String mode : List.of( "CASE SENSITIVE", "CASE INSENSITIVE" ) ) {
+                    for ( String table : List.of( "children", "parents" ) ) {
+                        sql.executeUpdate( "ALTER TABLE " + schema + "." + table + " MODIFY COLUMN code SET COLLATION " + mode );
+                    }
+                    connection.commit();
+                    var expected = mode.equals( "CASE SENSITIVE" ) ? exact : folded;
+                    assertEquals( expected, idPairs( sql, sqlJoin ), mode );
+                    assertEquals( expected, cypher( schema, traversal ).integerRows(), mode );
+                }
+            } finally {
+                sql.executeUpdate( "DROP TABLE IF EXISTS fkcollationchange.children" );
+                sql.executeUpdate( "DROP SCHEMA " + schema );
+            }
+        } );
+    }
+
+
+    @Test
+    void joinPreservesTheDeclaredCollationOfMultiOriginUnionColumns() {
+        String schema = "fkcollationunion";
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA " + schema );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkcollationunion.purchases (pid INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkcollationunion.buyers (bid INTEGER PRIMARY KEY, code VARCHAR(24) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "INSERT INTO fkcollationunion.purchases VALUES (11,'Alice'),(12,'alice')" );
+                sql.executeUpdate( "INSERT INTO fkcollationunion.buyers VALUES (1,'Alice'),(2,'Bob')" );
+                connection.commit();
+                // Each union derives its code column from both catalog columns.
+                String query = "SELECT p.pid,b.bid FROM "
+                        + "(SELECT pid,code FROM fkcollationunion.purchases UNION ALL SELECT bid,code FROM fkcollationunion.buyers WHERE bid>1) p "
+                        + "JOIN (SELECT bid,code FROM fkcollationunion.buyers UNION ALL SELECT pid,code FROM fkcollationunion.purchases WHERE pid=11) b "
+                        + "ON p.code=b.code";
+                assertEquals( ImmutableMultiset.of( List.of( 11, 1 ), List.of( 11, 11 ), List.of( 12, 1 ), List.of( 12, 11 ), List.of( 2, 2 ) ), idPairs( sql, query ) );
+            } finally {
+                sql.executeUpdate( "DROP SCHEMA " + schema );
+            }
+        } );
+    }
+
+
+    @Test
+    void correlatedAliasesKeepTheOuterKeyCollationInEitherFromPosition() {
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA fkcorrelated" );
+            try {
+                sql.executeUpdate( "CREATE TABLE fkcorrelated.purchases (pid INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkcorrelated.buyers (bid INTEGER PRIMARY KEY, code VARCHAR(24) COLLATE CASE INSENSITIVE)" );
+                sql.executeUpdate( "CREATE TABLE fkcorrelated.sellers (sid INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE SENSITIVE)" );
+                sql.executeUpdate( "INSERT INTO fkcorrelated.purchases VALUES (11,'Alice'),(12,'alice')" );
+                sql.executeUpdate( "INSERT INTO fkcorrelated.buyers VALUES (1,'Alice')" );
+                sql.executeUpdate( "INSERT INTO fkcorrelated.sellers VALUES (1,'Alice')" );
+                connection.commit();
+                String seller = "(SELECT sid,code AS tag FROM fkcorrelated.sellers) q";
+                String probe = " WHERE EXISTS (SELECT 1 FROM (SELECT code AS tag FROM fkcorrelated.purchases WHERE pid=12) p WHERE p.tag=q.tag)";
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT sid FROM " + seller + probe ), List.of() );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT q.sid FROM (SELECT bid FROM fkcorrelated.buyers WHERE bid=1) f CROSS JOIN " + seller + probe ), List.of() );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT pid FROM (SELECT pid,code AS tag FROM fkcorrelated.purchases WHERE pid=12) q "
+                        + "WHERE EXISTS (SELECT 1 FROM (SELECT code AS tag FROM fkcorrelated.sellers) s WHERE s.tag=q.tag)" ), List.of() );
+                TestHelper.checkResultSet( sql.executeQuery( "SELECT bid FROM (SELECT bid,code AS tag FROM fkcorrelated.buyers) q" + probe ), List.<Object[]>of( new Object[]{ 1 } ) );
+            } finally {
+                sql.executeUpdate( "DROP SCHEMA fkcorrelated" );
+            }
+        } );
+    }
+
+
+    @Test
+    void identicallyShapedTablesRetainTheirOwnDeclaredCollations() {
+        executeStatements( ( sql, connection ) -> {
+            sql.executeUpdate( "CREATE SCHEMA fkcollationshape" );
+            try {
+                for ( String mode : List.of( "SENSITIVE", "INSENSITIVE" ) ) {
+                    String table = "fkcollationshape." + (mode.equals( "SENSITIVE" ) ? "s" : "i");
+                    sql.executeUpdate( "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, code VARCHAR(16) COLLATE CASE " + mode + ")" );
+                    sql.executeUpdate( "INSERT INTO " + table + " VALUES (1,'Alice'),(2,'alice')" );
+                }
+                connection.commit();
+                var exact = ImmutableMultiset.of( List.of( 1, 1 ), List.of( 2, 2 ) );
+                var folded = ImmutableMultiset.of( List.of( 1, 1 ), List.of( 1, 2 ), List.of( 2, 1 ), List.of( 2, 2 ) );
+                String join = "SELECT l.id,r.id FROM fkcollationshape.%s l JOIN fkcollationshape.%s r ON l.code=r.code";
+                assertEquals( exact, idPairs( sql, join.formatted( "s", "s" ) ) );
+                assertEquals( folded, idPairs( sql, join.formatted( "i", "i" ) ) );
+                assertEquals( exact, idPairs( sql, join.formatted( "s", "i" ) ) );
+                assertEquals( exact, idPairs( sql, join.formatted( "i", "s" ) ) );
+            } finally {
+                sql.executeUpdate( "DROP SCHEMA fkcollationshape" );
+            }
+        } );
+    }
+
+
     private static Result cypher( String query ) {
         return cypher( SCHEMA, query );
     }
 
 
     private static Result cypher( String namespace, String query ) {
+        return executeQuery( namespace, "cypher", query );
+    }
+
+
+    private static Result executeQuery( String namespace, String language, String query ) {
         var tx = TestHelper.getInstance().getTransaction();
         try {
-            var context = QueryContext.builder().query( query ).language( QueryLanguage.from( "cypher" ) )
+            var context = QueryContext.builder().query( query ).language( QueryLanguage.from( language ) )
                     .namespaceId( Catalog.snapshot().getNamespace( namespace ).orElseThrow().id ).origin( "ForeignKeyGraphViewTest" )
                     .transactionManager( tx.getTransactionManager() ).transactions( List.of( tx ) ).batch( -1 ).build();
             var results = LanguageManager.getINSTANCE().anyQuery( context );
@@ -510,9 +727,10 @@ class ForeignKeyGraphViewTest extends CrossModelTestTemplate {
             var result = results.get( 0 );
             result.getException().ifPresent( error -> fail( query, error ) );
             var rows = result.getIterator().getAllRowsAndClose();
-            var plan = ((PreparedResultImpl<?>) result.getImplementation().getPreparedResult()).getRootAlg().buildPolyAlgebra( "" );
+            var physical = ((PreparedResultImpl<?>) result.getImplementation().getPreparedResult()).getRootAlg();
+            String plan = physical.buildPolyAlgebra( "" );
             tx.commit();
-            return new Result( rows, plan );
+            return new Result( rows, plan, physical );
         } finally {
             if ( tx.isActive() ) {
                 tx.rollback( "Test did not complete" );

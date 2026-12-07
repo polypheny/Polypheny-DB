@@ -19,6 +19,7 @@ package org.polypheny.db.catalog.logistic;
 import java.util.Arrays;
 import lombok.Getter;
 import lombok.NonNull;
+import org.jetbrains.annotations.Nullable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.config.RuntimeConfig;
 
@@ -47,6 +48,41 @@ public enum Collation {
             return Collation.CASE_INSENSITIVE;
         }
         throw new GenericRuntimeException( "Unknown Collation with name: " + str );
+    }
+
+
+    /**
+     * A comparison must satisfy both column declarations. An uncollated operand
+     * adopts its peer's declaration; two uncollated operands retain exact equality.
+     */
+    public static Collation forComparison( @Nullable Collation left, @Nullable Collation right ) {
+        if ( left == null ) {
+            return right == null ? CASE_SENSITIVE : right;
+        }
+        return right == null || left == right ? left : CASE_SENSITIVE;
+    }
+
+
+    /** Returns a hash key for equality without changing the stored or projected text. */
+    public String comparisonKey( String value ) {
+        if ( this == CASE_SENSITIVE ) {
+            return value;
+        }
+        // Java's locale-independent equalsIgnoreCase compares simple Unicode case mappings.
+        // Folding one code point at a time also retains trailing spaces and supplementary characters.
+        StringBuilder key = null;
+        for ( int index = 0; index < value.length(); ) {
+            int codePoint = value.codePointAt( index );
+            int folded = Character.toLowerCase( Character.toUpperCase( codePoint ) );
+            if ( folded != codePoint && key == null ) {
+                key = new StringBuilder( value.length() ).append( value, 0, index );
+            }
+            if ( key != null ) {
+                key.appendCodePoint( folded );
+            }
+            index += Character.charCount( codePoint );
+        }
+        return key == null ? value : key.toString();
     }
 
 

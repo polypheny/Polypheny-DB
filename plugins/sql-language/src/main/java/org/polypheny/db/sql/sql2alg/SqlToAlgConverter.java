@@ -76,6 +76,7 @@ import org.polypheny.db.algebra.AlgFieldCollation.NullDirection;
 import org.polypheny.db.algebra.AlgFieldTrimmer;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgRoot;
+import org.polypheny.db.algebra.AlgShuttleImpl;
 import org.polypheny.db.algebra.AlgStructuredTypeFlattener;
 import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.algebra.constant.ExplainFormat;
@@ -85,10 +86,12 @@ import org.polypheny.db.algebra.constant.JoinType;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.Monotonicity;
 import org.polypheny.db.algebra.constant.SemiJoinType;
+import org.polypheny.db.algebra.core.Aggregate;
 import org.polypheny.db.algebra.core.AggregateCall;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.core.AlgFactories.FilterFactory;
 import org.polypheny.db.algebra.core.Collect;
+import org.polypheny.db.algebra.core.Correlate;
 import org.polypheny.db.algebra.core.CorrelationId;
 import org.polypheny.db.algebra.core.Filter;
 import org.polypheny.db.algebra.core.Join;
@@ -96,11 +99,13 @@ import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.core.JoinInfo;
 import org.polypheny.db.algebra.core.Project;
 import org.polypheny.db.algebra.core.Sample;
+import org.polypheny.db.algebra.core.SetOp;
 import org.polypheny.db.algebra.core.Sort;
 import org.polypheny.db.algebra.core.Uncollect;
 import org.polypheny.db.algebra.core.Values;
 import org.polypheny.db.algebra.core.common.Modify;
 import org.polypheny.db.algebra.fun.AggFunction;
+import org.polypheny.db.algebra.core.relational.RelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelAggregate;
 import org.polypheny.db.algebra.logical.relational.LogicalRelCorrelate;
 import org.polypheny.db.algebra.logical.relational.LogicalRelFilter;
@@ -130,6 +135,7 @@ import org.polypheny.db.catalog.entity.Entity;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
+import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.snapshot.Snapshot;
@@ -231,7 +237,6 @@ import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.inference.PolyReturnTypeInference;
 import org.polypheny.db.type.inference.TableFunctionReturnTypeInference;
-import org.polypheny.db.util.Collation;
 import org.polypheny.db.util.CoreUtil;
 import org.polypheny.db.util.ImmutableBitSet;
 import org.polypheny.db.util.InitializerContext;
@@ -275,6 +280,8 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
      * Fields used in name resolution for correlated sub-queries.
      */
     private final Map<CorrelationId, DeferredLookup> mapCorrelToDeferred = new HashMap<>();
+    /** FROM inputs by validator scope, for the column lineage of correlated references. */
+    private final Map<SqlValidatorScope, List<AlgNode>> scopeInputs = new HashMap<>();
     /**
      * Stack of names of datasets requested by the <code>TABLE(SAMPLE(&lt;datasetName&gt;, &lt;query&gt;))</code> construct.
      */
@@ -618,7 +625,44 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
         }
 
         AlgMetadataQuery.THREAD_PROVIDERS.set( JaninoRelMetadataProvider.of( cluster.getMetadataProvider() ) );
-        AlgNode result = convertQueryRecursive( query, top, null ).alg;
+        AlgNode result = convertQueryRecursive( query, top, null ).alg.accept( new AlgShuttleImpl() {
+            @Override
+            public AlgNode visit( LogicalRelJoin join ) {
+                LogicalRelJoin bound = visitChildren( join );
+                return comparesFoldedKeys( bound.getCondition() ) ? AlgOptUtil.pushDownJoinConditions( bound, algBuilder ) : bound;
+            }
+
+
+            @Override
+            public AlgNode visit( LogicalRelFilter filter ) {
+                LogicalRelFilter bound = visitChildren( filter );
+                if ( !(bound.getInput() instanceof LogicalRelJoin join) || join.getJoinType() != JoinAlgType.INNER
+                        || !bound.getVariablesSet().isEmpty() ) {
+                    return bound;
+                }
+                // SQL also permits join equalities in WHERE. Keep one-sided restrictions in the filter.
+                List<RexNode> keys = new ArrayList<>();
+                List<RexNode> remaining = new ArrayList<>();
+                int leftWidth = join.getLeft().getTupleType().getFieldCount();
+                for ( RexNode conjunct : AlgOptUtil.conjunctions( bound.getCondition() ) ) {
+                    if ( conjunct instanceof RexCall call && call.getKind() == Kind.EQUALS
+                            && isCrossInputEquality( call, leftWidth ) ) {
+                        keys.add( conjunct );
+                    } else {
+                        remaining.add( conjunct );
+                    }
+                }
+                if ( keys.stream().map( RexCall.class::cast ).noneMatch( call ->
+                        call.operands.stream().allMatch( operand -> PolyType.TEXT_TYPES.contains( operand.getType().getPolyType() ) ) ) ) {
+                    return bound;
+                }
+                keys.add( join.getCondition() );
+                RexNode condition = RexUtil.composeConjunction( rexBuilder, keys );
+                LogicalRelJoin combined = join.copy( join.getTraitSet(), condition, join.getLeft(), join.getRight(), join.getJoinType(), join.isSemiJoinDone() );
+                AlgNode projected = AlgOptUtil.pushDownJoinConditions( combined, algBuilder );
+                return remaining.isEmpty() ? projected : bound.copy( bound.getTraitSet(), projected, RexUtil.composeConjunction( rexBuilder, remaining ) );
+            }
+        } );
         if ( top ) {
             if ( isStream( query ) ) {
                 result = new LogicalDelta( cluster, result.getTraitSet(), result );
@@ -689,6 +733,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
      */
     protected void convertSelectImpl( final Blackboard bb, SqlSelect select ) {
         convertFrom( bb, select.getSqlFrom() );
+        scopeInputs.put( bb.scope, bb.inputs );
         convertWhere( bb, select.getWhere() );
 
         final List<SqlNode> orderExprList = new ArrayList<>();
@@ -1456,7 +1501,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
                     new NlsString(
                             StringUtils.rightPad( unpadded.value, type.getPrecision() ),
                             String.valueOf( Charsets.UTF_8 ),
-                            Collation.COERCIBLE ) );
+                            org.polypheny.db.util.Collation.COERCIBLE ) );
         }
         return literal;
     }
@@ -2096,6 +2141,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
 
     protected AlgNode createJoin( Blackboard bb, AlgNode leftRel, AlgNode rightRel, RexNode joinCond, JoinAlgType joinType ) {
         assert joinCond != null;
+        joinCond = collateTextKeys( joinCond, List.of( leftRel, rightRel ) );
 
         final CorrelationUse p = getCorrelationUse( bb, rightRel );
         if ( p != null ) {
@@ -2109,7 +2155,133 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
 
         final Join originalJoin = (Join) AlgFactories.DEFAULT_JOIN_FACTORY.createJoin( leftRel, rightRel, joinCond, ImmutableSet.of(), joinType, false );
 
+        // Synthetic key projections change the widths used for name resolution in the FROM list.
+        // convertQuery projects these keys after all identifiers and outer references are bound.
+        if ( comparesFoldedKeys( joinCond ) ) {
+            return originalJoin;
+        }
         return AlgOptUtil.pushDownJoinConditions( originalJoin, algBuilder );
+    }
+
+
+    private static boolean isCrossInputEquality( RexCall equality, int leftWidth ) {
+        ImmutableBitSet first = AlgOptUtil.InputFinder.bits( equality.operands.get( 0 ) );
+        ImmutableBitSet second = AlgOptUtil.InputFinder.bits( equality.operands.get( 1 ) );
+        if ( first.isEmpty() || second.isEmpty() ) {
+            return false;
+        }
+        return (first.length() <= leftWidth && second.nextSetBit( 0 ) >= leftWidth)
+                || (second.length() <= leftWidth && first.nextSetBit( 0 ) >= leftWidth);
+    }
+
+
+    private static boolean comparesFoldedKeys( RexNode expression ) {
+        return RexUtil.findOperatorCall( OperatorRegistry.get( OperatorName.CASE_INSENSITIVE_KEY ), expression ) != null;
+    }
+
+
+    /**
+     * Make column equality explicit before join-key extraction or predicate inference. Projections
+     * may move the comparison key to an input, but the projected data keeps its original spelling.
+     */
+    private RexNode collateTextKeys( RexNode predicate, List<AlgNode> inputs ) {
+        return predicate.accept( new RexShuttle() {
+            @Override
+            public RexNode visitCall( RexCall call ) {
+                if ( call.getKind() != Kind.EQUALS && call.getKind() != Kind.NOT_EQUALS ) {
+                    return super.visitCall( call );
+                }
+                RexNode left = call.operands.get( 0 );
+                RexNode right = call.operands.get( 1 );
+                RexNode leftValue = textComparisonOperand( left );
+                RexNode rightValue = textComparisonOperand( right );
+                if ( leftValue == null || rightValue == null
+                        || Collation.forComparison( keyCollation( leftValue, inputs ), keyCollation( rightValue, inputs ) ) != Collation.CASE_INSENSITIVE ) {
+                    return super.visitCall( call );
+                }
+                Operator key = OperatorRegistry.get( OperatorName.CASE_INSENSITIVE_KEY );
+                return call.clone( call.getType(), List.of( rexBuilder.makeCall( key, left ), rexBuilder.makeCall( key, right ) ) );
+            }
+        } );
+    }
+
+
+    private static RexNode textComparisonOperand( RexNode node ) {
+        if ( !PolyType.TEXT_TYPES.contains( node.getType().getPolyType() ) ) {
+            return null;
+        }
+        if ( node instanceof RexCall cast && cast.getKind() == Kind.CAST ) {
+            return textComparisonOperand( cast.operands.get( 0 ) );
+        }
+        return switch ( node.getKind() ) {
+            case INPUT_REF, FIELD_ACCESS, LITERAL, DYNAMIC_PARAM -> node;
+            default -> null;
+        };
+    }
+
+
+    private Collation keyCollation( RexNode key, List<AlgNode> inputs ) {
+        if ( key instanceof RexFieldAccess access ) {
+            if ( access.getReferenceExpr() instanceof RexCorrelVariable variable ) {
+                DeferredLookup lookup = mapCorrelToDeferred.get( variable.id );
+                if ( lookup != null && lookup.outerInputs != null ) {
+                    return inputCollation( lookup.outerInputs, access.getField().getIndex() );
+                }
+            }
+            return null;
+        }
+        if ( !(key instanceof RexIndexRef ref) ) {
+            // Literals and parameters inherit the other operand's declared comparison mode.
+            return null;
+        }
+        return inputCollation( inputs, ref.getIndex() );
+    }
+
+
+    private Collation inputCollation( List<AlgNode> inputs, int index ) {
+        for ( AlgNode input : inputs ) {
+            if ( index < input.getTupleType().getFieldCount() ) {
+                return columnCollation( input, index );
+            }
+            index -= input.getTupleType().getFieldCount();
+        }
+        return null;
+    }
+
+
+    private Collation columnCollation( AlgNode input, int index ) {
+        // Calculated outputs and aliases do not necessarily carry a catalog field ID.
+        if ( input instanceof SetOp set ) {
+            Collation common = null;
+            for ( AlgNode branch : set.getInputs() ) {
+                Collation mode = columnCollation( branch, index );
+                if ( mode != null ) {
+                    common = Collation.forComparison( common, mode );
+                }
+            }
+            return common;
+        }
+        if ( input instanceof Project project ) {
+            RexNode source = textComparisonOperand( project.getProjects().get( index ) );
+            return source == null ? null : keyCollation( source, List.of( project.getInput() ) );
+        }
+        if ( input instanceof Aggregate aggregate ) {
+            return index < aggregate.getGroupCount() ? columnCollation( aggregate.getInput(), aggregate.getGroupSet().nth( index ) ) : null;
+        }
+        if ( input instanceof Join || input instanceof Correlate ) {
+            AlgNode left = input.getInput( 0 );
+            int rightStart = left.getTupleType().getFieldCount();
+            return index < rightStart ? columnCollation( left, index ) : columnCollation( input.getInput( 1 ), index - rightStart );
+        }
+        if ( input instanceof Filter || input instanceof Sort ) {
+            return columnCollation( input.getInput( 0 ), index );
+        }
+        if ( input instanceof RelScan<?> scan && scan.getEntity() instanceof LogicalTable table ) {
+            // Tuple types are interned by field name and type, independently of catalog IDs.
+            List<LogicalColumn> columns = snapshot.rel().getColumns( table.id );
+            return index < columns.size() ? columns.get( index ).collation : null;
+        }
+        return null;
     }
 
 
@@ -2261,6 +2433,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             return rexBuilder.makeLiteral( true );
         }
         bb.setRoot( ImmutableList.of( leftRel, rightRel ) );
+        scopeInputs.put( bb.scope, bb.inputs );
         replaceSubQueries( bb, condition, AlgOptUtil.Logic.UNKNOWN_AS_FALSE );
         switch ( conditionType ) {
             case ON:
@@ -3586,11 +3759,13 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
         Blackboard bb;
         @Getter
         String originalRelName;
+        final List<AlgNode> outerInputs;
 
 
-        DeferredLookup( Blackboard bb, String originalRelName ) {
+        DeferredLookup( Blackboard bb, String originalRelName, List<AlgNode> outerInputs ) {
             this.bb = bb;
             this.originalRelName = originalRelName;
+            this.outerInputs = outerInputs;
         }
 
 
@@ -3989,7 +4164,7 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
             } else {
                 // We're referencing a relational expression which has not been converted yet. This occurs when from items are correlated, e.g. "select from emp as emp join emp.getDepts() as dept".
                 // Create a temporary expression.
-                DeferredLookup lookup = new DeferredLookup( this, qualified.identifier.names.get( 0 ) );
+                DeferredLookup lookup = new DeferredLookup( this, qualified.identifier.names.get( 0 ), scopeInputs.get( ancestorScope ) );
                 final CorrelationId correlId = cluster.createCorrel();
                 mapCorrelToDeferred.put( correlId, lookup );
                 cluster.getMapCorrelToAlg().put( correlId, lookup.bb.root );
@@ -4222,6 +4397,10 @@ public class SqlToAlgConverter implements NodeToAlgConverter {
 
             // Apply standard conversions.
             rex = Objects.requireNonNull( expr.accept( this ) );
+            if ( inputs != null && (kind == Kind.EQUALS || kind == Kind.NOT_EQUALS
+                    || kind == Kind.IS_DISTINCT_FROM || kind == Kind.IS_NOT_DISTINCT_FROM) ) {
+                return collateTextKeys( rex, inputs );
+            }
             return preserveIdentityTemporalCasts && kind == Kind.CAST ? retainTemporalCast( rex ) : rex;
         }
 

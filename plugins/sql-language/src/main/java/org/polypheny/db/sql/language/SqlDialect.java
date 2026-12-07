@@ -537,6 +537,9 @@ public class SqlDialect {
      * Returns whether this dialect can evaluate the call in a pushed-down JDBC plan.
      */
     public boolean supportsRexCall( AlgNode alg, RexCall rexCall ) {
+        if ( rexCall.getOperator().getOperatorName() == OperatorName.CASE_INSENSITIVE_KEY ) {
+            return false;
+        }
         // Joins use a separate SQL renderer. Scalar filters and DML predicates go through rewriteRexCall.
         return !isTextEquality( rexCall ) || (!(alg instanceof Join) && supportsExactTextEquality());
     }

@@ -488,6 +488,7 @@ public class MongoRules {
         public Void visitCall( RexCall call ) {
             Operator operator = call.getOperator();
             if ( (relational && requiresSqlNumericEvaluation( call ))
+                    || operator.getOperatorName() == OperatorName.CASE_INSENSITIVE_KEY
                     || operator.getOperatorName() == OperatorName.COALESCE
                     || operator.getKind() == Kind.GEO
                     || operator.getOperatorName() == OperatorName.EXTRACT

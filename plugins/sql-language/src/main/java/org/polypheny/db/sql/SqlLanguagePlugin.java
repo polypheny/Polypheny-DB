@@ -1601,6 +1601,16 @@ public class SqlLanguagePlugin extends PolyPlugin {
                         FunctionCategory.STRING ) );
 
         register(
+                OperatorName.CASE_INSENSITIVE_KEY,
+                new SqlFunction(
+                        "CASE_INSENSITIVE_KEY",
+                        Kind.OTHER_FUNCTION,
+                        ReturnTypes.ARG0,
+                        null,
+                        OperandTypes.CHARACTER,
+                        FunctionCategory.SYSTEM ) );
+
+        register(
                 OperatorName.LOWER,
                 new SqlFunction(
                         "LOWER",

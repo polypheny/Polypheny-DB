@@ -28,8 +28,11 @@ import org.apache.calcite.linq4j.Enumerable;
 import org.apache.calcite.linq4j.Enumerator;
 import org.apache.calcite.linq4j.Linq4j;
 import org.polypheny.db.adapter.DataContext;
+import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalForeignKey;
+import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.catalog.snapshot.Snapshot;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyBlob;
@@ -59,7 +62,11 @@ public class ForeignKeyGraph {
     }
 
 
-    record Key( int table, List<Integer> fields ) {
+    record Component( int ordinal, Collation collation ) {
+    }
+
+
+    record Key( int table, List<Component> fields ) {
     }
 
 
@@ -105,21 +112,29 @@ public class ForeignKeyGraph {
             Integer source = inputs.get( fk.entityId );
             Integer target = inputs.get( fk.referencedKeyEntityId );
             if ( source != null && target != null ) {
-                Key from = new Key( source, ordinals( snapshot, columns.get( source ), fk.fieldIds ) );
-                Key to = new Key( target, ordinals( snapshot, columns.get( target ), fk.referencedKeyFieldIds ) );
-                links.add( new Link( fk.id, PolyString.of( fk.name ), from, to ) );
+                List<Component> from = new ArrayList<>();
+                List<Component> to = new ArrayList<>();
+                for ( int i = 0; i < fk.fieldIds.size(); i++ ) {
+                    LogicalColumn child = snapshot.rel().getColumn( fk.fieldIds.get( i ) ).orElseThrow();
+                    LogicalColumn parent = snapshot.rel().getColumn( fk.referencedKeyFieldIds.get( i ) ).orElseThrow();
+                    Collation collation = PolyType.TEXT_TYPES.contains( child.type ) && child.collectionsType == null && parent.collectionsType == null
+                            ? Collation.forComparison( child.collation, parent.collation ) : null;
+                    from.add( component( columns.get( source ), child, collation ) );
+                    to.add( component( columns.get( target ), parent, collation ) );
+                }
+                links.add( new Link( fk.id, PolyString.of( fk.name ), new Key( source, from ), new Key( target, to ) ) );
             }
         }
         return new ForeignKeyGraph( names, columns, links, tables, identities );
     }
 
 
-    private static List<Integer> ordinals( Snapshot snapshot, List<String> columns, List<Long> ids ) {
-        List<Integer> fields = ids.stream().map( id -> columns.indexOf( snapshot.rel().getColumn( id ).orElseThrow().name ) ).toList();
-        if ( fields.contains( -1 ) ) {
+    private static Component component( List<String> columns, LogicalColumn column, Collation collation ) {
+        int ordinal = columns.indexOf( column.name );
+        if ( ordinal < 0 ) {
             throw new IllegalArgumentException( "The routed input is missing a foreign-key column" );
         }
-        return fields;
+        return new Component( ordinal, collation );
     }
 
 
@@ -207,7 +222,7 @@ public class ForeignKeyGraph {
     }
 
 
-    private static Map<List<Object>, List<PolyString>> index( List<Row> table, List<Integer> fields ) {
+    private static Map<List<Object>, List<PolyString>> index( List<Row> table, List<Component> fields ) {
         Map<List<Object>, List<PolyString>> index = new HashMap<>();
         for ( Row row : table ) {
             List<Object> key = keyValues( row.values, fields );
@@ -219,11 +234,11 @@ public class ForeignKeyGraph {
     }
 
 
-    /** Keys are compared at the coordinator. Text uses exact code units across layouts, independently of adapter padding and collation. */
-    private static List<Object> keyValues( PolyValue[] values, List<Integer> fields ) {
+    /** Only comparison keys are canonicalized. The original values identify the row and remain available as node properties. */
+    private static List<Object> keyValues( PolyValue[] values, List<Component> fields ) {
         List<Object> key = new ArrayList<>( fields.size() );
-        for ( int field : fields ) {
-            PolyValue value = values[field];
+        for ( Component field : fields ) {
+            PolyValue value = values[field.ordinal];
             if ( value == null || value.isNull() ) {
                 return null;
             }
@@ -235,6 +250,8 @@ public class ForeignKeyGraph {
                 key.add( value.asNumber().bigDecimalValue().stripTrailingZeros() );
             } else if ( value.isBinary() ) {
                 key.add( new ByteString( value.asBinary().value ) );
+            } else if ( value.isString() && field.collation != null ) {
+                key.add( field.collation.comparisonKey( value.asString().value ) );
             } else {
                 key.add( value.toJava() );
             }

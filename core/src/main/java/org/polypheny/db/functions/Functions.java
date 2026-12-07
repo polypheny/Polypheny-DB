@@ -100,6 +100,7 @@ import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.algebra.type.DocumentType;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
+import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.functions.util.ProductPolyListEnumerator;
 import org.polypheny.db.interpreter.Row;
 import org.polypheny.db.runtime.ComparableList;
@@ -933,6 +934,16 @@ public class Functions {
      */
     public static PolyString lower( PolyString s ) {
         return PolyString.of( s.value.toLowerCase( Locale.ROOT ) );
+    }
+
+
+    /** Canonical value for a case-insensitive character join key. */
+    public static PolyString caseInsensitiveKey( PolyString s ) {
+        if ( s == null || s.isNull() ) {
+            return s;
+        }
+        String key = Collation.CASE_INSENSITIVE.comparisonKey( s.value );
+        return key == s.value ? s : PolyString.of( key, s.charset );
     }
 
 

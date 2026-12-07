@@ -843,6 +843,8 @@ public enum OperatorName {
 
     LOWER( Function.class ),
 
+    CASE_INSENSITIVE_KEY( Function.class ),
+
 
     INITCAP( Function.class ),
 
