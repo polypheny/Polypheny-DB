@@ -41,11 +41,11 @@ import java.util.stream.Stream;
 @Slf4j
 public class DocumentStore extends DemoStore {
     // All the local files path (in the resource directory) together with the collection of the data in the document DB
-    private final static FileCollectionPair ARTISTS = new FileCollectionPair( "/document/artists.jsonl", "artist" );
-    private final static FileCollectionPair LABELS = new FileCollectionPair( "/document/labels.jsonl", "label" );
-    private final static FileCollectionPair MASTERS = new FileCollectionPair( "/document/masters.jsonl", "master" );
-    private final static FileCollectionPair RELEASES = new FileCollectionPair( "/document/releases.jsonl", "release" );
-    private final static FileCollectionPair[] local_files = new FileCollectionPair[]{ARTISTS, LABELS, MASTERS, RELEASES};
+    private final static FileCollectionPair ARTISTS = new FileCollectionPair( "/document/artists.jsonl", "artists" );
+    //private final static FileCollectionPair LABELS = new FileCollectionPair( "/document/labels.jsonl", "label" );
+    private final static FileCollectionPair MASTERS = new FileCollectionPair( "/document/masters.jsonl", "masters" );
+    private final static FileCollectionPair RELEASES = new FileCollectionPair( "/document/releases.jsonl", "releases" );
+    private final static FileCollectionPair[] local_files = new FileCollectionPair[]{ARTISTS, MASTERS, RELEASES};
 
     private final FileCollectionPair[] files;
     private final Function<String, Stream<String>> fileLoader;

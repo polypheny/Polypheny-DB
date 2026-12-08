@@ -51,9 +51,6 @@ import java.util.Optional;
 @Slf4j
 public class DemoPlugin extends PolyPlugin {
     DockerInstance dockerInstance;
-
-    private final static String NOTEBOOK = "demo.ipynb";
-
     private TransactionManager transactionManager;
 
     /**
@@ -66,7 +63,7 @@ public class DemoPlugin extends PolyPlugin {
 
     @Override
     public void afterRestoreInit() {
-        createNotebook();
+        NotebookManager.createNotebooks();
 
         List<DemoStore> demoStores = new ArrayList<>();
 
@@ -137,25 +134,5 @@ public class DemoPlugin extends PolyPlugin {
 
     @Override
     public void stop() {
-    }
-
-
-    /**
-     * Create the demo plugin notebook containing the predefined queries
-     */
-    public void createNotebook() {
-        File notebookFile = PolyphenyHomeDirManager.getInstance().registerNewFile( String.format( "data/jupyter/notebooks/%s", NOTEBOOK ) );
-
-        // Demo notebook lives in the root of the resource folder of the demo plugin.
-        // We copy this to the jupyter directory in the .polypheny directory
-        try (InputStream inputStream = DemoPlugin.class.getResourceAsStream( String.format( "/%s", NOTEBOOK ) ) ) {
-            if (inputStream == null) {
-                throw new FileNotFoundException( String.format( "Unable to find file /%s", NOTEBOOK ) );
-            }
-            Files.copy(inputStream, notebookFile.toPath(), StandardCopyOption.REPLACE_EXISTING );
-        }
-        catch ( IOException E ) {
-            log.error( E.getMessage() );
-        }
     }
 }

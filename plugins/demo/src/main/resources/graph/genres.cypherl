@@ -1,0 +1,308 @@
+{name: "alternative rock", id: "ceeaa2835d7b42028d1de25d116b2a18"}
+{name: "indie rock", id: "ccd19ebf052c4afe8ad9fbb0a73f94a7"}
+{id: "1208a8e7e5bd48919f819a9fdfceeb39", name: "noise pop"}
+{name: "pop rock", id: "797e2e855ffd495ca7578b4079052f0e"}
+{name: "postbritpop", id: "a493b79c40724371a14c446b1027982a"}
+{name: "power pop", id: "618704fcdaac44a292c989e3b1a2fc8c"}
+{name: "rock", id: "0e3fc5792d244f209dae736e1ec78798"}
+{name: "avantgarde jazz", id: "8d901306d4a3436ca1c375550e5b6eaf"}
+{name: "jazz", id: "a715278f1580409f80784ffbc800e08b"}
+{name: "jazz fusion", id: "2377ff1983e74873b425dce6d1ad4ef4"}
+{id: "65c97e89b42b45c2a70e0eca1b8f0ff7", name: "experimental rock"}
+{name: "funk rock", id: "eca476acd63b431f9347c45f530dc15d"}
+{id: "52faa1576bad4d86a0abd4dec7d2513c", name: "hip hop"}
+{name: "rap rock", id: "b4b184b76224478ea273f9da9ee30136"}
+{name: "mpb", id: "7b447f981e944e579bb8373743fbcdd8"}
+{name: "pop", id: "911c7bbb172d4df89478dbff4296e791"}
+{name: "singersongwriter", id: "455f264bdb004716991dfbd32dc24523"}
+{id: "573a284f2ae34636af3610fc1078d295", name: "bossa nova"}
+{name: "latin", id: "7369bb8b339941808cb24e37e0e7b0e7"}
+{id: "a671905599c447ebbeaa71081f2376f9", name: "heavy metal"}
+{name: "metal", id: "cc28f5aa5e19487c88e1e56b022f1fdd"}
+{id: "feddf74e576b40d68896a7f66f331e48", name: "nwobhm"}
+{name: "art song", id: "a93d203b73994bcb8600579a508698d9"}
+{name: "ballet", id: "2bc5a4780f824d2faf42f862a95c354a"}
+{id: "6ed4e4d19a974e2cb8df083754f154f4", name: "classical"}
+{id: "56e0b90610184a558ec786746272116e", name: "opera"}
+{id: "bdebe8fdc5b64b89bb2aece612f1caa7", name: "romantic classical"}
+{name: "symphony", id: "50294a4d61f04dc8a20f4708d52fe78a"}
+{name: "western classical", id: "bf9955d6c3eb466d95ca30f3848fc9ea"}
+{name: "string quartet", id: "2e2fd576dfa84e8e953731c996a45953"}
+{id: "930ef127365346779b95ecc90c7c1a14", name: "art pop"}
+{name: "bubblegum pop", id: "6fd83b839b6347faa2085f9e762f40ab"}
+{id: "bab69b078bb94415b666c37609cef80b", name: "club"}
+{id: "4bb4043a0ee54b8493fa6ba4567a6ba0", name: "contemporary r&b"}
+{id: "2de61e9cde1d47c8999d5b44c0cfeca1", name: "country pop"}
+{name: "dancepop", id: "b739a89585ed4ad387174e9ef5387dd8"}
+{name: "easy listening", id: "ca06817d86224120b49d96921c8bb767"}
+{id: "3976e9ba16d0461db73299408a0374ba", name: "edm"}
+{name: "electronic", id: "892556761f144dd8bbadfca839d6aff4"}
+{name: "electronica", id: "53a3cea317af4421a07a5824b540aeb5"}
+{name: "electropop", id: "3f3388b4e36a4bf8a0be66b10d92aaa4"}
+{id: "56407f9d33984bf3bbbdea372fa5adeb", name: "new wave"}
+{id: "988e91a33341416db7f87dbef6848dac", name: "synthpop"}
+{id: "45eb1d9c588c4dc89394a14b7c8f02bc", name: "trip hop"}
+{name: "conscious hip hop", id: "c0e73bb637a4485eaaea11c63b40c9f3"}
+{id: "b37aef4d00294fc7b6346338197335a8", name: "gfunk"}
+{id: "bc8c2f79dcea43f3962bf0663868d42c", name: "gangsta rap"}
+{name: "hardcore hip hop", id: "12b013ffcf034fa08e1bc9b7f5d27f90"}
+{id: "66d01f0621dc4216ac63c5efb7b6338e", name: "horrorcore"}
+{id: "4a28dad312244b9bbd4be03e03791856", name: "old school hip hop"}
+{id: "aa92e307b2bc4802895348b8c912fe9a", name: "political hip hop"}
+{id: "da2fc3b4b97d491aac0f8a731bee7237", name: "pop rap"}
+{id: "149a35240fd34bdc98760361dfee8908", name: "west coast hip hop"}
+{id: "cc38aba348ed439a83b9f81a34a66598", name: "downtempo"}
+{name: "folktronica", id: "ec5a14c7779346dcb858470183eb63f7"}
+{name: "acoustic rock", id: "00055e8bb95146e2af1e58b5624e7952"}
+{name: "alternative metal", id: "7983ff25ddf9411ea7f96cca238bff79"}
+{id: "3f08faa96c3e4b6db4b808eea45954e2", name: "grunge"}
+{id: "8e5474b7f44549a7866d0f8e34b0a519", name: "noise rock"}
+{name: "pigfuck", id: "4a3546b4ec9f431f853255434f1038ea"}
+{id: "aec382b7b635470c90512f84e0b5ea1e", name: "posthardcore"}
+{name: "punk", id: "8cc9b280230b4a3ab1e28acab0744dd3"}
+{id: "bd7e1d4043b14ba597b305b891466962", name: "punk rock"}
+{name: "sludge metal", id: "66544dbb08a844c2a21a4d251481d2b6"}
+{name: "hard rock", id: "51cb9f91e6a241bf891fe78e3f1e52ab"}
+{name: "thrash metal", id: "cc4cf13656904ee3a62bb172febfe322"}
+{name: "new jack swing", id: "dd497eace91549a9b1e4482792acf397"}
+{id: "bbb1310c24cb4fc997c4f93e4549f1e2", name: "postgrunge"}
+{id: "8301f73c91664108bfeb4fd22dc19083", name: "alternative dance"}
+{name: "alternative pop", id: "d3ebe9477c0343f5b33309379881b0f6"}
+{name: "ambient", id: "608b047175314854a348e698c69cb699"}
+{id: "3b8f3f656caa47c8b076fa59dfb69c43", name: "breakbeat"}
+{name: "breaks", id: "63eddc75dbad4a05a365e30d1e87bca8"}
+{name: "dance", id: "e5bba9578c91496aa675c6d0c6b51c33"}
+{id: "c72a5d4575a84b359f4867e49eb4b5e5", name: "dub"}
+{name: "future bass", id: "e254f86558ea44839b2f1bc65febcd71"}
+{id: "bd7072d4359f44419e042a8e39f6a279", name: "melodic house"}
+{id: "7fc914c1a44e43fdace863a2c6550057", name: "melodic techno"}
+{id: "70adb285e1f7458a823f5cbda5e291c4", name: "progressive house"}
+{id: "1f9c4b4ac43d40bdb806357153641fd0", name: "tech house"}
+{id: "41fe3260fcc1450bbd5a803886c56912", name: "techno"}
+{id: "9a339aa8a0e5450c95a7b11517bb508f", name: "trap"}
+{name: "uk street soul", id: "cd1ad9331ca94de4a60dad5fe143c827"}
+{id: "fe12b346a10e450fbf81fa20894b5ea2", name: "blues"}
+{name: "blues rock", id: "58e325d554fd4e98b39a3aa6bc319273"}
+{id: "9324408520e54f1690671d19143b3810", name: "classic rock"}
+{name: "contemporary folk", id: "c11e4253a8884a2aaddec274b748d0b3"}
+{name: "country", id: "5f6656157fb349d8b54162a7b239edbe"}
+{id: "fb07b1e3411d4146a0d63479c0e7557b", name: "country rock"}
+{id: "a91eed3afdd0494eade095ea4117f6eb", name: "folk"}
+{name: "folk rock", id: "445dc48f52334b4f987f867ff9ade836"}
+{name: "gospel", id: "08289b427e4149879263c28bb4c59da0"}
+{id: "883d75d5136546ee8cbed3ae2facdd93", name: "roots rock"}
+{name: "traditional pop", id: "70c145aafed64b209d7548b2c3b208f2"}
+{id: "e7bb9a2195564b85bc785f69a3d0577d", name: "big band"}
+{name: "christmas music", id: "31aee5bcc1e843d7a7bc902df802ccbb"}
+{name: "lounge", id: "de2785b2f2824718a42237dc93964bdd"}
+{id: "063d04611e12424687bf69c5ca611cc2", name: "swing"}
+{name: "vocal jazz", id: "782dc157d1a542b99174d329c24a7ef3"}
+{name: "industrial", id: "060beed7e5974c428e255bf8bd5dd3cb"}
+{name: "industrial metal", id: "d4df54b567b44fb78f7379e71717a501"}
+{id: "28f8cf28d1d64df98beeab0c6a9f0721", name: "neue deutsche h\u00e4rte"}
+{id: "2cdcecfe3e7c4055ab3478eceabe4d9b", name: "ambient pop"}
+{id: "b7ef058e6d834ca481239724bff4648b", name: "art rock"}
+{name: "britpop", id: "f1c9b8747ef24e799419c0bcb5f33a30"}
+{id: "f0843e91c0254dd78aef6fe3d35470d9", name: "chamber pop"}
+{name: "crossover prog", id: "eee907173eee41bdb463003c180544bd"}
+{id: "c4a69842f891456995061882aa5db433", name: "electronic rock"}
+{id: "68c8127457704e7ba4bfab0d7d425d99", name: "experimental"}
+{id: "8eb583f14fd7460c8246dcdccc0e3ef9", name: "idm"}
+{id: "9e7ae1ded5f246a5b10511c7367dc70d", name: "indietronica"}
+{id: "5f9cba3d1a9f46cd8c497ed78d1f3354", name: "alternative country"}
+{id: "54d89e625bfb42bca3219230e6fdcd75", name: "glam rock"}
+{id: "6c207307cac043cfbe8fe2dde68a92f1", name: "jangle pop"}
+{id: "cd99451cf6d547c78d496c08b51e61aa", name: "neopsychedelia"}
+{id: "d86535f20a1346b197a4024ed9c9002d", name: "tropic\u00e1lia"}
+{name: "progressive rock", id: "ae9b8279395948d88a88741a7f6d4a48"}
+{id: "2aeb5340c4744677b9a635ddac9b6a58", name: "psychedelic pop"}
+{id: "146ef7615ad948b4b0b3483104f7da48", name: "psychedelic rock"}
+{id: "150eb95a77394fdea5feb62ca576a928", name: "baroque pop"}
+{name: "disco", id: "a04d680bb5c54f6a87a3f9f1ff98e3ea"}
+{id: "f729e6f830dc4b819ff4f4e7de82225d", name: "symphonic rock"}
+{name: "dark ambient", id: "01ecf8e47f7a4145ae97504d3109633d"}
+{name: "electroindustrial", id: "6e2e809f8c544e0faca00642771ab3cf"}
+{name: "industrial rock", id: "ffbc9907c9be4ace876bb7fd5b9d51f9"}
+{id: "bbad9cdabde2448e821c7ebf85a54020", name: "nu metal"}
+{id: "53ceafecced44becac57d00cbf3a0c29", name: "postindustrial"}
+{name: "mainstream rock", id: "caec8f8dd8624b6299425622c2c18446"}
+{id: "c979d6c8fa9e47c386d6754a7f89ea18", name: "merseybeat"}
+{id: "e4581b76a842440b9b0f1aa7a00a5c57", name: "rock and roll"}
+{name: "dark wave", id: "c4a72fcde29143c8a5469ce1764ff31b"}
+{name: "new romantic", id: "391a797d50d746dfb38039ccacd52a09"}
+{id: "f6d8cadd6a5e4ec99c2b996b5332a639", name: "postpunk"}
+{name: "aor", id: "aca1caab09d144b5ae84590ff1d218fc"}
+{id: "bc08993eb18843e8b358b84f2db6bfe6", name: "glam"}
+{name: "glam metal", id: "818134e393924624a13cc4b19c54bccd"}
+{id: "26af3760750a4b5ea69978c87697585a", name: "arena rock"}
+{name: "dancerock", id: "2c4733959cd5465d8d85c308de067c04"}
+{id: "ef063b603206466ca7d87d317fcdf9fc", name: "acid rock"}
+{id: "8d275a8d154a4bcb8b5af56306ad4bcb", name: "progressive"}
+{name: "psychedelic", id: "d698ece06fed4262b44642c98b73b65a"}
+{id: "baaf713d1e4e459ea05860d89ce1f9df", name: "rock opera"}
+{id: "532dcf835641446db00751292b401650", name: "space rock"}
+{id: "86c3d53dc9db44a2930cd3145cbf7b7b", name: "pub rock"}
+{id: "7d0c6a6b5d564b1ea8c7e32194f246b9", name: "soft rock"}
+{id: "d13290c7581a4aa785ad450b35261bf8", name: "sophistipop"}
+{id: "ee4c47d74afe4410ab3e0100a204ec23", name: "jam band"}
+{id: "8e30c7c0f26841389aff1403e07eb2c6", name: "psychedelic soul"}
+{id: "b76ee78dec9749e98ea6cfc46ecc3b23", name: "surf rock"}
+{id: "60e21d01ce21412786b7aada79558dab", name: "pop punk"}
+{name: "rap metal", id: "22623d7446764853aed9921ae6fad495"}
+{id: "095695ad5a3e4edab1696f3f9cc9fa0d", name: "classical period"}
+{name: "concerto", id: "7969288f182d4cefb68d870cc4c753da"}
+{name: "sonata", id: "ef8227d2a28647af85c8d5b6bec1f9db"}
+{id: "17b58d3811104f5a9412b0314329622b", name: "ballad"}
+{name: "boogie", id: "10fd28e351aa4110a3dd032d8a141f99"}
+{name: "pop soul", id: "64e0bd76822f4549a6fe9858561282d1"}
+{name: "r&b", id: "31be54b24d0c42dfaa44c496c7b4c3c3"}
+{name: "soul", id: "1b5e7b16336b473ea3645120413a9827"}
+{name: "acid breaks", id: "c755b4dade344d64909a9447833315ce"}
+{id: "ba64013e27bb4f14a5308d25b296e0da", name: "acid techno"}
+{id: "1c6e4eae915d4662a7ff038920b67d9e", name: "ambient techno"}
+{id: "43ef78235f164c9b840df6b0de83a9c4", name: "bleep techno"}
+{id: "8aad8a03be3848e4aa435ca0f826c569", name: "breakcore"}
+{name: "drill and bass", id: "6732427a0d044a15b9e5b4b5b9532f8f"}
+{id: "462f9321610349c9b6db96219bce6f62", name: "drum and bass"}
+{id: "60f00d05df4d496e8f5ac45c03a56ad4", name: "electro"}
+{id: "463066efac544dae9c8373824c2c8432", name: "electroacoustic"}
+{id: "a2782cb61cd0477ca61db3f8b42dd1b3", name: "house"}
+{name: "instrumental", id: "4ae6377068af4faeb0f15e53f372c743"}
+{id: "640fb6e1c2b940bebbd04da3c4d4832c", name: "organic house"}
+{id: "db81581560fe44a398592232df479dc9", name: "doom metal"}
+{name: "stoner metal", id: "5c76eb5473424d1f9d98a93f2f6aa7f6"}
+{name: "funk", id: "fe4ba6a198734fd0a12ba70c81818514"}
+{name: "latin pop", id: "2b9b7ea8cb90428cadb2d55b2faa4f1d"}
+{name: "samba", id: "2447a0ece65f48c7b40205cfe5c62cb7"}
+{name: "electro house", id: "05247982e44f4c5896f8a5453be69f5f"}
+{id: "cae57e98c9394b0eae498e0cb1bdc91d", name: "electroclash"}
+{id: "bb55e7aaec064605b867ee66938713e1", name: "french electro"}
+{name: "french house", id: "5acda04e995d4f799a665fe6a977ce15"}
+{id: "d5c8b95afcf64c1db98ca7cb4efb494f", name: "jackin house"}
+{name: "nu disco", id: "351424dd91a34cf29edb5df647743ec0"}
+{name: "dream pop", id: "6242615b5620465bb6fb2e593e90cbad"}
+{name: "shoegaze", id: "a4012b2e5c274f8187819ae5998d882c"}
+{id: "e214700edae14b6981e9276e4e88fa32", name: "postmetal"}
+{id: "0bfffa194e4a4bf7bf536ec44f0a2f8e", name: "postrock"}
+{name: "british rhythm & blues", id: "31e0467375cd4ae0af3cad9081e39f5b"}
+{id: "1fb25dfa0c714ecb9ae8560474d9413b", name: "freakbeat"}
+{id: "f5ce6b81b2774a23ba232e1e2a7e51ac", name: "mod"}
+{name: "indie pop", id: "f390be72360b41bba3106a2e638779d2"}
+{id: "6a325db68c1044e1b17ab7c8dda50546", name: "surf"}
+{name: "jamaican ska", id: "7494f032cd4f46af8fb6ebd7133b48f6"}
+{id: "02b2f720d06e42ce85c21ecd4191ffcb", name: "reggae"}
+{id: "81638671c67c47cfb21de92261068cf6", name: "rocksteady"}
+{id: "f2d4991d97fa4c1c8e0915ec7668aa43", name: "roots reggae"}
+{id: "0caaa09227c4413e841c7c4deeec57a7", name: "funk metal"}
+{name: "hardcore punk", id: "055a6e4dd92942acba7a9d063b254ea5"}
+{id: "9f7c0c5a9a5e4bbcbf98036d2d98bbe3", name: "crossover thrash"}
+{name: "groove metal", id: "1a85800e945e4a9d824edbd21ca15757"}
+{id: "62f8829506054ce8958b2e0063ece47e", name: "metalcore"}
+{name: "rapcore", id: "2cd7891dc01245f1b1a186e34793f7fa"}
+{name: "power metal", id: "f0b0aa5fed81456b85ab492002a29eeb"}
+{id: "13b9a3d0cadd483d9bf59c2b32a946a7", name: "speed metal"}
+{name: "acid jazz", id: "7dc2b20f39534874b9bf41b8ba06d20c"}
+{id: "eacfa0272fad413fa2f180fa43674f0b", name: "death metal"}
+{name: "melodic black metal", id: "74ed98e0d2f44d349a510c18c1303726"}
+{name: "melodic death metal", id: "5eeb0431816040a7ae44c2ad01fed156"}
+{name: "progressive metal", id: "5c7785e6a0b44441a1e64fd4c0066a5f"}
+{id: "eb367415e473460db8123dd20d39f8b0", name: "sambareggae"}
+{name: "sunshine pop", id: "68b80b55c9194258ac7a55fb6c927ed9"}
+{id: "8b8567ebb8b8466f962d948942eef8c2", name: "forr\u00f3"}
+{id: "4c70436259fc407886420760356913b7", name: "forr\u00f3 universit\u00e1rio"}
+{id: "6cac3aeb00c34125b1bcec5e074d6ea3", name: "southern metal"}
+{name: "southern rock", id: "905c189930274d298d9cbbeef2c8628a"}
+{id: "4bcd611846ff4903a466e1485005a3ba", name: "pagode"}
+{name: "big beat", id: "aac07ae08acf4249b5c02762b53947a2"}
+{name: "breakbeat hardcore", id: "1c5db6d39ce648c09bffe29f7d7cb1af"}
+{name: "hardcore breaks", id: "6573896e5e5e48d9b0304cf95e7ac861"}
+{id: "660e755a1b66440b9b7cfbcf245f4415", name: "rave"}
+{id: "7232e5df8466421fad5ace2048e5522d", name: "chillout"}
+{id: "4a2f8fe1477a4dfd9a4041c59ca3c0d8", name: "indian classical"}
+{name: "worldbeat", id: "497e03b368fd405bbce316f89177adc0"}
+{id: "fab69fe7de9543f7962967e520dfbebb", name: "reggae rock"}
+{name: "blueeyed soul", id: "650bda0820ca4012b8733b68c5768bdf"}
+{name: "eurodisco", id: "b8881630243e4c9bb091fc79ef3a16d3"}
+{id: "50e3ff0e1abb45779bf395d5c539ce2d", name: "europop"}
+{name: "reggaepop", id: "125f8214a25d4047a96e0fee46d30716"}
+{name: "teen pop", id: "4b7c8e31462b4e06acfdfa508ad26e0c"}
+{id: "b1c0c2ade5ae4bb6a1bed66e195fd2d7", name: "avantgarde"}
+{id: "0e7a3c6a4fbc4b6682019196032768ac", name: "avantgarde pop"}
+{name: "leftfield", id: "32bea60ce20142418ed4228636d34a97"}
+{name: "progressive pop", id: "489ebed812994761ba0b29d381085f82"}
+{id: "d9f42dc13a9242178ae5e9672f595b8e", name: "gothic"}
+{name: "gothic rock", id: "d9858aef25bf478bb135b900aa1f0fd1"}
+{id: "0c44a04ff7ba46a09dbe1a21359cfa1e", name: "motown"}
+{name: "progressive soul", id: "597e93aa2a1b4a9b961b25993b5e1cf6"}
+{id: "d4eafdc71a86422bb59879e6bb81745c", name: "smooth soul"}
+{name: "boom bap", id: "d8048b439edb4e1aaa88bb91fa847d4a"}
+{name: "mass", id: "de77d1c8eae441f2930c91efd9979915"}
+{id: "f3fe65701e794ed58eb99ed64d631871", name: "orchestral"}
+{id: "0bb94bd00025479cb39841fb2f12f939", name: "vocal surf"}
+{name: "gothic metal", id: "c73392a9adaf4ee4b91197a5892ac917"}
+{id: "34cd43be47114e77a25cc6d6a4bf3cb4", name: "piano rock"}
+{id: "2a4cae895a5a44b79cf8bf92c38a31dc", name: "symphonic metal"}
+{name: "jazzfunk", id: "f3c43ae8839a4523b295cfa4eba6c911"}
+{id: "a1f1dcc860784c1290b747e3080e330c", name: "smooth jazz"}
+{name: "symphonic prog", id: "166be36ffebb4523a0051fb3603bd3f6"}
+{name: "traditional doom metal", id: "5f2ae22481de4dfa82ec672c321c4e58"}
+{name: "krautrock", id: "ba3180569ddf46cd8b9561fc993b962d"}
+{name: "protopunk", id: "048a85aa071340af915f7e34937ee23c"}
+{name: "instrumental rock", id: "6b3903aa8abe4645b363558483b1586f"}
+{id: "ac30756b55a74dc389088f94c93318d0", name: "bebop"}
+{name: "cool jazz", id: "5fc86669d9ba47168090eff39081090e"}
+{id: "8c0834682dce4a31ae77433af3deafd3", name: "hard bop"}
+{name: "modal jazz", id: "ff60b41127db4bd3a4443afe92cbfa7e"}
+{id: "94ce0ba090434b5b87d63c1a8458f75d", name: "postbop"}
+{name: "rockabilly", id: "f1a053eb61bb448a964d35784c4ae8c1"}
+{id: "82e38e988a934ea9a07fff0aeba07444", name: "swamp rock"}
+{id: "997baf8b203b4567a4751c1fe348d206", name: "glitch pop"}
+{id: "73c7a867f928480a852b179d59be79ec", name: "neoclassical metal"}
+{name: "americana", id: "2c765e49a12e45ebb628f8b9cc0a0250"}
+{name: "indie folk", id: "36917620240a4fedabcb7be611ac3834"}
+{name: "dancepunk", id: "509c006f67c24c54a568d2b415cb0642"}
+{name: "baroque", id: "9e44c2c98c444aa69de30f3e75b49f1b"}
+{id: "ce70ed180f2d47a9bcee45a1b3cc3225", name: "cantata"}
+{id: "6eb07b1a25d946b4aa934d1206866885", name: "motet"}
+{name: "chicago blues", id: "f1e26a783e854365a34ddc4b5389b29d"}
+{id: "8164d906055d4ca89ab214204b301cc3", name: "electric blues"}
+{name: "neoprogressive rock", id: "d2327987362f4d708bfda8b47c3b0a54"}
+{name: "sambacan\u00e7\u00e3o", id: "77a3669cd74b4a08aa68d8858bac931a"}
+{id: "af1040cfd8bc432fa25052bd287f92ac", name: "crossover jazz"}
+{id: "c88a8b97ba4b4d45916f4c4a779ccd89", name: "jazz pop"}
+{name: "neo soul", id: "286f91689c464e4194a11aa4aeb93b8c"}
+{id: "532af7e779d14bd294167b7c5860a66e", name: "texmex"}
+{id: "5af9759a49d74027821ec854cbe1cc53", name: "latin funk"}
+{id: "cec1580aef3c4928b30258015335c7b0", name: "chipmunk soul"}
+{name: "christian hip hop", id: "0db336938ae54749af7a20895395dc82"}
+{id: "7fa479e73d3540d196f7b619a5ca9d9f", name: "deep house"}
+{name: "experimental hip hop", id: "13a4ac4a82914a03ab7b311dec6457de"}
+{id: "5eea976c1ab24d949b637d1297d5dba5", name: "jazz rock"}
+{name: "antifolk", id: "19c3396cedab4bf7ac536057788f0a48"}
+{id: "815f2b3d5b2c4901b85958de130931fb", name: "mangue beat"}
+{id: "b07b5eecc7f04529a876e0dd6b350084", name: "latin rock"}
+{id: "a190bb32e0a74c56b1425cf9cfcfa713", name: "contemporary classical"}
+{name: "renaissance", id: "54a4ff47c15343378a0cc6e3a4ee9aa9"}
+{id: "6587706821164af689a2838179a7e103", name: "ska"}
+{id: "924943cd73c845c096eb74f2a15e5d6e", name: "alternative hip hop"}
+{name: "dancehall", id: "6c3503e3bae342de9e4c7861f2053fbe"}
+{name: "garage rock", id: "b7bb11c3bb834047af651e8aba89039f"}
+{id: "8875a4417b1947299a0289525ad84574", name: "garage rock revival"}
+{name: "postpunk revival", id: "b8495241e3c7445b82dbcea5ebe9ea7a"}
+{name: "contemporary country", id: "31c0b6ffa3564c7391d7203c80e6646b"}
+{id: "abb2374f30e54d3eb4172caf78ef1f6c", name: "folk pop"}
+{name: "bluegrass", id: "a1a7b40df6e648c1a5fcb15af73d7381"}
+{id: "489cf2f90edd4fbcaa05ae248706cb3e", name: "mandopop"}
+{id: "5533d969903c4c0e92ac3bfd167796e3", name: "persian pop"}
+{id: "5a56d32f81e44301be704a060ab3b4a0", name: "production music"}
+{id: "673be4964e5b4043aef8345030d7ab9b", name: "new complexity"}
+{name: "opm", id: "f5bf17deaa0946efb7a0a49a2f5bece9"}
+{name: "emo", id: "ef0c27699c8f49fcb66e27b8242b004a"}
+{name: "chillwave", id: "18d52a87bbbf42f08338189c8c314523"}
+{name: "instrumental hip hop", id: "246958134a264872bc95b3378e0ae1b4"}
+{id: "65e2f3ade0bd4627bd83cba7c8b6d011", name: "lofi"}
+{id: "d92aaf3059414a65b741d9d48c80772a", name: "lofi hip hop"}
+{name: "cabo zouk", id: "932278bb321449368896e8dea057ab98"}
+{id: "5c8b654c0f2b40d5990be070a527b1df", name: "kizomba"}
+{id: "daf31859bf65495ba15a7e522c1f269e", name: "zouk love"}
+{name: "underground hip hop", id: "03a8749c93e64b718204b33de116d8fd"}

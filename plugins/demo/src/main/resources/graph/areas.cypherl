@@ -1,0 +1,386 @@
+{name: "Santo Amaro", id: "9be60abfaef549648a1c4616e623c37d", type: "City"}
+{name: "Belgium", iso31661codes: ["BE"], type: "Country", id: "5b8a5ee50bb334cf9a75c27c44e341fc"}
+{name: "Colombia", iso31661codes: ["CO"], type: "Country", id: "02b60d8d7164339d868d22d147d9f74a"}
+{name: "Illinois", type: "Subdivision", id: "8c2196d9b7be405190d1ac81895355f1"}
+{id: "118f866a227b46c0b20d3c205b79d8a8", type: "County", name: "Pointe Coupee Parish"}
+{type: "County", id: "96ff978d5ec84b52966298ddd4243df1", name: "King County"}
+{id: "76944c2b982f46fb9917b998e1f51473", type: "City", name: "Hau\u02bbula"}
+{name: "Porto Alegre", type: "City", id: "aa5d9bf8a6424bc8a9b3578b1b45b5f8"}
+{name: "Malaysia", iso31661codes: ["MY"], type: "Country", id: "305d19c7c040349c8d5f6ac75d2d2a09"}
+{name: "Uxbridge", id: "45f052d78417493abb2a5f8bfb24994e", type: "District"}
+{id: "329e49d2180c4ac3a06b40737e50d4d6", type: "District", name: "Aston"}
+{name: "Liverpool", id: "c249c30e88ab4b2fa74596a25bd7afee", type: "City"}
+{id: "ad54b599b1254bcdb4bff85c96c2b181", type: "Subdivision", name: "Hillingdon"}
+{type: "Subdivision", id: "5ee7ea171e59453fb410a1412893f5f2", name: "Nottinghamshire"}
+{name: "NordrheinWestfalen", id: "1de7fa77cb5240a2b82a251c7818249d", type: "Subdivision"}
+{name: "Saint Michael", id: "9c9f73765b0949478741e106e947472c", type: "Subdivision"}
+{id: "c7af45b2e713496da4fa7580b467b6b0", type: "Municipality", name: "Thiene"}
+{type: "City", id: "bfb8ed5a73424a01a1f294e620c3416b", name: "West Reading"}
+{name: "Poland", iso31661codes: ["PL"], type: "Country", id: "dd7f80c8f0173d0186082a8c9c32b954"}
+{id: "23d10872f5ae3f0cbf55332788a16ecb", type: "Country", iso31661codes: ["SE"], name: "Sweden"}
+{name: "Philadelphia", id: "0eeb01c26e3146ad96b8319749f731d2", type: "City"}
+{id: "2fb5445d398749fe957af730a7acc4a2", type: "City", name: "Baltimore"}
+{name: "New York", id: "75e398a35f3f42249cd80fe44715bc95", type: "Subdivision"}
+{name: "Moscow", type: "City", id: "f310740cad6248c0839be86581b9f464"}
+{name: "Waltham Forest", id: "16dc51f3ec544c74a8dd3510829049db", type: "Subdivision"}
+{id: "66eb3e73d69e35819a23a73b4c64c8dd", type: "Country", iso31661codes: ["LV"], name: "Latvia"}
+{name: "Eisenach", type: "City", id: "8331b71299b941efbf580f033f8d926a"}
+{name: "Tennessee", id: "f9caf2d896384b96bc498462339d4b2e", type: "Subdivision"}
+{name: "Honolulu County", id: "8c2e00ca959e44b19f793b723db5aee4", type: "County"}
+{type: "County", id: "f95444f4d5564a99b898e610bbdb86cb", name: "Clarke County"}
+{id: "627f7b9032b64bc6b11eee1d86ca1cd7", type: "Subdivision", name: "Camden"}
+{name: "Agoura Hills", id: "ab42be9685794952b29a5cbdf7227e7e", type: "City"}
+{type: "Subdivision", id: "aec173a20f12489e812b7d2c252e4b62", name: "South Carolina"}
+{name: "Chicago", type: "City", id: "29a709d80320493e8d0cf2c386662b7f"}
+{name: "Berks County", type: "County", id: "78946bed4b844dac9890144ed7fc1118"}
+{name: "S\u00e3o Paulo", id: "33e0f86cd709448da484d55778913af1", type: "City"}
+{iso31661codes: ["GB"], name: "United Kingdom", id: "8a754a1600273a29b6d72b40ea0481ed", type: "Country"}
+{type: "Subdivision", id: "bb7aee7273c543dfb5f202f87382b1bf", name: "Paran\u00e1"}
+{iso31661codes: ["CA"], name: "Canada", id: "71bbafaae8253e158ca9017dcad1748b", type: "Country"}
+{id: "15eb3c9b820a4c71afa2055e10761f0d", type: "Subdivision", name: "Tehr\u0101n"}
+{type: "Country", id: "7c81bb69a99b3487b6d40f76d7a29ca0", name: "China", iso31661codes: ["CN"]}
+{type: "City", id: "7e5e7fd7c1eb4cb887e2fb1c0eda9e48", name: "Buffalo"}
+{id: "343570678f7f4c7a8d5e99b6e60f7891", type: "City", name: "Gary"}
+{id: "116e3eb12b1442c991a17a2510dcc4b3", type: "City", name: "Leeds"}
+{name: "Leipzig", id: "20619e36fca84499bcc8be01a3ea3e41", type: "City"}
+{name: "Canton", type: "City", id: "e794c48d2e184e1a830ccdf24a4ba07c"}
+{name: "Pasadena", id: "56e1c305859d4fbb8a7c6e45e1b8ebf1", type: "City"}
+{name: "Sheffield", id: "3ce737cbf5bb403da98ae0602670229f", type: "City"}
+{name: "Pima County", id: "f97a66dd1fc34a20937484d13eb681a2", type: "County"}
+{id: "f1295a68ba5b4591afce1e9ab1eb48ec", type: "City", name: "Lettsworth"}
+{name: "Serra Negra", id: "6098c9da59bf436dbc55af29b19ffffa", type: "City"}
+{type: "County", id: "03cc53dcbd4344c8a617b3759492146a", name: "Hamilton County"}
+{id: "555e5b3025cf40baa933ce7acca5866d", type: "City", name: "Lawrence"}
+{name: "Lambeth", type: "Subdivision", id: "6f34ea39ca6c498297313a5c7a0edf36"}
+{name: "Dundee", type: "City", id: "9f160583bd604f8dbfd556c2f0d6f51c"}
+{name: "Maryland", id: "1ed51cbe42724df99b1844b0d4714086", type: "Subdivision"}
+{id: "4773f7170f124d1eb7522301f2dc5a6e", type: "County", name: "Grays Harbor County"}
+{id: "a37eca4dc1e248a3bcba61796db97ebf", type: "District", name: "Kensington"}
+{name: "San Diego", type: "City", id: "82f3a697ba65404da1ed360147af7d10"}
+{name: "Sandwell", id: "a4fd9a35f9f643519a1b022fa570e958", type: "Subdivision"}
+{id: "d396388b3d7c42e396d216df964e8c07", type: "City", name: "Solingen"}
+{name: "Windsor and Maidenhead", type: "Subdivision", id: "77db25b27ac3409a918494903a77b615"}
+{id: "2021b98380b84f6ba2a97d33c23e15b6", type: "Subdivision", name: "Devon"}
+{name: "Bay County", id: "c4ec0775a31c48eba0f018779d1ee748", type: "County"}
+{id: "ff2ee1adfebe4b488999e77870b62744", type: "Subdivision", name: "Th\u00fcringen"}
+{type: "Subdivision", id: "e9534cdff4d64346bfbe6a34619e518a", name: "Lombardia"}
+{type: "Subdivision", id: "6fa1c7da66894cec85f9680f853e8a08", name: "Scotland"}
+{name: "Milwaukee", id: "4dc3fa97cf9b43f0bec9fcc52d6215d5", type: "City"}
+{type: "Municipality", id: "80e5d577bd4e435c86de909c76a74a58", name: "Stockholm municipality"}
+{id: "e5d8d20581d33cd38956d5aaa0c0173f", type: "Country", iso31661codes: ["BB"], name: "Barbados"}
+{name: "New Jersey", id: "a36544c1cb404f449e0e7a5a69e403a8", type: "Subdivision"}
+{type: "City", id: "bbc88d721f3249368dc6b62b3318e1c4", name: "Ottawa"}
+{name: "Leinster", type: "Subdivision", id: "e673d48d9eec4941a5fe9e6c330f9b26"}
+{name: "Basildon", id: "9b4cb463977746c38190e1cb3da2749f", type: "City"}
+{id: "204dd468f79e475d94a764e417246439", type: "Subdivision", name: "S\u00e3o Paulo"}
+{id: "00b3c14ac02b474bbbbbb0cffd76ca3e", type: "City", name: "Santos"}
+{id: "df733e7b576e48529a3e4192f0aa6e23", type: "County", name: "Chester County"}
+{name: "San Angelo", type: "City", id: "b656a19cbc97415bb702d3b12d58385a"}
+{id: "852531bf3410401fb4329c3157a386b9", type: "City", name: "Manchester"}
+{type: "City", id: "04e60741b1ae407880bbffe8ae643ea7", name: "Duluth"}
+{name: "Erie", id: "25a93b61e21047e3bd2e41b486e78885", type: "City"}
+{name: "Duval County", id: "5214ff6ae9714c2ba529ce46234c96d7", type: "County"}
+{name: "Paris", id: "dc10c22be51040068b7ffecb4f36436e", type: "City"}
+{name: "Cleveland", id: "7b2ca1e7e7f64155881dc660a45c11e8", type: "City"}
+{iso31661codes: ["YU"], name: "Yugoslavia", id: "885dce63c21130338cf746cb82d440c7", type: "Country", iso31663codes: ["YUCS"]}
+{id: "cd22d0bac79b45b3a8e0617b240df5f0", type: "City", name: "Las Vegas"}
+{type: "City", id: "f03d09b339dc4083afd6159e3f0d462f", annotation: "This is Greater London, which includes but isn't restricted to the City of London.", name: "London"}
+{name: "Mato Grosso do Sul", id: "c6a3af9e618b461e8f87380656be4fb9", type: "Subdivision"}
+{type: "City", id: "f1ac379f8cd345c38da080c429b36c5e", name: "Budapest"}
+{id: "8a0563328dc0489fa0d65e0c8352af99", type: "County", name: "Wayne County"}
+{type: "Country", id: "f45b47f85796386eb1726c31b009a5d8", name: "Brazil", iso31661codes: ["BR"]}
+{id: "58d2816bdaf94fc5962c06967f14a5e5", type: "City", name: "Austin"}
+{type: "Subdivision", id: "df50033689a04dcc9a331ca21e642867", name: "PohjoisKarjala"}
+{name: "Berlin", id: "c9ac1239e83241bc9930e252a1fd1105", type: "City"}
+{name: "Ripley", id: "d39111ed55a24b4a9d4b57666b1b7932", type: "City"}
+{type: "Subdivision", id: "ae0110b613d4499891165b926287aa23", name: "California"}
+{name: "Venice", id: "c4bc54fc34db40129461e9e5503aca9d", type: "District"}
+{name: "Oklahoma", id: "d2083d8409e24d458fc045eed33748b5", type: "Subdivision"}
+{name: "Alagoas", type: "Subdivision", id: "b9591e39f1704bf99bbbaa6f2a83a425"}
+{id: "bfae81512ba24f8fbf2e8fc16ce352c6", type: "City", name: "St. Joseph"}
+{id: "2d5222d5599a45a4b4ca26b52ed8d6e8", type: "County", name: "Buchanan County"}
+{id: "07fc79d7d5a2413c927fbbfffa0d8c00", type: "City", name: "Westbury"}
+{id: "1cea068b18944711957847d9cfff5d84", type: "City", name: "East Harlem"}
+{name: "Kensington and Chelsea", id: "b957617134344d1b8883165ed6e65d2f", type: "Subdivision"}
+{name: "Netherlands", iso31661codes: ["NL"], type: "Country", id: "ef1b7cc0cd2636f48ea004d9623786c7"}
+{type: "County", id: "9c5263ca80674a03add0cb30303a1543", name: "Pulaski County"}
+{id: "8524c7d9f4723890a458f28d5081d9c4", type: "Country", iso31661codes: ["NZ"], name: "New Zealand"}
+{id: "6bdecc27eb52400fb961863290f13963", type: "Subdivision", name: "Modena"}
+{name: "Bellingham", id: "3b3c74f838634af6b1af5a523d9f3831", type: "City"}
+{name: "Rio de Janeiro", id: "9443d4f5668c4f3096bd6caf831de30f", type: "City"}
+{type: "Subdivision", id: "1b420c0851a54bdd9b0ecd601703d20b", name: "Hawaii"}
+{name: "Kingdom of the Netherlands", id: "aee96acc29ab4f1bb23d52012b29c25b", type: "Country"}
+{name: "Washington, D.C.", type: "Subdivision", id: "af59135f38b54ea4b4e2dd28c5f0bad7"}
+{name: "Aylesbury", type: "City", id: "d699e26a259944b0976fe0b4a660453d"}
+{type: "Subdivision", id: "8788d6c2c7794be5ad47cf0a95e0f2a0", name: "Arkansas"}
+{name: "Guinea", iso31661codes: ["GN"], type: "Country", id: "a58af0f8b2383da2a57b4aa0ff4ab574"}
+{id: "10adc6b563bf4b4e993eed83b05c22fc", type: "City", name: "Seattle"}
+{id: "df1aae4ba7ab473ebce7eb5de94a002b", type: "Subdivision", name: "Vyso\u010dina"}
+{name: "Orange County", id: "8ba9ac5a5b4e4eccb24ae730920fc12b", type: "County"}
+{name: "Wandsworth", id: "54181a4b9f774919b8c5f7af03fbbe17", type: "Subdivision"}
+{name: "TelAviv", id: "23a5d590f8ca4e1eb6e241242ffa6c14", type: "Subdivision"}
+{id: "a8d5b2905f954039871d404f33d714de", type: "County", name: "Contra Costa County"}
+{name: "Alton", type: "City", id: "39e1719e26044b59b698dab7caf85b33"}
+{id: "781b0c543d54362da9418a617def4992", type: "Country", iso31661codes: ["PT"], name: "Portugal"}
+{name: "Brooklyn", type: "District", id: "a71b0d32775249e985942247ad6ac12c"}
+{type: "City", id: "b2cf490fa8a74875a1b7addede3b327f", name: "Cincinnati"}
+{type: "Subdivision", id: "6adffea3b78f4670ab6ecff834a41bde", name: "Brandenburg"}
+{iso31661codes: ["MX"], name: "Mexico", id: "3e08b2cd69f3317cb1e4e71be581839e", type: "Country"}
+{name: "Israel", iso31661codes: ["IL"], type: "Country", id: "03691455bb4637e391d2cb064a35ffcc"}
+{name: "Enfield", id: "1151838204c9473d98d62c0f4b2b9bd9", type: "Subdivision"}
+{type: "City", id: "86fbdd3caaac4aed916ab361f7e1a8de", name: "Napoli"}
+{name: "Miami", type: "City", id: "4a9aeb42376342348fb81167ac1dfdfe"}
+{id: "8aa999fd7803426b80ed62fa15cc7386", type: "City", name: "Priest River"}
+{id: "0573177b9ff9464380bced2513419267", type: "Subdivision", name: "Ohio"}
+{id: "5e16f82b8de74327a3139818bf92c602", type: "Subdivision", name: "Salerno"}
+{name: "Buckinghamshire", id: "fe33f5dc33234d649a0244dc94eb2363", type: "Subdivision"}
+{name: "County Dublin", id: "a43822178e6841018ac02f14a31dd44d", type: "Subdivision"}
+{type: "Subdivision", id: "6978245c9b5e4a4c82c183cf5e54584f", name: "Wiltshire"}
+{id: "9a5d387b26b24beaa9c9f2844148a4aa", type: "Subdivision", name: "Hertfordshire"}
+{name: "Westmoreland", id: "ac5de91c42454890a87e93dc3ac61030", type: "Subdivision"}
+{type: "Subdivision", id: "1240a736eef846079a3410a39d0a26bb", name: "Overijssel"}
+{name: "Spain", iso31661codes: ["ES"], type: "Country", id: "471c46a7afc531c4923cd0444f5053a4"}
+{type: "City", id: "d33ee95cb8dd442bb29bed1018539093", name: "SaltburnbytheSea"}
+{type: "Subdivision", id: "cc55c78b15c945dd8ff44a212c54eff3", name: "Indiana"}
+{id: "390b05d411ec3bcea343703a366b34a5", type: "Country", iso31661codes: ["IE"], name: "Ireland"}
+{type: "City", id: "2970b09545464b3f939247bf5eab3c38", name: "Arapiraca"}
+{type: "Subdivision", id: "4b190b90aafd4d878a5195a710516176", name: "Aichi"}
+{type: "County", id: "2818e85823fc4aa1a63e434b44da6b5c", name: "Philadelphia County"}
+{name: "Travis County", id: "dc0abf40fcd44b42813bdb532f6b4ba2", type: "County"}
+{id: "ab47b3b2838d463c990730dcd3438d65", type: "Subdivision", name: "Nevada"}
+{name: "England", id: "9d5dd6753cf442969e3967865ebee758", type: "Subdivision"}
+{id: "81bba343f50e4813aca12414e9fa901a", type: "County", name: "St. Louis County"}
+{name: "Uusimaa", id: "942bd6e5e5904202b16fde6335211dd5", type: "Subdivision"}
+{iso31661codes: ["VN"], name: "Vietnam", id: "0158e991c3c6374a9b9d024bbaff6980", type: "Country"}
+{name: "Bangkok", id: "768367d2ac8c4dafba7094710ad4870a", type: "City"}
+{type: "Country", id: "2dd47a6491d53b13bc9480043ed063d7", name: "Jamaica", iso31661codes: ["JM"]}
+{id: "030889875f2c44f1aec6e2f147d133af", type: "City", name: "Godalming"}
+{name: "Oxfordshire", id: "44e5e20e8fbc4b07b3f222f2199186fd", type: "Subdivision"}
+{name: "\u00celedeFrance", type: "Subdivision", id: "d79e45018cba431b96e7bb9976f0ae76"}
+{name: "Bras\u00edlia", id: "4ad93f0fe371442c911fe00a18b32804", type: "City"}
+{name: "Florida", type: "Subdivision", id: "d2918f1ac51e4a4aad7fcdd88877b25f"}
+{id: "e331bfdfb908429ca79b710cf9c06abb", type: "City", name: "Boston"}
+{id: "eca79b55a6c44078a3838353271ee81e", type: "City", name: "Hannover"}
+{name: "Clewer", type: "City", id: "32fd275d77314d78bcded9a14d148c78"}
+{name: "Manhattan", id: "261962ead8c24eafa80cf14376ffadb0", type: "District"}
+{type: "City", id: "26b6c7c864634f5889be95e079ef6e81", name: "El Cerrito"}
+{id: "7244c93493f34daf8c4e9323889ad63d", type: "City", name: "Belford Roxo"}
+{id: "c65002779a3d349bbf3041afdbf42add", type: "Country", iso31661codes: ["IT"], name: "Italy"}
+{name: "Milwaukee County", type: "County", id: "891cfa2fb1ce4b48b8c328d9219c99e7"}
+{id: "1d672f5b347d473d8d19218f669164c0", type: "County", name: "Essex County"}
+{id: "63ee9426d32f4593a2626401bc85c6ba", type: "Subdivision", name: "Stockholms l\u00e4n"}
+{name: "Rancho Santa Margarita", type: "City", id: "497c315173cb4c959a5295ff4c6360a7"}
+{name: "AbingdononThames", type: "City", id: "d840d4b389874626928b398de760cc24"}
+{name: "West Yorkshire", type: "Subdivision", id: "c996bd095afd4a0dadf061aebb7b795d"}
+{id: "c58e25fa9d994ff3b4b8a7e7b2cf452c", type: "Subdivision", name: "Essex"}
+{id: "e1c1215fdcc035b4b840d2ca2151593b", type: "Country", iso31661codes: ["EE"], name: "Estonia"}
+{type: "Subdivision", id: "8f6eb2a69679478db2ac4de8340d5a33", name: "Pelh\u0159imov"}
+{type: "City", id: "ca61e2350f314c0e89638232222ef6a8", name: "Oklahoma City"}
+{name: "Kali\u0161t\u011b", type: "Municipality", id: "8a7722dd33774da78c1f1fd5eee51c39"}
+{type: "Subdivision", id: "a98ab30dfb0f491a933a154e3d77a8e0", name: "Veneto"}
+{name: "Milano", type: "Subdivision", id: "9ceb94739fa64077be0502113549dd87"}
+{id: "30bcaa9298704798be1a4e0036755316", type: "City", name: "Osaka"}
+{name: "Leeds", id: "400bdd75a3a048e2a6aec4733366aff3", type: "Subdivision"}
+{type: "Country", id: "d3be28b441f737528a05ed45e1d1e492", name: "T\u00fcrkiye", iso31661codes: ["TR"]}
+{id: "86d8a716a1bd44c38d19b72b57e86629", type: "City", name: "Yonkers"}
+{type: "Country", id: "eb52ca74dd1137a1a3fa154430bf2df2", name: "Slovakia", iso31661codes: ["SK"]}
+{name: "Zwolle", id: "083e1d3e006149aeaf25ad4c217a965d", type: "City"}
+{name: "Distrito Federal", type: "Subdivision", id: "0fae69cbdb5a438c9cbdaf63f5534e89"}
+{type: "City", id: "5bf384d3bac24e5fbd8f7af6ade08c5c", name: "J\u00fcterbog"}
+{name: "Tucson", type: "City", id: "7c71f82198a04f1bbf6b87fe1d6c89f0"}
+{name: "Recife", id: "85e6632e0dd945c8ae858a7ec6310e4a", type: "City"}
+{name: "Essex County", type: "County", id: "8c5a7ac1689b4360924e8c5c2a03ca37"}
+{type: "County", id: "37bde643e4dd41ce9f37bcd8ff215349", name: "Riverside County"}
+{id: "f999fe3fb2e54a2a8f5beed90aae23d9", type: "District", name: "Leyton"}
+{type: "Subdivision", id: "943fc54ce6434a16926d08e0dedf5667", name: "Bahia"}
+{name: "Redcar and Cleveland", id: "3634a72f55924536931d7cd97443aae2", type: "Subdivision"}
+{iso31661codes: ["DE"], name: "Germany", id: "85752fda13c431a3bee50e5cb1f51dad", type: "Country"}
+{id: "3c810219baf24fffb98c46b425eea1f5", type: "City", name: "Ciudad de M\u00e9xico"}
+{name: "Madison County", id: "ee3324a689304fb6bd642b93774f8816", type: "County"}
+{type: "City", id: "26e0e53419ea4645bfb31aa4e83a4046", name: "Atlanta"}
+{id: "c3e355df0ba34850b13215e96a7d288c", type: "County", name: "Alameda County"}
+{name: "Macei\u00f3", id: "632cdfc5ec3e491fa3e1169f4f7d7e98", type: "City"}
+{name: "Uruguay", iso31661codes: ["UY"], type: "Country", id: "ea88d39587c93c47b49a114cad41fd39"}
+{id: "39383cce6f784afeb19a8377995ce702", type: "Subdivision", name: "Washington"}
+{name: "Napoli", id: "c4a1a78a66e34921a54e942ec883dcee", type: "Subdivision"}
+{name: "Fulton County", type: "County", id: "2b66da02b2e34220bff5875d9a5a973a"}
+{id: "bbe3b20fc45844bdbc36e42ece90d159", type: "Subdivision", name: "Alger"}
+{name: "Ontario", id: "2747553fb44d44c4a7c3b67412b6f10b", type: "Subdivision"}
+{name: "Lancashire", id: "5c6f4550e4ae457099c9dc133582d1aa", type: "Subdivision"}
+{type: "Subdivision", id: "a510b9b1404d4e238db80f6585909ed8", name: "Qu\u00e9bec"}
+{id: "77ef4affd5bb47f18f3f657210f790d5", type: "City", name: "Juazeiro"}
+{id: "512fd797ed1842709f5001b311c83a97", type: "City", name: "Penn"}
+{id: "6170a824ce9d48d7b28f9e493e220436", type: "City", name: "St. Petersburg"}
+{name: "Southgate", id: "c9bf7b06c7534c03b35cb27364b77e2e", type: "District"}
+{id: "312bc5bb7e433e6381c6b4d712b37b2c", type: "Country", iso31661codes: ["HU"], name: "Hungary"}
+{iso31661codes: ["IR"], name: "Iran", id: "a63fbc7faf0033c786163e86df9fc16b", type: "Country"}
+{id: "090f1b02a6164c9a846ae451e90ffed8", type: "Subdivision", name: "Rio Grande do Sul"}
+{name: "Bristol", type: "City", id: "40d758a4b7c240f3b4395efbd2a3b038"}
+{type: "Municipality", id: "9b3f6621ac1841dfb72058a4b86703cb", name: "Positano"}
+{id: "696cb3e0508430ab991665ece70adbf6", type: "Country", iso31661codes: ["DO"], name: "Dominican Republic"}
+{id: "48802a32075a3805a183277c66047693", type: "Country", iso31661codes: ["IS"], name: "Iceland"}
+{name: "Australia", iso31661codes: ["AU"], type: "Country", id: "106e0becb6383b37b731f53d507dc00e"}
+{type: "City", id: "c672538038354f29b7953519258a00d4", name: "Nelson City"}
+{name: "Suffolk", id: "6e2d2d30dbc94d2799f7df571dbd0646", type: "Subdivision"}
+{id: "10cb2ebd1bc74c11b10d54f60c421d20", type: "Subdivision", name: "Wisconsin"}
+{type: "Country", id: "b9f7d64046e8313eb158ded6d18593b3", name: "South Korea", iso31661codes: ["KR"]}
+{type: "Subdivision", id: "70d81d56533f444482d02453f7ec2aa8", name: "H\u00f6fu\u00f0borgarsv\u00e6\u00f0i\u00f0"}
+{name: "Idaho", id: "f2532a8e276c457ab3d90a7706535178", type: "Subdivision"}
+{name: "Reykjav\u00edk", id: "e498a3ef704c462eb1446e6fc108a6f2", type: "City"}
+{name: "Pomona", id: "f65f63735044416b985f1ea5a1f4e436", type: "City"}
+{id: "01428650fbe24aabaca2a1d562a93caf", type: "Island", name: "Ireland"}
+{type: "City", id: "b86b7e97c4e24ec2942b5a6cd8eea1da", name: "Bonn"}
+{name: "Detroit", id: "b03ff310d8e245cf9455769f76641eb2", type: "City"}
+{id: "208e783b661d4164935a90f9e7937195", type: "City", name: "Belo Horizonte"}
+{id: "a769ad5b09884963b4804f91e33f2beb", type: "Subdivision", name: "Greater Manchester"}
+{type: "Subdivision", id: "2b568f1a0bbc441686adced6ef6d56f4", name: "Sachsen"}
+{iso31661codes: ["PH"], name: "Philippines", id: "786532a52e36315abdf2221dc1b64b72", type: "Country"}
+{id: "7e4475a356a04a799e0dc19881e14631", type: "District", name: "Upper East Side"}
+{id: "74b24e62d2fe42d29d9631f2da756c77", type: "City", name: "Toronto"}
+{name: "New South Wales", type: "Subdivision", id: "ee8fe1ca7455485dafbc064844f5ee43"}
+{id: "ce209e56cda5358e96db830e3405b675", type: "Country", iso31661codes: ["TH"], name: "Thailand"}
+{id: "6a264f946ff130b19a8141f7bfabd616", type: "Country", iso31661codes: ["FI"], name: "Finland"}
+{name: "Montevideo", id: "bdf7509de81a4286a55bc159be4267d7", type: "City"}
+{name: "Helsinki", id: "39d621981e764de4b079e86e3a393bbc", type: "City"}
+{type: "Subdivision", id: "4b8c47dd0fe2450e8a21d4d739ee0e0c", name: "BadenW\u00fcrttemberg"}
+{type: "County", id: "23b1c969cd8d4c3ebfb6ddad2f88d204", name: "Bonner County"}
+{name: "Michigan", type: "Subdivision", id: "29fa065fa568418c98b95023f64d9312"}
+{name: "Stark County", type: "County", id: "b158fe6f66af48f190d3c616db726bd2"}
+{type: "Municipality", id: "815a83fab9cf475b93671cf0a9da7996", name: "North Hempstead"}
+{name: "WestVlaanderen", type: "Subdivision", id: "69b9ee6444ca4fc19f53d52b9cf55dd8"}
+{type: "Subdivision", id: "07607044814047babb247129babe586b", name: "West Midlands"}
+{type: "Subdivision", id: "7fdfdefe9b3b48108c3441e9d9e7bcfb", name: "Montevideo"}
+{type: "Country", id: "2db42837c8323c27b4a308198f75693c", name: "Japan", iso31661codes: ["JP"]}
+{name: "Nagoya", id: "e57442a4b5d245b08d5069c48541482d", type: "City"}
+{id: "d10ba752c9ce4804afc07ff94aa5d8d6", type: "Subdivision", name: "Georgia"}
+{name: "Foggia", id: "cde969648ceb439f9e53177f0ac00fc5", type: "Subdivision"}
+{name: "Minas Gerais", type: "Subdivision", id: "9a660fa5fba2417286bc62ce5de96250"}
+{type: "Subdivision", id: "fe92d6d64f354a0ea48ab802ae9cdaf4", name: "Surrey"}
+{name: "Puglia", id: "0a01b41fa8dd4223907eaa9b45a0f958", type: "Subdivision"}
+{id: "86c046482c5c4c3387d98a2384c0d05c", type: "City", name: "Modena"}
+{name: "Pennsylvania", id: "75d8fdcf03e943d99399131b8e118b0b", type: "Subdivision"}
+{id: "25b3e1fde92945a5ba708f270a5fad42", type: "City", name: "Palm Springs"}
+{type: "City", id: "0d2238db557e4ac4b48d550d8b6c1ede", name: "City of Lancaster"}
+{id: "83f22bb64631443cbace9fae8540362a", type: "City", name: "San Francisco"}
+{name: "Salvador", type: "City", id: "ded88b07192f426595a65085ee12f4ca"}
+{id: "0831065851eb380180de5a0739207115", type: "Country", iso31661codes: ["FR"], name: "France"}
+{name: "South Yorkshire", type: "Subdivision", id: "b2cadf3d73d54017b7405897eccc8445"}
+{name: "Westchester County", id: "c62d55f605a74002969b1f85a97d4558", type: "County"}
+{type: "County", id: "f2ed19cb863446418a6e33d798fe6375", name: "Erie County"}
+{name: "Stockholm", type: "City", id: "1127ddc2eab3466287186adbdeea3b10"}
+{name: "Birmingham", type: "City", id: "226c4dcaef2a4d4bba254118d116557a"}
+{name: "Panama", iso31661codes: ["PA"], type: "Country", id: "6f85633bdff43fb4babdfb89b3628041"}
+{name: "Broward County", type: "County", id: "4d9d9bb7a41940adb292dea20df41a35"}
+{name: "EmiliaRomagna", id: "08bd9a2934cb4a72b9edff848aef6539", type: "Subdivision"}
+{name: "Los Angeles County", id: "720f82726ba348f7b78e14cd2641c2cf", type: "County"}
+{id: "735f943663e34ad0ae6d9afdb055950d", type: "City", name: "Barnwell"}
+{name: "Kansas City", type: "City", id: "c1fc21db40e947f5af93f3ebe6581113"}
+{name: "Vicenza", id: "79f5d7804a624ba8b984d46f81c13874", type: "Subdivision"}
+{type: "Subdivision", id: "3463449e5e104278864834a4fd2582f0", name: "Col\u00f3n"}
+{type: "Subdivision", id: "dbcfe24c1c0b4722addf28b8696e32f8", name: "Merseyside"}
+{id: "903111d99dc24129b08a3cf52bc72757", type: "City", name: "Bay City"}
+{name: "Hertford", id: "93e36643acf74fb48760de9d6bebfe4c", type: "City"}
+{id: "bfb21323f5414a3797604eea88e73740", type: "County", name: "Middlesex County"}
+{id: "d151f5d1296b4f43945b1a681bcabc00", type: "City", name: "Battersea"}
+{id: "2ea52ae100ee406ea8f150fb88554d24", type: "Subdivision", name: "Flanders"}
+{id: "d793f202faf04de883e29ddfca54a35f", type: "City", name: "Milano"}
+{name: "San Diego County", type: "County", id: "a0834db5217b4548a40a05ec96a9ec5e"}
+{name: "Nassau County", type: "County", id: "3d1aad97ab444494a0d52a2a66ffdc0b"}
+{name: "Limerick", id: "1063266aafe64fb3ab510d290a79f979", type: "City"}
+{name: "Barnwell County", id: "e4b576f6bc004f2897312749c9cd324b", type: "County"}
+{name: "County Limerick", id: "5a4c78b49e1f48f9822a476e2010b063", type: "Subdivision"}
+{id: "066c60ed4afe4a85a3bff203930dad79", type: "County", name: "Whatcom County"}
+{iso31661codes: ["TW"], name: "Taiwan", id: "41637cec9a4f389c86d2fc6abf3357b5", type: "Country"}
+{type: "City", id: "dbacf2e37e3e4cee8804999b109285fa", name: "Santa Monica"}
+{name: "Tom Green County", type: "County", id: "e1be9445484f4d7d95b5e5ac770c85fd"}
+{name: "Hartlepool", id: "cd6855d00dff4c06a6419ef565d25dc1", type: "Subdivision"}
+{name: "West Sussex", id: "a7251dbd388c4fdfa2941bcde106ddf7", type: "Subdivision"}
+{id: "7dc47ab9c7ff428297e0bd53db80ff9d", type: "City", name: "Adelaide"}
+{id: "daff48e99a3c4a72b52b61d3d36c6d0d", type: "County", name: "Hudson County"}
+{name: "Fort Lauderdale", type: "City", id: "a2993fdb6cc649daabe6831142053fd1"}
+{name: "High Green", type: "District", id: "90f11ec362044fc3b0e967a1a6771d63"}
+{id: "15060f0d3bfc47728299bd45db706a40", type: "Subdivision", name: "Pernambuco"}
+{id: "f5ffcc03ebf2466abb11b38c6c0c84f5", type: "Subdivision", name: "Minnesota"}
+{id: "1462269e911b4db3be41434393484e34", type: "Subdivision", name: "Missouri"}
+{id: "1e4d837bb0ac4cf398bb1afc7828e53d", type: "Subdivision", name: "South Island"}
+{id: "bf9353d8da524fd9864552b2349b4914", type: "Subdivision", name: "Arizona"}
+{type: "County", id: "c29f251c1001448e881048f94fb029e5", name: "Oklahoma County"}
+{type: "Subdivision", id: "2978b4573c4a4a348b3cd35e4804c42b", name: "Niedersachsen"}
+{id: "ffa23254203a4e8b917386be427dcfef", type: "County", name: "Erie County"}
+{name: "National Capital Region", type: "Subdivision", id: "71a9f5dc6b9b45ea913b84ee9268cf63"}
+{id: "619414445a8343e2ba484db7438e0f26", type: "District", name: "Brixton"}
+{name: "Watford", type: "City", id: "7dfd58d9551149779b8611a616631edd"}
+{type: "Subdivision", id: "f934c8dae40e40568f8c212e68fdcaec", name: "Texas"}
+{id: "40e43adcce17485ea229d8759d6cabbc", type: "City", name: "Worksop"}
+{name: "Hoboken", type: "City", id: "0a61386e15df4a38a1f6d751e133a1a9"}
+{name: "Clark County", id: "b35c13acecf744a0b26213b7e6cb32b9", type: "County"}
+{id: "5b0b6225584c3942b69d5efceb9989af", type: "Country", iso31661codes: ["SI"], name: "Slovenia"}
+{name: "Westford", type: "City", id: "800fc0fcc27f43fab4eabd5f017c9127"}
+{iso31661codes: ["UG"], name: "Uganda", id: "1ac655f112d1351aa2b28404167e0e0b", type: "Country"}
+{type: "Country", id: "50cc7852862e30aeaa82385fe7135b7f", name: "South Africa", iso31661codes: ["ZA"]}
+{name: "Lebanon", iso31661codes: ["LB"], type: "Country", id: "8138206e57863f86a53b19a7303e7419"}
+{id: "2b15d4dfae714465ad1905f442a5913b", type: "Subdivision", name: "South Australia"}
+{name: "Sierra Madre", type: "City", id: "597e46426e2d4d7fa443b416c4b08342"}
+{type: "City", id: "fa54a4b5ed8f41f5ab67ed36be2c3890", name: "SintNiklaas"}
+{id: "dec4979ec0a3469ca052cee5f1e71de9", type: "City", name: "Shanghai"}
+{name: "Braintree", type: "City", id: "ed911a846a694dd7881e3e53e7fde18e"}
+{name: "Manila", type: "City", id: "dcdf24691d204378a2a2f5f462fcc873"}
+{name: "Salzburg", id: "e684b52718ff4f8485db4a66f3b10dd0", type: "Subdivision"}
+{id: "a640b45cc17349b18030973603e895b5", type: "City", name: "Aberdeen"}
+{id: "704b5889896e4f3ab941d2e3a8b50462", type: "Subdivision", name: "Antioquia"}
+{name: "Munster", type: "Subdivision", id: "f5ecb4b1b2874b019d7a7c366ede50f9"}
+{name: "Greece", iso31661codes: ["GR"], type: "Country", id: "803db0cab6ed3bbcaeb8f89efd0a2168"}
+{name: "Halton", id: "1a7a4088700d4b8da66f54789aea711a", type: "Subdivision"}
+{name: "Jackson County", id: "d92abad639884f9db0f4754b960d7e6b", type: "County"}
+{type: "City", id: "eee2e250e74b4216896dec1980ea123c", name: "Heidelberg"}
+{id: "1faace731d874bdaa4192e8f7f73f836", type: "City", name: "Hartlepool"}
+{name: "Windsor", type: "City", id: "e4f1e28892a04f368f0e23397e261a99"}
+{name: "Campania", type: "Subdivision", id: "f05bf3f96678499a85c04edcd24e3c27"}
+{name: "Pinellas County", id: "6c3401034dee4a7c8dc2af07c57055f7", type: "County"}
+{name: "Russia", iso31661codes: ["RU"], type: "Country", id: "1f1fc3a4950039b89f10f0a465557eef"}
+{iso31661codes: ["DZ"], name: "Algeria", id: "28242750534a326b8ed61b03dfb88cd0", type: "Country"}
+{name: "Athens", id: "29d7853f28be41148a5b5dd95d162d69", type: "City"}
+{name: "Los Angeles", id: "1f40c6e147ba4e35996ffe6ee5840e62", type: "City"}
+{name: "Berkeley", id: "f9719692c39a4d9cbf8cdd4035b09534", type: "City"}
+{name: "Hawthorne", type: "City", id: "172d7632c70743199861929564e77601"}
+{id: "e68879f9bd9541ff96bac082ff37cc74", type: "City", name: "Nashville"}
+{id: "74e50e585deb4b9993a2decbb365c07f", type: "City", name: "New York"}
+{name: "Kingston", id: "23e0d1359fe748cbb2c493addd3d1e37", type: "Subdivision"}
+{type: "County", id: "6b3dc6ff07b34e54bcca2613971965e2", name: "Cuyahoga County"}
+{id: "afff1a94a98b432288743148139ab6da", type: "City", name: "Wien"}
+{id: "fc68ecf5507e4012b60bd93747a3cfa7", type: "Subdivision", name: "Louisiana"}
+{name: "Tehran", type: "City", id: "aaa5899ff0b74bc1bae4aba7f6770402"}
+{type: "City", id: "9150ffc9be8642ff96b6a4fee1ce2b52", name: "Little Rock"}
+{id: "78b0f0f02b1342c3b99ac8a6428ab112", type: "District", name: "Deptford"}
+{type: "City", id: "3e4cea6af4b949e0aadbdb3568db5ecf", name: "Crawley"}
+{type: "Municipality", id: "18bb1f846c294311978c3d33f995b11b", name: "West Chester"}
+{name: "Suffolk County", id: "eaf6d344b79a4292a70f441f00c164f3", type: "County"}
+{id: "69785016bc2e4298bf31ac4e4b525b44", type: "County", name: "Davidson County"}
+{type: "Subdivision", id: "dfb35ed0820a4b658610cbcf7d89ca9a", name: "Middlesbrough"}
+{name: "Austria", iso31661codes: ["AT"], type: "Country", id: "caac77d1a5c83e6e8e2790b44dcc1446"}
+{name: "Manfredonia", id: "d19180a8b66d49a1b4b9adc67c0cdc25", type: "Municipality"}
+{type: "County", id: "53aaf938693d472189c6636bbdfd1ac7", name: "MiamiDade County"}
+{id: "51d34c2861bf3d21849f7492672a9d44", type: "Country", iso31661codes: ["CZ"], name: "Czechia"}
+{type: "Subdivision", id: "05f68b4c10f349b5b28c260a1b707043", name: "Massachusetts"}
+{id: "6db2e45dd7f343daac0b7ba5ca627373", type: "City", name: "Glendale"}
+{id: "a62f5ab3c6e24b1eb35f2d83cd20ab58", type: "City", name: "Kitee"}
+{name: "Ealing", type: "Subdivision", id: "8bcd427468a94a13a754c9e4e2aaddaf"}
+{type: "City", id: "92d87c63fc9846cbb3a6a75a4b67d1cf", name: "Jacksonville"}
+{id: "489ce91b665833079877795b68554c98", type: "Country", iso31661codes: ["US"], name: "United States"}
+{name: "Niter\u00f3i", id: "76036f8c1d1c42eb8cdff7c197751dbf", type: "City"}
+{type: "Country", id: "1333ff068e3d3c8e9f3a13a2a38b41df", name: "Switzerland", iso31661codes: ["CH"]}
+{name: "Salzburg", id: "f05903178b424498a2e434cc5562fcf8", type: "City"}
+{type: "City", id: "86d2134fd94d4bf4b89d133280df1d30", name: "Teignmouth"}
+{name: "Hastings County", type: "County", id: "042eae90a0e74519a2274668ade98504"}
+{name: "Belleville", id: "976cf6e1e9094ae9a1c0a445e0f9956b", type: "City"}
+{type: "Subdivision", id: "7a317b09394846f299daa14355d6fff7", name: "Rio de Janeiro"}
+{type: "Municipality", id: "eed27b995fde4497be3f75d0f8ed2872", name: "Waregem"}
+{name: "Lewisham", id: "7c17c50a8faf42f483f70a42bc0091e0", type: "Subdivision"}
+{name: "Sydney", id: "3f179da483c64a28a627e46b4a8ff1ed", type: "City"}
+{name: "OostVlaanderen", type: "Subdivision", id: "8db16337f87547dda9b8cd539712ed64"}
+{id: "6d10442dbb5e4fbb83ffb18a1c8ef9af", type: "County", name: "Lake County"}
+{name: "Medell\u00edn", type: "City", id: "9d0935959e7544f789003bfaa6da8e3c"}
+{name: "Cook County", type: "County", id: "db06e80ca1cd44c5b3ca9fb72b5bfc1e"}
+{type: "City", id: "462e79524fa943cdbc242c5c9cd5dd47", name: "Dublin"}
+{name: "Tel Aviv", type: "City", id: "b37e9d2bc1c8431ba2603a3ca21fcb1b"}
+{name: "Osaka", type: "Subdivision", id: "884d4a48c1344311830e38e7ee4100a5"}

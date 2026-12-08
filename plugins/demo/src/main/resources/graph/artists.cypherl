@@ -1,0 +1,443 @@
+{name: "Snow Patrol", id: "a66999a7ae5c460eba941a01143ae847", type: "Group", rating_value: 3.8, rating_votes_count: 5}
+{gender: "Male", name: "Hermeto Pascoal", id: "c7a4c4a0954444e387f25779d18b753f", type: "Person", rating_votes_count: 0}
+{type: "Group", id: "00034edea1f14219be3902f36853373e", name: "O Rappa", rating_value: 4.5, rating_votes_count: 2}
+{id: "c4efd92a569241d591bbb23d4b75e735", type: "Person", name: "Raul Seixas", gender: "Male", rating_value: 4.75, rating_votes_count: 4}
+{gender: "Female", name: "C\u00e1ssia Eller", id: "b3b9eb0cd0b44570b8164e05e308b444", type: "Person", rating_votes_count: 0}
+{name: "Spyro Gyra", id: "9a7c80251af842cd8df8857220610bc5", type: "Group", disambiguation: "US jazz fusion", rating_votes_count: 0}
+{gender: "Female", id: "f81f19b9c76e43ac8656bb56071785fb", type: "Person", name: "Marisa Monte", rating_value: 5, rating_votes_count: 1}
+{name: "Elis Regina", id: "e9e85a54074c4d29a886bcaaa9d44f9f", type: "Person", disambiguation: "Brazilian pop & jazz singer", gender: "Female", rating_votes_count: 0}
+{disambiguation: "English heavy metal band", name: "Iron Maiden", type: "Group", id: "ca891d65d9b0425889f7e6ba29d83767", rating_value: 4.55, rating_votes_count: 41}
+{type: "Person", id: "8d610e5164b44654b8df064b0fb7a9d9", name: "Gustav Mahler", gender: "Male", disambiguation: "AustroBohemian Romantic composer", rating_value: 4.7, rating_votes_count: 10}
+{type: "Group", id: "fd20e8ed073644db8d97530fbf00e813", name: "Emerson String Quartet", rating_votes_count: 0}
+{disambiguation: "\u201cQueen of Pop\u201d", gender: "Female", id: "79239441bfd54981a70c55c3f15c1287", type: "Person", name: "Madonna", rating_value: 4.4, rating_votes_count: 42}
+{disambiguation: "US rapper", gender: "Male", name: "2Pac", id: "382f1005e9ab4684afd40bdae4ee37f2", type: "Person", rating_value: 4.65, rating_votes_count: 22}
+{name: "Portishead", id: "8f6bd1e4fbe14f50aa9b94c450ec0f11", type: "Group", rating_value: 4.55, rating_votes_count: 22}
+{id: "5b11f4cea62d471e81fca69a8278c7da", type: "Group", name: "Nirvana", disambiguation: "1980s\u20131990s US grunge band", rating_value: 4.6, rating_votes_count: 46}
+{name: "Metallica", type: "Group", id: "65f4f0c5ef9e490caee3909e7ae6b2ab", rating_value: 4.15, rating_votes_count: 74}
+{gender: "Female", id: "4bdcee62490247738cd1e252e2e31225", type: "Person", name: "Alanis Morissette", rating_value: 4.75, rating_votes_count: 15}
+{type: "Group", id: "10adbe5ea2c04bf382492b4cbf6e6ca8", name: "Massive Attack", rating_value: 4.55, rating_votes_count: 27}
+{name: "Bob Dylan", type: "Person", id: "72c536dc71374477a521567eeb840fa8", gender: "Male", rating_value: 4.2, rating_votes_count: 39}
+{name: "Frank Sinatra", type: "Person", id: "197450cd01244164b7233c22dd16494d", gender: "Male", disambiguation: "American singer and actor, \u201cOl\u2019 Blue Eyes\u201d", rating_value: 4.1, rating_votes_count: 10}
+{name: "Various Artists", type: "Other", id: "89ad4ac339f7470e963a56509c546377", disambiguation: "add compilations to this artist", rating_value: 4.05, rating_votes_count: 34}
+{name: "Rammstein", id: "b2d122f9eadb4930a1968f221eeb0c66", type: "Group", rating_value: 4.3, rating_votes_count: 41}
+{name: "Radiohead", id: "a74b1b7f71a540119441d0b5e4122711", type: "Group", rating_value: 4.5, rating_votes_count: 80}
+{disambiguation: "American rock band", id: "ea4dfa26f6334da6a52af49ea4897b58", type: "Group", name: "R.E.M.", rating_value: 4.35, rating_votes_count: 18}
+{name: "Caetano Veloso", id: "f07dbc2f317b470fbad45f1b0eb6faf1", type: "Person", gender: "Male", rating_votes_count: 0}
+{name: "Os Mutantes", id: "a32121865da54e84a9356952b3e14921", type: "Group", rating_value: 4, rating_votes_count: 2}
+{gender: "Male", disambiguation: "pianist", name: "Maurizio Pollini", type: "Person", id: "afdfd1f3e3c247e7b861465678a3dbc2", rating_value: 5, rating_votes_count: 1}
+{name: "Black Eyed Peas", id: "d5be53334171427e8e12732087c6b78e", type: "Group", disambiguation: "US pop/hip hop group", rating_value: 3.8, rating_votes_count: 11}
+{gender: "Male", type: "Person", id: "fb23b49bf96446d0a089ae5e39956321", name: "Gene Krupa", rating_value: 3, rating_votes_count: 1}
+{disambiguation: "UK rock group", name: "Queen", type: "Group", id: "0383dadf2a4e4d10a46ae9e041da8eb3", rating_value: 4.7, rating_votes_count: 44}
+{type: "Group", id: "b7ffd2af418f4be2bdd122f8b48613da", name: "Nine Inch Nails", rating_value: 4.1, rating_votes_count: 44}
+{name: "Whitesnake", type: "Group", id: "5dedf5cfa598440895563bf3f149f3ba", rating_value: 4.1, rating_votes_count: 11}
+{name: "The Beatles", id: "b10bbbfccf9e42e0be17e2c3e1d2600d", type: "Group", disambiguation: "UK rock band, \u201cThe Fab Four\u201d", rating_value: 4.8, rating_votes_count: 86}
+{name: "Depeche Mode", id: "8538e728ca0b4321b7e5cff6565dd4c0", type: "Group", rating_value: 4.45, rating_votes_count: 38}
+{type: "Group", id: "67f66c076e614026ade57e782fad3a5d", name: "Foo Fighters", rating_value: 4.25, rating_votes_count: 16}
+{id: "7249b8998db843e79e6e22f1e736024e", type: "Group", name: "Def Leppard", rating_value: 4.1, rating_votes_count: 17}
+{name: "Pearl Jam", id: "83b9cbe7985749e2ab8eb57b01038103", type: "Group", rating_value: 4.6, rating_votes_count: 29}
+{disambiguation: "Irish rock band", name: "U2", id: "a3cb23fcacd34ce08f361e5aa6a18432", type: "Group", rating_value: 4.25, rating_votes_count: 34}
+{id: "83d91898776347d7b03bb92132375c47", type: "Group", name: "Pink Floyd", rating_value: 4.45, rating_votes_count: 81}
+{name: "Chris Cornell", id: "cbf9738d8f814a92bc64ede09341652d", type: "Person", disambiguation: "Soundgarden lead singer", gender: "Male", rating_value: 3.8, rating_votes_count: 5}
+{name: "Dire Straits", type: "Group", id: "614e38047d3441ba857f811bad7c2b7a", rating_value: 4.7, rating_votes_count: 21}
+{name: "Jimi Hendrix", type: "Person", id: "06fb1c8b566e4cb2985bb467c90781d4", gender: "Male", rating_value: 4.7, rating_votes_count: 14}
+{name: "Pixies", id: "b6b2bb8d54a9491f96077b546023b433", type: "Group", rating_value: 4.25, rating_votes_count: 22}
+{id: "5dfdca289ddc4853933c8bc97d87beec", type: "Group", name: "Marilyn Manson", disambiguation: "the band", rating_value: 4.5, rating_votes_count: 21}
+{type: "Person", id: "8aa5b65a5b3c402992bf47a544356934", name: "Ozzy Osbourne", gender: "Male", rating_value: 4.2, rating_votes_count: 16}
+{disambiguation: "US punk rock band", name: "Ramones", id: "d6ed7887a40147a8893c34b967444d26", type: "Group", rating_value: 4.35, rating_votes_count: 22}
+{name: "Linkin Park", type: "Group", id: "f59c55205f464d2cb2c4822eabf53419", disambiguation: "American rock band", rating_value: 4.4, rating_votes_count: 42}
+{disambiguation: "classical composer", gender: "Male", name: "Wolfgang Amadeus Mozart", id: "b972f589fb0e474eb64a803b0364fa75", type: "Person", rating_value: 4.65, rating_votes_count: 29}
+{type: "Group", id: "084308bd1654436fba03df6697104e19", name: "Green Day", rating_value: 4.25, rating_votes_count: 21}
+{gender: "Male", disambiguation: "\u201cKing of Pop\u201d", name: "Michael Jackson", type: "Person", id: "f27ec8dbaf054f36916e3d57f91ecf5e", rating_value: 4.35, rating_votes_count: 49}
+{type: "Group", id: "7ebc552b71b247b79dc831ef08e20aec", name: "The Tea Party", rating_value: 4, rating_votes_count: 2}
+{name: "Stone Temple Pilots", id: "8c32bb0158a3453b80508c0620edb0e5", type: "Group", rating_value: 4.5, rating_votes_count: 10}
+{gender: "Male", name: "Aphex Twin", type: "Person", id: "f22942a16f704f48866e238cb2308fbd", rating_value: 4.75, rating_votes_count: 28}
+{type: "Group", id: "4bd95eeab9f64d70a36ccfea77431553", name: "Alice in Chains", rating_value: 4.35, rating_votes_count: 27}
+{id: "678d88b287b0403bb63d5da7465aecc3", type: "Group", name: "Led Zeppelin", rating_value: 4.65, rating_votes_count: 46}
+{gender: "Male", id: "0ef3f4259bd242169dd2219d2fe90f1f", type: "Person", name: "Lenny Kravitz", rating_value: 4.15, rating_votes_count: 6}
+{type: "Person", id: "8777a849fb4e44309918170f619c5286", name: "Bebel Gilberto", gender: "Female", rating_value: 5, rating_votes_count: 1}
+{type: "Group", id: "ac2d1c91366746aa9fe7170ca7fce9e2", name: "Godsmack", disambiguation: "American metal band", rating_value: 4.5, rating_votes_count: 4}
+{disambiguation: "French electronic duo", name: "Daft Punk", id: "056e4f3ed5054dad8ec1d04f521cbb56", type: "Group", rating_value: 4.65, rating_votes_count: 27}
+{id: "3d2b98e5556f4451a3ffc50ea18d57cb", type: "Group", name: "Aerosmith", disambiguation: "American hard rock band", rating_value: 4.15, rating_votes_count: 25}
+{name: "The Smashing Pumpkins", type: "Group", id: "ba0d6274db144ef5b28d657ebde1a396", rating_value: 4.2, rating_votes_count: 24}
+{disambiguation: "Icelandic post\u2010rock band", name: "Sigur R\u00f3s", id: "f6f2326f6b254170b89de235b25508e8", type: "Group", rating_value: 4.5, rating_votes_count: 22}
+{id: "9fdaa16ba6c44831b87cbc9ca8ce7eaa", type: "Group", name: "The Who", rating_value: 4.45, rating_votes_count: 19}
+{name: "Passengers", type: "Group", id: "e110c11f1c944471a350c38f46b29389", disambiguation: "Eno  U2", rating_value: 1, rating_votes_count: 1}
+{name: "Jack Johnson", type: "Person", id: "ff6e677f91dd4986a1748db0474b1799", gender: "Male", disambiguation: "singer\u2010songwriter from Hawaii", rating_value: 4.15, rating_votes_count: 6}
+{gender: "Male", name: "Peter Tosh", id: "7db6aae5664445139bfcca2e79d4469c", type: "Person", rating_value: 4, rating_votes_count: 1}
+{name: "Red Hot Chili Peppers", type: "Group", id: "8bfac288ccc5448d9573c33ea2aa5c30", rating_value: 4.45, rating_votes_count: 27}
+{name: "Jaguares", type: "Group", id: "ea1d54f445ea413daef9c2174ddf8654", rating_value: 4, rating_votes_count: 1}
+{name: "Raimundos", id: "1c80f885e8324b84864b5deeda6a1248", type: "Group", rating_value: 5, rating_votes_count: 4}
+{disambiguation: "American metal band featuring Ice\u2010T", id: "8b12db5d54a940149fa8d646ac291361", type: "Group", name: "Body Count", rating_value: 3, rating_votes_count: 2}
+{name: "Accept", id: "41f4d85a0bd74602a3e38c47f36efb0a", type: "Group", disambiguation: "German heavy metal band", rating_value: 3.9, rating_votes_count: 10}
+{id: "2759ea9d07c94901b7645215a7c813d1", type: "Group", name: "Jota Quest", rating_value: 5, rating_votes_count: 1}
+{id: "095311b3786f4905af1903ae6b242a57", type: "Person", name: "Wilhelm Kempff", disambiguation: "pianist", gender: "Male", rating_votes_count: 0}
+{gender: "Male", name: "David Coverdale", type: "Person", id: "8b26558a107345cfb9a2233703654ffb", rating_value: 4, rating_votes_count: 2}
+{type: "Group", id: "26f07661e115471da930206f5c89d17c", name: "M\u00f6tley Cr\u00fce", rating_value: 4, rating_votes_count: 7}
+{gender: "Male", id: "5bada1be28e145b89d896e14700d82d9", type: "Person", name: "Julian Bream", rating_votes_count: 0}
+{disambiguation: "UK acid jazz band", name: "Incognito", type: "Group", id: "68fb131b858d4b7f93b85b1924908421", rating_votes_count: 0}
+{type: "Group", id: "c14b4180dc87481eb17a64e4150f90f6", name: "Opeth", disambiguation: "Swedish progressive metal/rock", rating_value: 4.5, rating_votes_count: 27}
+{id: "47685be0926f4be9b1aee32da47a3b99", type: "Group", name: "Legi\u00e3o Urbana", rating_value: 4.5, rating_votes_count: 4}
+{id: "6171965e38754101bf19688e1317d90d", type: "Group", name: "Olodum", rating_votes_count: 0}
+{name: "Milton Nascimento", id: "1bfa27e303764206a7724586e25a64f5", type: "Person", gender: "Male", rating_votes_count: 0}
+{type: "Group", id: "4a95ceff744542f1b34f01d680777d85", name: "Cidade Negra", rating_votes_count: 0}
+{id: "84ac395b482b48cbb381b9bc420b2dd3", type: "Group", name: "Bar\u00e3o Vermelho", rating_value: 5, rating_votes_count: 1}
+{name: "Planet Hemp", id: "c42caf4770e04c82a2623c9aa8e2b475", type: "Group", rating_value: 5, rating_votes_count: 1}
+{name: "Falamansa", type: "Group", id: "ff139832b7c84246b601e4b0714a80cd", rating_votes_count: 0}
+{id: "a8e935c63fcc414c900c77e8170e7e7c", type: "Group", name: "Black Label Society", rating_value: 4.65, rating_votes_count: 3}
+{name: "Dread Zeppelin", id: "74e2c3817a794c21873820da383e14d2", type: "Group", rating_value: 5, rating_votes_count: 3}
+{type: "Person", id: "7d3d9d52a44f4ba1a080cf64698912c0", name: "Zeca Pagodinho", gender: "Male", rating_value: 4, rating_votes_count: 1}
+{id: "c1a669b930f44171a2a9a15d9461ca04", type: "Group", name: "Tit\u00e3s", rating_value: 5, rating_votes_count: 1}
+{disambiguation: "Brazilian rock band", type: "Group", id: "29b550f204a34733b6f54e347fac7e11", name: "Charlie Brown Jr.", rating_value: 3.5, rating_votes_count: 2}
+{disambiguation: "UK electronic group, main member Liam Howlett", name: "The Prodigy", type: "Group", id: "4a4ee08993b14470af9a6ff575d32704", rating_value: 4.45, rating_votes_count: 30}
+{disambiguation: "IndianAmerican experimental tabla musician", gender: "Male", id: "91cfb346f9f34958b9908714d343f097", type: "Person", name: "Karsh Kale", rating_votes_count: 0}
+{disambiguation: "British rock band", type: "Group", id: "9e0e2b0141db4008bd8b988977d6019a", name: "The Police", rating_value: 4.3, rating_votes_count: 13}
+{id: "b071f9fa14b042178e97eb41da73f598", type: "Group", name: "The Rolling Stones", rating_value: 4.65, rating_votes_count: 24}
+{disambiguation: "English soul and pop band", name: "Simply Red", id: "a9100753f53943cfbcc9579566fb512e", type: "Group", rating_value: 3.5, rating_votes_count: 4}
+{name: "ABBA", type: "Group", id: "d87e52c5bb8d4da8b9419f4928627dc8", disambiguation: "Swedish pop group", rating_value: 4.6, rating_votes_count: 26}
+{name: "UB40", id: "7113aab7628f4050ae49dbecac110ca8", type: "Group", rating_value: 5, rating_votes_count: 3}
+{name: "Van Halen", type: "Group", id: "b665b7680d834363950c31ed39317c15", disambiguation: "American hard rock band", rating_value: 4.15, rating_votes_count: 6}
+{gender: "Male", type: "Person", id: "446ac26109ae43f4a7e12c753c0813ce", name: "Tim Maia", rating_votes_count: 0}
+{gender: "Female", name: "Avril Lavigne", type: "Person", id: "0103c1cc4a094a5da34456ad99a77193", rating_value: 4.45, rating_votes_count: 13}
+{disambiguation: "Brazilian band", type: "Group", id: "25db5fde23844baf8e3dd8299b4c99ef", name: "Skank", rating_votes_count: 0}
+{type: "Group", id: "b15ebd71a252417d9e1c3e6863da68f8", name: "Faith No More", rating_value: 4.3, rating_votes_count: 13}
+{gender: "Female", id: "87c5dedd371d4a539f7f80522fb7f3cb", type: "Person", name: "Bj\u00f6rk", rating_value: 4.4, rating_votes_count: 35}
+{name: "The Cure", id: "69ee3720a7cb4402b48da02c366f2bcf", type: "Group", rating_value: 4.25, rating_votes_count: 26}
+{type: "Person", id: "5441c29d36024898b1a1b77fa23b8e50", name: "David Bowie", gender: "Male", disambiguation: "English singer\u2010songwriter", rating_value: 4.8, rating_votes_count: 34}
+{type: "Group", id: "66fc5bf8daa44241b3789bc9077939d2", name: "Tool", disambiguation: "American rock band", rating_value: 4.7, rating_votes_count: 35}
+{id: "f4857fb9e2554dc6bd01e4ca7cc68544", type: "Group", name: "Jamiroquai", rating_value: 4.85, rating_votes_count: 7}
+{gender: "Male", id: "618b690006184f1eb835bccb17f84294", type: "Person", name: "Eric Clapton", rating_value: 4.4, rating_votes_count: 20}
+{name: "The Black Crowes", type: "Group", id: "02ceff757363493ea78d912dc86c7460", rating_value: 4.15, rating_votes_count: 12}
+{gender: "Male", id: "afdb7919059d43c1b668ba1d265e7e42", type: "Person", name: "Marvin Gaye", rating_value: 4.2, rating_votes_count: 10}
+{disambiguation: "US rapper", gender: "Male", name: "Eminem", id: "b95ce3ff3d054e879e01c97b66af13d4", type: "Person", rating_value: 4.25, rating_votes_count: 48}
+{disambiguation: "Canadian rock trio", name: "Rush", type: "Group", id: "534ee493bfac4575a44a0ae41e2c3fe4", rating_value: 4.75, rating_votes_count: 33}
+{gender: "Male", disambiguation: "German composer", type: "Person", id: "1f9df192a6214f5488502c5373b7eac9", name: "Ludwig van Beethoven", rating_value: 4.65, rating_votes_count: 26}
+{name: "The Flaming Lips", type: "Group", id: "1f43d76f8edf44f6aaf1b65f05ad9402", rating_value: 4, rating_votes_count: 7}
+{disambiguation: "American singersongwriter", gender: "Male", id: "88527d26749647c58358ebdb1868a90f", type: "Person", name: "Jackson Browne", rating_value: 4.5, rating_votes_count: 2}
+{disambiguation: "American rock band", id: "ebfc13988d9647e382c3f782abcdb13d", type: "Group", name: "The Beach Boys", rating_value: 4.5, rating_votes_count: 23}
+{name: "Soundgarden", type: "Group", id: "153c9281268f4cf38938f5a4593e5df4", rating_value: 4.3, rating_votes_count: 13}
+{disambiguation: "British rock band", id: "8846e4ff0c194af2872b7a8dc7497f68", type: "Group", name: "The Cult", rating_value: 4, rating_votes_count: 6}
+{name: "Evanescence", type: "Group", id: "f4a31f0a51dd4fa7986d3095c40c5ed9", rating_value: 4.25, rating_votes_count: 26}
+{type: "Group", id: "5f86a079be874eb38709afe2498afa37", name: "Azymuth", rating_votes_count: 0}
+{id: "66c662b66e2f49308610912e24c63ed1", type: "Group", name: "AC/DC", disambiguation: "Australian hard rock band", rating_value: 4.4, rating_votes_count: 34}
+{disambiguation: "English rock band", type: "Group", id: "8e3fcd7dbda14ca0b987b8528d2ee74e", name: "Genesis", rating_value: 4.35, rating_votes_count: 26}
+{disambiguation: "violinist and conductor", gender: "Male", name: "Itzhak Perlman", id: "5e85f4f1a4914e6391036065c5e997d4", type: "Person", rating_value: 5, rating_votes_count: 1}
+{id: "5182c1d9c7d24dadafa0ccfeada921a8", type: "Group", name: "Black Sabbath", disambiguation: "English heavy metal band", rating_value: 4.6, rating_votes_count: 37}
+{name: "Guns N\u2019 Roses", id: "eeb1195bf2134ce1b28c8565211f8e43", type: "Group", disambiguation: "American hard rock band from Los Angeles", rating_value: 4.4, rating_votes_count: 29}
+{id: "020bfbb405c34c86b37217825c262094", type: "Group", name: "Audioslave", rating_value: 4.4, rating_votes_count: 13}
+{name: "Marcos Valle", id: "1ba347eb58e845d6b7e309873dc2506a", type: "Person", gender: "Male", rating_votes_count: 0}
+{name: "Ed Motta", type: "Person", id: "ffdf7f27a12c40fe8ae3050b46fc2f79", gender: "Male", rating_value: 5, rating_votes_count: 1}
+{gender: "Male", type: "Person", id: "dc06730e733040a89c844fe3b10c9250", name: "Lulu Santos", rating_value: 4, rating_votes_count: 1}
+{id: "e3e90633b6f14376b15b2492c94b4cf7", type: "Group", name: "Kid Abelha", rating_votes_count: 0}
+{gender: "Male", disambiguation: "The Godfather of Soul", type: "Person", id: "20ff33034fe24a47a1b6291e26aa3438", name: "James Brown", rating_value: 4.65, rating_votes_count: 6}
+{name: "Deep Purple", type: "Group", id: "794913543d8340e39d8e7592d58d790a", rating_value: 4.6, rating_votes_count: 30}
+{disambiguation: "German rock band", name: "Scorpions", id: "c3cceeed33324cf08c4cbbde425147b6", type: "Group", rating_value: 4.45, rating_votes_count: 20}
+{name: "Judas Priest", type: "Group", id: "6b33565822c8485d93de0bc29a1d0349", rating_value: 4.4, rating_votes_count: 15}
+{type: "Person", id: "286ec4c2b5ca4f85b331280a6d73dd14", name: "Jo\u00e3o Gilberto", gender: "Male", disambiguation: "Brazilian bossa nova guitarist, singer, and composer", rating_votes_count: 0}
+{id: "9efff43b3b294082824ebc82f646f93d", type: "Group", name: "The Doors", rating_value: 4.4, rating_votes_count: 34}
+{type: "Group", id: "2bfbd369882a4f23a6036d3aac8001cc", name: "Funk Como Le Gusta", rating_votes_count: 0}
+{disambiguation: "Finnish symphonic metal", id: "00a9f935ba934fc8a33a993abe9c936b", type: "Group", name: "Nightwish", rating_value: 4.45, rating_votes_count: 29}
+{id: "29762c82bb924acdb1fb09cc4da250d2", type: "Person", name: "Joe Satriani", gender: "Male", rating_value: 5, rating_votes_count: 7}
+{disambiguation: "jazz trumpeter, bandleader, songwriter", gender: "Male", id: "561d854a6a284aa78c99323e6ce46c2a", type: "Person", name: "Miles Davis", rating_value: 4.8, rating_votes_count: 21}
+{name: "Creedence Clearwater Revival", type: "Group", id: "109958eba3354c5e907e597ff4c6af46", rating_value: 4.45, rating_votes_count: 26}
+{name: "The Postal Service", id: "299278d325dd4f30bae45b571c28034d", type: "Group", rating_value: 4.5, rating_votes_count: 6}
+{id: "cc197baddc9c440da5b5d52ba2e14234", type: "Group", name: "Coldplay", rating_value: 4.1, rating_votes_count: 50}
+{name: "Apocalyptica", type: "Group", id: "788ad31cbf0c4a3183f8b8b130d79c76", rating_value: 4.1, rating_votes_count: 17}
+{name: "Calexico", type: "Group", id: "5e372a4956724fb8ba1418c90780c4f9", rating_value: 4.85, rating_votes_count: 6}
+{id: "8f92558c2baa47588c38615519e9deda", type: "Group", name: "The Clash", disambiguation: "70s\u201380s British punk rock band", rating_value: 4.4, rating_votes_count: 13}
+{type: "Person", id: "24f1766e96354d58a4d49413f9f98a4c", name: "Johann Sebastian Bach", gender: "Male", disambiguation: "German Baroque period composer & musician", rating_value: 4.9, rating_votes_count: 32}
+{name: "Buddy Guy", type: "Person", id: "4336a134d0914e549967c7c433db6d4e", gender: "Male", rating_value: 4, rating_votes_count: 1}
+{id: "67e978983bb5412aa51e95a7b59a1bef", type: "Person", name: "Ney Matogrosso", gender: "Male", rating_votes_count: 0}
+{id: "1d5ff878e2c6493aa7e451ee9f0663de", type: "Person", name: "Fernanda Porto", gender: "Female", rating_votes_count: 0}
+{type: "Group", id: "9c9f138025164fc9a3e6f9f61941d090", name: "Muse", disambiguation: "UK rock band", rating_value: 4.6, rating_votes_count: 49}
+{type: "Group", id: "1932f5b60b7b4050b1df833ca89e5f44", name: "Marillion", disambiguation: "British progressive rock band", rating_value: 4.15, rating_votes_count: 12}
+{gender: "Male", disambiguation: "Brazilian singer/lyricist", type: "Person", id: "3a5d1cc7627e48eaaba3fdd20d782c33", name: "Chico Buarque", rating_value: 4.65, rating_votes_count: 3}
+{name: "Os Cariocas", id: "a8d9cf458e31421a9294a49f2dbd9ed8", type: "Group", rating_value: 5, rating_votes_count: 1}
+{name: "James Levine", id: "37a2d2139c2b4216a02c10b1e150c130", type: "Person", disambiguation: "US conductor and pianist", gender: "Male", rating_value: 5, rating_votes_count: 1}
+{name: "Luciano Pavarotti", id: "705076efa0c5472fbebd3e72174fcaf4", type: "Person", disambiguation: "tenor", gender: "Male", rating_value: 4, rating_votes_count: 1}
+{id: "57961a9737964bf79f02a985a8979ae9", type: "Group", name: "Mot\u00f6rhead", rating_value: 4, rating_votes_count: 13}
+{name: "Los Hermanos", id: "557ac15e780044c3bb62d4ab34ac1e28", type: "Group", disambiguation: "Brazilian rock band", rating_value: 4.35, rating_votes_count: 3}
+{id: "e0d00886c147453bbe56aaf4d3e3c09a", type: "Group", name: "Rush", disambiguation: "bass / hip\u2010hop", rating_value: 5, rating_votes_count: 1}
+{name: "Banda Black Rio", id: "2b99cd8e55de4a429cb86489f3195a4b", type: "Group", rating_value: 5, rating_votes_count: 1}
+{gender: "Male", id: "40bee6cd8f0c407e8e90d5bdb9231a2d", type: "Person", name: "Luiz Melodia", rating_value: 5, rating_votes_count: 1}
+{type: "Person", id: "7c725bbd38f148f294a4f2063167b76b", name: "Hugo", gender: "Male", disambiguation: "American soft/melodic rock vocalist", rating_value: 5, rating_votes_count: 1}
+{gender: "Male", name: "Gonzaguinha", id: "7169b325505c4dafaa90d3a84c112bc7", type: "Person", rating_value: 5, rating_votes_count: 1}
+{gender: "Male", name: "Nando Reis", id: "cda86e8aa26a4b3a959cbc9f8a88a1c1", type: "Person", rating_value: 5, rating_votes_count: 1}
+{name: "Amy Winehouse", type: "Person", id: "dfe9a7c48cf247f49dcbd233c2b86ec3", gender: "Female", rating_value: 4.35, rating_votes_count: 18}
+{id: "98fe243c368544918135edc713963be4", type: "Group", name: "Los Lonely Boys", disambiguation: "American chicano rock power trio", rating_value: 5, rating_votes_count: 1}
+{type: "Person", id: "448da1b143a34239b2c1f7e46463439e", name: "Ton Koopman", gender: "Male", disambiguation: "conductor, organist and harpsichordist", rating_value: 5, rating_votes_count: 1}
+{name: "Velvet Revolver", type: "Group", id: "3a528006142947f4ae9b2ea95343e16a", rating_value: 4.6, rating_votes_count: 5}
+{gender: "Male", type: "Person", id: "c73d651d87c94c5e8abb4ec9c4077241", name: "Seu Jorge", rating_value: 5, rating_votes_count: 1}
+{disambiguation: "formerly Kanye West", gender: "Male", name: "Ye", id: "164f0d7312344e2c8743d77bf2191051", type: "Person", rating_value: 4, rating_votes_count: 36}
+{gender: "Male", disambiguation: "singer, guitarist, The Innocent Criminals", name: "Ben Harper", type: "Person", id: "1582a5b8538e45e79ae44099439a0e79", rating_value: 4.5, rating_votes_count: 6}
+{type: "Person", id: "cf6b70f62616481c912c0263cabfc974", name: "Gilberto Gil", gender: "Male", rating_value: 4, rating_votes_count: 1}
+{name: "Rodox", id: "42a1702291a7415db11dd75f118af515", type: "Group", disambiguation: "band of Rodolfo Abrantes., former Raimundos", rating_value: 5, rating_votes_count: 1}
+{name: "Otto", id: "f5357120cd8e40b0bdf3b3cea040a2e7", type: "Person", disambiguation: "Brazilian singer", gender: "Male", rating_value: 5, rating_votes_count: 1}
+{type: "Group", id: "c7fc2e1c18f1434395aaac9e6a5ef987", name: "Lost", disambiguation: "German gothrock", rating_value: 5, rating_votes_count: 1}
+{name: "Billy Cobham", id: "255497f826fb4044b97ed4787d5974f6", type: "Person", gender: "Male", rating_value: 5, rating_votes_count: 4}
+{id: "4e083f26965f436f9227c2c47ad18ffc", type: "Group", name: "The Posies", disambiguation: "US power pop group", rating_value: 4.35, rating_votes_count: 3}
+{type: "Person", id: "919553a32c2f4b2eb0eaefe8e2573e9c", name: "Dennis Chambers", gender: "Male", rating_votes_count: 0}
+{name: "Regina Spektor", type: "Person", id: "fbb375f948bb4635824e4120273b3ba7", gender: "Female", rating_value: 4.65, rating_votes_count: 8}
+{type: "Group", id: "9c76170f0d774aa3b3c952f1ce07b9ec", name: "Big & Rich", rating_value: 4, rating_votes_count: 1}
+{id: "28503ab78bf24666a7bd2644bfc7cb1d", type: "Group", name: "Dream Theater", rating_value: 4.45, rating_votes_count: 32}
+{id: "1ee7e9f7dfe240fda5c6dc5f87c21cb4", type: "Group", name: "Instituto", rating_votes_count: 0}
+{type: "Group", id: "e3954b210d0545eaa057e8cc4c9b1ab5", name: "Na\u00e7\u00e3o Zumbi", rating_value: 5, rating_votes_count: 1}
+{disambiguation: "Iron Maiden vocalist", gender: "Male", name: "Bruce Dickinson", id: "50698127f6f44c0c8010db98c21100e1", type: "Person", rating_value: 4.5, rating_votes_count: 4}
+{type: "Group", id: "cc0b7089c08d4c10b6b0873582c17fd6", name: "System of a Down", rating_value: 4.55, rating_votes_count: 23}
+{name: "Djavan", id: "751e517d966346928c20942e16d484c5", type: "Person", disambiguation: "Brazilian singersongwriter and guitarist", gender: "Male", rating_votes_count: 0}
+{name: "Santana", id: "9a3bf45c347d4630894d7cf3e8e0b632", type: "Group", disambiguation: "US Latin, blues, & rock band", rating_value: 4.4, rating_votes_count: 10}
+{id: "8c09f18715cf4b10858b27a403852836", name: "Scorpions", disambiguation: "Guinea artist", rating_votes_count: 0}
+{disambiguation: "US jazz pianist and keyboardist", gender: "Male", name: "Aaron Goldberg", id: "af4dbc51326249b6afe387bca818c2d1", type: "Person", rating_votes_count: 0}
+{gender: "Male", disambiguation: "violinist", type: "Person", id: "2a8949f5d6814df2a2fda08966ae2d31", name: "Yehudi Menuhin", rating_value: 4, rating_votes_count: 1}
+{disambiguation: "Swedish hard rock band", id: "05a0cfa1c2e14d94832c7f26f96db16e", type: "Group", name: "Heroes", rating_votes_count: 0}
+{id: "e3b99b2ef8944c2d82a92d9458b67e0d", type: "Group", name: "Fretwork", disambiguation: "consort of viols", rating_value: 5, rating_votes_count: 1}
+{name: "Bob Marley & The Wailers", type: "Group", id: "c296e10c110a41039e7747bfebb7fb2e", rating_value: 4.65, rating_votes_count: 24}
+{gender: "Male", disambiguation: "US reggae singer, rapper & beatboxer", name: "Matisyahu", type: "Person", id: "e8993e9d93134447ad23791459a3790d", rating_value: 4.35, rating_votes_count: 3}
+{disambiguation: "New Zealand singer", name: "Muse", type: "Person", id: "1695c115bf3f401499662b0c50179193", rating_value: 4, rating_votes_count: 1}
+{type: "Person", id: "3bdec0015e014219ba9e69d37b490f25", name: "Xis", gender: "Male", disambiguation: "brazilian rapper", rating_votes_count: 0}
+{name: "Ben Harper", id: "b07016ee5de9441982050490d95dc638", type: "Person", disambiguation: "guitarist for pop/punk band Yellowcard", gender: "Male", rating_votes_count: 0}
+{disambiguation: "German techno producer Torsten Pr\u00f6frock, DO NOT add compilations", gender: "Male", name: "Various Artists", id: "4e46dd5481a64a75a666d0e447861e3f", type: "Person", rating_votes_count: 0}
+{disambiguation: "60s band from the UK", type: "Group", id: "9282c8b4ca0b4c6bb7e34f7762dfc4d6", name: "Nirvana", rating_votes_count: 0}
+{type: "Person", id: "c70e7c0665e942bd90594973fd20e127", name: "Eugene Ormandy", gender: "Male", disambiguation: "conductor", rating_votes_count: 0}
+{name: "Rihanna", id: "73e5e69d355440d8851600cb38737a1c", type: "Person", disambiguation: "Barbadian R&B/pop singer", gender: "Female", rating_value: 3.8, rating_votes_count: 30}
+{type: "Person", id: "80cadd99f56041e3babd16292bbd248a", name: "Marilyn Manson", gender: "Male", disambiguation: "the person", rating_votes_count: 0}
+{name: "Arctic Monkeys", id: "ada7a83ce3e140f193f93e73dbc9298a", type: "Group", rating_value: 4.25, rating_votes_count: 21}
+{name: "Muse", type: "Group", id: "deb622cbef78448c9f2d28cc255e08ce", disambiguation: "Australian duo, \u201cNat & Kath\u201d, track \u201cFall\u201d", rating_votes_count: 0}
+{name: "Tool", type: "Person", id: "bbfa1e128b614ed8bc6e52d2298f41a2", disambiguation: "90s trance DJ Thomas B\u00fcttner, aka DJ Tool", rating_votes_count: 0}
+{gender: "Male", disambiguation: "pianist", name: "Gerald Moore", type: "Person", id: "5978ca05f0dd42efb7164ec0cbf659f8", rating_votes_count: 0}
+{disambiguation: "defunct US alt rock band, 97 album \u201cArcana\u201d", name: "Muse", id: "3b853780f81f42e7b4304beb5dc7eecf", type: "Group", rating_votes_count: 0}
+{disambiguation: "French ambient trance, key track \u201cInnocent Voices\u201d", name: "Muse", type: "Group", id: "fd8572935ab840deb29e55a69d4e4d0f", rating_value: 2, rating_votes_count: 1}
+{disambiguation: "Canadian drummer for defunct postrock group Veil Maker", gender: "Male", name: "James Brown", id: "06bc33a2c5564aed81c8b504e4ab30b5", type: "Person", rating_votes_count: 0}
+{disambiguation: "early 1980s Finnish punk band", type: "Group", id: "85af070995db4fbc801a120e9f4766d0", name: "Nirvana", rating_votes_count: 0}
+{name: "Los Hermanos", type: "Group", id: "55c93dc8be344975ab445c0bbff4158f", disambiguation: "Detroit house & techno group headed by Gerald Mitchell", rating_votes_count: 0}
+{name: "Corinne Bailey Rae", id: "bc85c6f66b0644c18754ef32c1e6b824", type: "Person", gender: "Female", rating_value: 4.5, rating_votes_count: 2}
+{name: "Various Artists", type: "Group", id: "8e107957c44345b484f78b054499ef78", disambiguation: "UK band from Bristol", rating_votes_count: 0}
+{id: "660caa0b7fc64099aa1f76ed6a648ee3", type: "Person", name: "Bruce Dickinson", disambiguation: "Founding member of Little Angels", gender: "Male", rating_votes_count: 0}
+{disambiguation: "USA punk band", id: "5d365ed40a3349ff8de7c0a47710eb31", type: "Group", name: "Body Count", rating_votes_count: 0}
+{type: "Person", id: "f1be8703f308425aac316fb304cfb60c", name: "Michael Jackson", gender: "Male", disambiguation: "vocals in English heavy metal band Pariah", rating_votes_count: 0}
+{disambiguation: "aka Croiners", gender: "Male", id: "32ccd2875b764246ade775cb6b4556ee", type: "Person", name: "James Levine", rating_votes_count: 0}
+{id: "20244d07534f4effb4d4930878889970", type: "Person", name: "Taylor Swift", gender: "Female", rating_value: 4.15, rating_votes_count: 40}
+{name: "Martin Roscoe", id: "7e3692bc982f4c8dbb2c1ade97a1146c", type: "Person", disambiguation: "English classical pianist", gender: "Male", rating_votes_count: 0}
+{name: "Los Hermanos", id: "dff3cf4504194c7baffb7c5fe36d62a1", type: "Group", disambiguation: "Latinoband aus Kufstein (Austria)", rating_votes_count: 0}
+{disambiguation: "UK electronic sound/mix engineer, collaborator of Ashley Beedle", gender: "Male", id: "0f2419c153d54391a0ff0eda824de8bb", type: "Person", name: "James Brown", rating_votes_count: 0}
+{name: "Iron Maiden", type: "Group", id: "7c3762a351f84cf385651ee26a90efe2", disambiguation: "late 60s prog rock/doom metal band", rating_value: 4, rating_votes_count: 1}
+{id: "3ed3ee4c53fa4884aca67ea8e41f80e4", type: "Person", name: "Bruce Dickinson", disambiguation: "engineer and producer", gender: "Male", rating_votes_count: 0}
+{type: "Person", id: "08eb436f72be44a89eb93fcfc2007f3b", name: "Jo\u00e3o Suplicy", gender: "Male", rating_votes_count: 0}
+{disambiguation: "South African choral group", name: "Scorpions", id: "5dc3d82991314732839a432c9cd35c38", type: "Group", rating_votes_count: 0}
+{disambiguation: "fictional character from Bob & Tom radio show", gender: "Male", name: "James Brown", id: "1bf5736451f048e4a9cb8a19b99bad54", type: "Character", rating_votes_count: 0}
+{id: "d61d8910163c4ccfa9cf0ccaaa7ba978", type: "Group", name: "Aisha Duo", disambiguation: "Italian jazz duo", rating_votes_count: 0}
+{type: "Person", id: "206028fce67440b6b1b5c60bd9e12455", name: "James Brown", gender: "Male", disambiguation: "indierock engineer James 'Razors' Brown", rating_votes_count: 0}
+{disambiguation: "director", gender: "Male", id: "25fafa5db99e4be3aa141b1ae0cffd98", type: "Person", name: "James Brown", rating_votes_count: 0}
+{name: "Passengers", type: "Group", id: "6a4374d19e694106aebc6e60663708ff", disambiguation: "70s Italian disco", rating_votes_count: 0}
+{id: "0d5a239474f0451787a73bce8773d4cd", type: "Person", name: "James Brown", disambiguation: "West African artist who recorded in the UK in the 1920s", gender: "Male", rating_votes_count: 0}
+{disambiguation: "50s rock artist", gender: "Male", name: "Ben Harper", id: "bab1a235a6a54e6790ca64ac0f991a10", type: "Person", rating_votes_count: 0}
+{id: "abddd73021df49ebb594ff32c51ef1d6", type: "Person", name: "Rush", disambiguation: "Spanish hip hop MC/producer David Caballero", gender: "Male", rating_votes_count: 0}
+{gender: "Female", type: "Person", id: "650e7db6b7954eb5a7025ea2fc46c848", name: "Lady Gaga", rating_value: 4.3, rating_votes_count: 26}
+{name: "James Brown", id: "1a04c478a260401dacdfecd5951d3bc9", type: "Person", disambiguation: "Decca engineer, 1960s", gender: "Male", rating_votes_count: 0}
+{name: "Jack Johnson", type: "Person", id: "6456a893c1e94e3d86f70008b0a3ac8a", gender: "Male", disambiguation: "Boxer, commenting on 'the big fight'.", rating_votes_count: 0}
+{type: "Group", id: "1bcf3eb514824a0da47b928da396c323", name: "Lost", disambiguation: "Punk band", rating_votes_count: 0}
+{disambiguation: "NZ hip hop producer, in Kolab", gender: "Male", id: "847833132a3f4f17ab9a425a5d527879", type: "Person", name: "James Brown", rating_votes_count: 0}
+{id: "722b2118a77b4161906063a1b469e5b2", type: "Group", name: "Genesis", disambiguation: "drum n bass trio M. Daley, J. Richardson, D. Alves", rating_votes_count: 0}
+{name: "Nega Gizza", type: "Person", id: "453b108eab7f4a1da012bb61b993e210", rating_votes_count: 0}
+{name: "Genesis", id: "c5725831259648f18f1cebe237362860", type: "Group", disambiguation: "obscure American progressive rock band", rating_votes_count: 0}
+{name: "Lost", type: "Group", id: "7f118c2e3de94476bb37a7f20018a1bc", disambiguation: "Italian pop band", rating_votes_count: 0}
+{gender: "Male", disambiguation: "UK oboe/English horn player", type: "Person", id: "fb54b1393c1e4002b8784dcc5dd51ae4", name: "James Brown", rating_votes_count: 0}
+{gender: "Male", disambiguation: "Italian techhouse artist Ugo Basile", type: "Person", id: "5a0ffa0c0cc04943bb51876459c1d31a", name: "Hugo", rating_votes_count: 0}
+{disambiguation: "Spanish singer Hugo Armando", type: "Person", id: "aa93c6b9edf0433db699679971481006", name: "Hugo", rating_votes_count: 0}
+{id: "9e6cf12e3b574f86a01c45a989662649", type: "Group", name: "Hugo", disambiguation: "Latvian ska/punk", rating_votes_count: 0}
+{gender: "Male", disambiguation: "French pop singer Hugo Chastanet", type: "Person", id: "e79248a2947b461ca33d9cd3fefd695a", name: "Hugo", rating_votes_count: 0}
+{disambiguation: "South African artist", name: "Hugo", type: "Person", id: "19f880e7bde84546964dafd71b7ba486", rating_votes_count: 0}
+{disambiguation: "character voiced by Itano Tomomi", gender: "Female", id: "420ca29076c541af999e564d7c71f1a7", type: "Character", name: "Queen", rating_votes_count: 0}
+{disambiguation: "Japanese band", id: "ddf9bf0303764774896632bd27f780b5", type: "Group", name: "Lost", rating_votes_count: 0}
+{type: "Group", id: "f7d37d7c4ec445f894c75a46b6109a97", name: "Lost", disambiguation: "canadian dance, Gino Olivieri & Ivan Pavlin", rating_votes_count: 0}
+{disambiguation: "probably Heavy Metal", id: "d15655d28cd248478aad4815962f57e1", name: "Lost", rating_votes_count: 0}
+{name: "Lost", id: "625066878df74e4c875c041df9290f27", type: "Group", disambiguation: "techno, Steve Bicknell & Nigel Fairman", rating_votes_count: 0}
+{name: "Lost", id: "a98839fc8ac84c2fb9cc667e0dcb2e61", disambiguation: "trance, probably a woman", rating_votes_count: 0}
+{disambiguation: "probably EBM", id: "f47e6fcc66874a24a6522726d69ce4ee", name: "Lost", rating_votes_count: 0}
+{name: "James Brown", id: "41f7808d8d95437790058d5059e56ed0", type: "Person", disambiguation: "guitar player", gender: "Male", rating_votes_count: 0}
+{disambiguation: "Cartoon/Game troll character, originally Danish", gender: "Male", id: "75150f7d406148598872f805dae71343", type: "Character", name: "Hugo", rating_votes_count: 0}
+{disambiguation: "recorded by Joseph S. Hall in 1939", gender: "Male", id: "6f29dddde19f411f9be12f94a9752f45", type: "Person", name: "Jack Johnson", rating_votes_count: 0}
+{name: "Genesis", id: "112ea79190a54665af5193ce47dc503b", type: "Person", disambiguation: "US rapper", gender: "Male", rating_votes_count: 0}
+{gender: "Male", disambiguation: "British born rock / hiphop", name: "Hugo", type: "Person", id: "266dcea9a3454c0aaea5a16a34a7131b", rating_votes_count: 0}
+{type: "Person", id: "2d445dead23545f39e1412c0f743ad9e", name: "Hugo", gender: "Male", disambiguation: "Spanish hiphop producer", rating_votes_count: 0}
+{name: "Hugo", id: "7952b09d643e4739963e93810802e90b", type: "Person", disambiguation: "Spanish hip hop, probably from Madrid  might be the producer", rating_votes_count: 0}
+{disambiguation: "French blues/rock band", name: "Otto", id: "e220a6ee96db4bec974dbd31e97ea771", type: "Group", rating_votes_count: 0}
+{name: "Marillion", id: "3446622265e447668ed001b751fe96c7", type: "Person", disambiguation: "MOD musician", gender: "Male", rating_votes_count: 0}
+{gender: "Male", name: "Michele Campanella", id: "d60cfc45ad654e33b78b36028a38548b", type: "Person", rating_votes_count: 0}
+{name: "The Office", id: "34cc524d6e6f4fea815b05e0ae0e7625", disambiguation: "techno", rating_votes_count: 0}
+{disambiguation: "Pete Ax", name: "Tool", id: "22c94bce544f49baafdc026beac4fd3e", rating_votes_count: 0}
+{name: "Hugo", id: "0718d7adf6c84e32a88383304801add9", type: "Character", disambiguation: "euro house", gender: "Male", rating_votes_count: 0}
+{gender: "Male", disambiguation: "trance artist Marc Edwards", type: "Person", id: "806324b072534654ac1eced8e2c91cea", name: "Rush", rating_votes_count: 0}
+{disambiguation: "Bristol, UK band 1991  1995", id: "e78260a0bdce43489542cfad7b152cd8", type: "Group", name: "Cake", rating_votes_count: 0}
+{disambiguation: "drummer", gender: "Male", id: "e7077f53a26b48b2a573d468f9799cef", type: "Person", name: "Martin Roscoe", rating_votes_count: 0}
+{disambiguation: "jazz trio Oechsle/Klimmeck/Runge from Germany", type: "Group", id: "f70d1c4bb91b44aeaea3512275bf0df3", name: "Various Artists", rating_votes_count: 0}
+{disambiguation: "US rapper", id: "5eecaf1802ec47afa4f27831db373419", type: "Person", name: "Queen", rating_votes_count: 0}
+{disambiguation: "Estonian producer", gender: "Male", name: "Otto", id: "4f8d419e6a324a778cb22f43abfccf85", type: "Person", rating_votes_count: 0}
+{disambiguation: "USA musician, in many Dallasarea bands", id: "088e65a8f34841bebb91367ec492bd59", type: "Person", name: "Bruce Dickinson", rating_votes_count: 0}
+{disambiguation: "guest vocalist on Beaupierre album", id: "7e044d09940f4e2296481557fa7e6069", name: "Genesis", rating_votes_count: 0}
+{disambiguation: "keyboardist", gender: "Male", name: "James Brown", id: "6201b7568e66462cbf14f124e096b101", type: "Person", rating_votes_count: 0}
+{disambiguation: "Kansas City rapper aka Rushin\u2019 Roolet", gender: "Male", id: "eb62559f2fb24879af18a23ea2ee91b1", type: "Person", name: "Rush", rating_votes_count: 0}
+{disambiguation: "has song \"Don't Be Cool\"", id: "62926c7ad8554805918dd7e2ab924076", name: "Tool", rating_votes_count: 0}
+{type: "Person", id: "49b3d53accd84074ab31b39145f66d48", name: "Incognito", gender: "Male", disambiguation: "NZ drum & bass", rating_votes_count: 0}
+{disambiguation: "Australian 60s band", name: "Hugo", type: "Group", id: "07bea5a2024e442b8baa9821aaffe222", rating_votes_count: 0}
+{type: "Person", id: "2ee20072799d48e8b6998596ccac7ba4", name: "Rush", gender: "Male", disambiguation: "US bay area rapper", rating_votes_count: 0}
+{name: "Lost", id: "03162e03756f48a9a185f8e30757e148", type: "Person", disambiguation: "Montreal rapper", gender: "Male", rating_votes_count: 0}
+{disambiguation: "Belgian cover band", name: "Heroes", type: "Group", id: "effe3f76d5e34a8bb7e2ecf4df99dccb", rating_votes_count: 0}
+{name: "Santana", id: "e5db9ab797434f8ab0bf399d0dc7c4ca", type: "Person", disambiguation: "French female DJ/singer", gender: "Female", rating_votes_count: 0}
+{type: "Person", id: "ce8f1c651c0e4685bea5f7a27a20b3bf", name: "Michael Jackson", gender: "Male", disambiguation: "Australian didgeridoo and didjeribone player", rating_votes_count: 0}
+{disambiguation: "Psytrance artists Oliver Gerth & Thomas Wilmering", name: "Tool", id: "789f860b78e14c3da64100e2943e9cc5", type: "Group", rating_votes_count: 0}
+{disambiguation: "1980s USA guitarist for Alice Cooper", gender: "Male", id: "183a7927fda84332bd20e95bcecd14aa", type: "Person", name: "Jack Johnson", rating_votes_count: 0}
+{disambiguation: "Japanese band Music Unit Sound Effect", id: "ef0d903fedb345d9a9d7bf534b4be696", type: "Group", name: "Muse", rating_votes_count: 0}
+{disambiguation: "Christoforos Chatsidis", gender: "Male", name: "Genesis", id: "60aa25104ab14e50926730a15700dc1c", type: "Person", rating_votes_count: 0}
+{type: "Person", id: "9614c29a0527419f90d7df752da32c9d", name: "Jack Johnson", gender: "Male", disambiguation: "guitar, blues", rating_votes_count: 0}
+{disambiguation: "appears on \u00abEco Zen\u00bb electronicchillout compilation", name: "Lost", id: "e48294fd697143509a4e579aa2e5fd24", rating_votes_count: 0}
+{disambiguation: "French rapper", name: "Ye", id: "8bb6cbe1628a4a02926454fccabb1a33", rating_votes_count: 0}
+{id: "8a92b6b31e9145b58936a0d6787a8be3", name: "Michael Jackson", disambiguation: "mashups", rating_votes_count: 0}
+{id: "a8348434ff2443bb97686730207a6864", type: "Person", name: "Lost", disambiguation: "New Zealand hip hop", rating_votes_count: 0}
+{disambiguation: "founded in 1987 by a Michael Jackson double/imitator", name: "Nirvana", id: "3aa878c0224b41e5abd163be359d2bca", rating_votes_count: 0}
+{disambiguation: "\u201970s French band from Martigues", id: "c49d69dce00847cfb5ff160fafb1fe1f", type: "Group", name: "Nirvana", rating_votes_count: 0}
+{type: "Person", id: "f48131bd917847ddbf27476f4a442cce", name: "Jack Johnson", gender: "Male", disambiguation: "\"Pirdop\", chillout", rating_votes_count: 0}
+{disambiguation: "reggae/dub, Steve Santana", gender: "Male", name: "Santana", id: "b155edfc22184672b3743295d45f48e4", type: "Person", rating_votes_count: 0}
+{disambiguation: "Belgian 1980s rock band", name: "The Office", id: "5c477408c26d437cb292da7c0594f82f", type: "Group", rating_votes_count: 0}
+{name: "Kiss", id: "bf669fb8e1dc435bb70a69ab68a45fae", type: "Group", disambiguation: "Taiwanese girl group", rating_votes_count: 0}
+{disambiguation: "Italodisco", type: "Group", id: "3c753fb567a648d09c39011149278a0f", name: "R.E.M.", rating_votes_count: 0}
+{disambiguation: "band formed Ray Kennedy", type: "Group", id: "9f7ee88a7e4a4e3c846055381f119751", name: "Genesis", rating_votes_count: 0}
+{name: "ABBA", id: "1e32c30bae234a7e9cb75b6bc64002ef", type: "Choir", disambiguation: "Parisian Eucharistic adoration group", rating_votes_count: 0}
+{disambiguation: "US rapper", id: "579ccabc622d499cbf01be2e664ee7c9", type: "Person", name: "Santana", rating_votes_count: 0}
+{disambiguation: "new age, Taiwan?", name: "Genesis", id: "0ff5118c69d1474c9293ce867065cddb", rating_votes_count: 0}
+{name: "Heroes", id: "c2df52670b3a4c49a4293aea07bb2ab9", type: "Group", disambiguation: "Australian power pop", rating_votes_count: 0}
+{disambiguation: "Psychedelic Rock", id: "0054455402d14784a5b3899e8aba8d68", name: "Tool", rating_votes_count: 0}
+{type: "Person", id: "2eb98393a338450abaa09f835b40f1e5", name: "James Brown", disambiguation: "member of Hidden Currents", rating_votes_count: 0}
+{disambiguation: "Dutch reggae/pop band", name: "Cake", type: "Group", id: "260bc30de3f547a996ed0f57eb48dc6a", rating_votes_count: 0}
+{disambiguation: "US funk band", type: "Group", id: "ad93cd58cca94dbe8b4c64e74f203b86", name: "The Cult", rating_votes_count: 0}
+{gender: "Male", disambiguation: "chorister", name: "James Brown", type: "Person", id: "25b59dee77fe4d5bb480e5e3704c5cf0", rating_votes_count: 0}
+{disambiguation: "60's australian garage rock band", name: "The Cult", type: "Group", id: "0f094f2346b64376b9bff7a794a36f84", rating_votes_count: 0}
+{disambiguation: "Member of Los 4", gender: "Male", id: "44109e10d778427abab8cd6227e9d157", type: "Person", name: "Hugo", rating_votes_count: 0}
+{name: "Rush", id: "c0b19b90dfe0417f99a875782b72e9fc", disambiguation: "released Molo Bas and Cynthia albums", rating_votes_count: 0}
+{disambiguation: "2010s house music", gender: "Male", name: "Hugo", id: "f616d500dce54990b392de06157d00ec", type: "Person", rating_votes_count: 0}
+{disambiguation: "Lebanese singer", gender: "Female", name: "Madonna", id: "3fd131406857489a9e53a4e112b8354b", type: "Person", rating_votes_count: 0}
+{disambiguation: "US rapper", gender: "Male", id: "5625dd2cfce2412bb805050d36aef174", type: "Person", name: "Otto", rating_votes_count: 0}
+{name: "Rod Wave", type: "Person", id: "cb3d3e49bf084cdbbfa84dc7c458cea1", gender: "Male", rating_value: 1, rating_votes_count: 262}
+{disambiguation: "Croatian progrock band active in first half of 70s in former Yugoslavia.", type: "Group", id: "28a4618c38e44027ad2cdb66a14a2d85", name: "Nirvana", rating_votes_count: 0}
+{type: "Group", id: "72eb856feebd405d8677f0ed441a52de", name: "Passengers", disambiguation: "band from Lancaster, UK", rating_votes_count: 0}
+{id: "723a8d4ecaec4bd0bc9109a08cd75f83", type: "Person", name: "Queen", disambiguation: "Vietnamese singer", gender: "Female", rating_votes_count: 0}
+{gender: "Male", disambiguation: "Second Combat guitarist", name: "Rush", type: "Person", id: "df26888166b5430190f63180860e6645", rating_votes_count: 0}
+{gender: "Male", disambiguation: "guitarist Flamin\u2019 Groovies", name: "Jack Johnson", type: "Person", id: "3a1264274cb64064ac0cf263f7d3cbce", rating_votes_count: 0}
+{disambiguation: "mashup artist seed9 / Atticrent Reznoss", name: "Nine Inch Nails", id: "93e1cea80e664bbbbf6a5747796ce618", rating_votes_count: 0}
+{gender: "Male", disambiguation: "engineer, Australia", name: "James Brown", type: "Person", id: "e4ad7d76dd2e4d3ca218b5f816fb5553", rating_votes_count: 0}
+{disambiguation: "Greek band?", id: "703a221f6b024b7686d941bbf550208f", name: "Incognito", rating_votes_count: 0}
+{disambiguation: "US rapper, Ruff Ryders affiliated", gender: "Male", id: "fb6668710c4046b39f31285f18902bee", type: "Person", name: "Hugo", rating_votes_count: 0}
+{disambiguation: "iranian musician", gender: "Male", id: "71b0501755a940cbb32a699dff17c659", type: "Person", name: "Ali Hosseinzadeh", rating_value: 5, rating_votes_count: 95}
+{id: "e05cfe057e81430ea27bfb910f46f008", name: "Michael Jackson", disambiguation: "Neal Morse related vocalist", rating_votes_count: 0}
+{disambiguation: "featured on \u201c\u0417\u0434\u0430\u0440\u043e\u0432\u0430, \u041f\u0430\u0446\u0430\u043d\u044b!\u201d by DJ \u041a\u043e\u0442 with \u0421\u0435\u043a\u0442\u043e\u0440 \u0413\u0430\u0437\u0430", name: "Queen", id: "1e15ca01cec44db4b8afc87d88c94197", rating_votes_count: 0}
+{name: "Los Hermanos", id: "ddf61833603047a3a43861e12f488c16", type: "Group", disambiguation: "Netherlands", rating_votes_count: 0}
+{type: "Group", id: "9252ca18015c484cae595670784887d3", name: "SB19", rating_value: 5, rating_votes_count: 1354}
+{disambiguation: "Hugo Rosa dos Santos Alves", gender: "Male", id: "378e879218344f42b04c81f5662cd02f", type: "Person", name: "Hugo", rating_votes_count: 0}
+{id: "4069289df80e4fbd8bbb8e65a93c6f50", name: "Kiss", disambiguation: "French reggae", rating_votes_count: 0}
+{disambiguation: "Seattle band", name: "Tool", id: "2e0ebdf9e2804900b0f9b5494dc9e960", type: "Group", rating_votes_count: 0}
+{type: "Person", id: "17d218e43c7545af88f9d47ed2f75e39", name: "Santana", gender: "Male", disambiguation: "Dominican Republic artist", rating_votes_count: 0}
+{type: "Person", id: "27b775fa51014536bb86a8dcf846f431", name: "James Brown", gender: "Male", disambiguation: "guitar, composer, engineer, jazz, Australia", rating_votes_count: 0}
+{gender: "Male", disambiguation: "feat. with FLEXE$G", name: "Santana", type: "Person", id: "06b2974686db4267921e3be67d198392", rating_votes_count: 0}
+{name: "James Brown", id: "7ee64d65b23746079145cfe21cfbc30b", type: "Person", disambiguation: "folk singer", gender: "Male", rating_votes_count: 0}
+{gender: "Female", disambiguation: "Seattle mashup artist", type: "Person", id: "e868e6e034ac49cc99153b415ae1dc4d", name: "Various Artists", rating_votes_count: 0}
+{disambiguation: "written\u2010by credit", name: "Rush", id: "b6095fdc557d4ae297e8fda5c051f892", rating_votes_count: 0}
+{disambiguation: "French performer", id: "3f4570a7331e4970a31c2ceb3f802393", name: "Hugo", rating_votes_count: 0}
+{disambiguation: "deep house artist", name: "Rush", id: "91e8208d64db459d98b1c7621b3a7be3", rating_votes_count: 0}
+{disambiguation: "One half of the American PopRap duo Jack & Jack", id: "196777896a1a48db8eecca60bb62e2f3", name: "Jack Johnson", rating_votes_count: 0}
+{name: "Otto", id: "d295ce76da7e4ca58e0d2bfb6e5a1cdb", type: "Person", disambiguation: "Fran\u00e7ois Qu\u00e9m\u00e9r\u00e9", gender: "Male", rating_votes_count: 0}
+{id: "e0e5d628ce284e16afae4bed018cc681", name: "Hugo", disambiguation: "Turkish hiphop", rating_votes_count: 0}
+{disambiguation: "engineer", gender: "Male", id: "88f3ebcf3935410fbc562745da436e9a", type: "Person", name: "James Brown", rating_votes_count: 0}
+{name: "Otto", id: "4d6b27f7598740dd8bcbb6a8f20e44fa", disambiguation: "electrionc music producer, disco", rating_votes_count: 0}
+{disambiguation: "Canadian dog", name: "Otto", id: "184d2e6fd8714856a5d3a2ea884e7419", rating_votes_count: 0}
+{disambiguation: "1970s reggae entertainer", gender: "Male", id: "699c32973471446f9eb8c6d7c2d8b830", type: "Person", name: "James Brown", rating_votes_count: 0}
+{disambiguation: "French rapper", id: "3537af52a8194aa1b7bd62b33f853078", name: "Santana", rating_votes_count: 0}
+{name: "Rush", id: "3357e830687e4393b6c7f07e997b6c0d", disambiguation: "dubstep", rating_votes_count: 0}
+{name: "Hugo", id: "541a8a46f93d4e7ca173f189d76b3aa2", type: "Person", disambiguation: "Belgian rapper, cfr 'iRRi & Hugo'", gender: "Male", rating_votes_count: 0}
+{id: "701c6c9d1da2460e81a289b3e38cbda8", type: "Person", name: "Jack Johnson", disambiguation: "oldtime musician", rating_votes_count: 0}
+{disambiguation: "Milwaukee post\u2010punk", name: "The Police", id: "699081c13c494a17a3ddb8af3b39d4e3", type: "Group", rating_votes_count: 0}
+{disambiguation: "punk/lofi published on Wheelchair Full of Old Men", name: "The Beatles", id: "daf68253e0234128a92a82896093c67f", rating_votes_count: 0}
+{name: "Eminem", type: "Person", id: "9091bc03ee73476b8d29840b29388762", gender: "Female", disambiguation: "Turkish singer", rating_votes_count: 0}
+{disambiguation: "worked with Mazde", name: "Hugo", id: "d65ab5ea4b74481c83ded3b0bb5228f0", rating_votes_count: 0}
+{disambiguation: "SiIvaGunner collaboration", type: "Group", id: "9d953ee64ea64b0eaea67268d380bef1", name: "The Beatles", rating_votes_count: 0}
+{type: "Person", id: "c72f0e7406124605b1e76c0c8a28cd63", name: "Carlo Zerulo Dj", gender: "Male", rating_value: 5, rating_votes_count: 25}
+{name: "Genesis", id: "78a1fff7c8e14bf695e80a37c22ed9c9", type: "Person", disambiguation: "psytrance artist Raz Schulzinger", gender: "Male", rating_votes_count: 0}
+{name: "Hugo", id: "e476630fecc544f4adc0a22423786882", disambiguation: "Jamaican Reggae", rating_votes_count: 0}
+{disambiguation: "Greek ambient", id: "6dc2cc013318477982800882092102da", name: "Muse", rating_votes_count: 0}
+{name: "Rush", id: "1fd918a35bc84b13be114952ae3328d0", disambiguation: "psytrance, label ovnimoon", rating_votes_count: 0}
+{type: "Person", id: "968d1a50fc244c34ab91883a91582f72", name: "Lost", gender: "Male", disambiguation: "Records DK", rating_votes_count: 0}
+{type: "Person", id: "94ae8094fe454b2aa878e7d4333ac88b", name: "Santana", disambiguation: "brasil", rating_votes_count: 0}
+{disambiguation: "NZ poet & anthropologist", gender: "Male", name: "Michael Jackson", id: "de05e891e9ee465cad706ace189b7cbb", type: "Person", rating_votes_count: 0}
+{gender: "Male", disambiguation: "lo\u2010fi beatmaker", name: "Cake", type: "Person", id: "d6e04a67ecec46b9b02313964a12dc76", rating_votes_count: 0}
+{disambiguation: "Belgian", name: "Kiss", id: "1bf767729ee442cfae566ac3c84eebe1", rating_votes_count: 0}
+{disambiguation: "German grindcore", name: "Lost", id: "95b8575a94b149488c4da2c8393289ce", type: "Group", rating_votes_count: 0}
+{disambiguation: "DnB", id: "f85eb1f41c634288bd6ef4e9fa5702f8", name: "Skank", rating_votes_count: 0}
+{name: "Hugo", type: "Person", id: "03d3cccc4f0e425bac1f2ebda45a1710", gender: "Male", disambiguation: "Portuguese Singer", rating_value: 5, rating_votes_count: 1}
+{gender: "Male", disambiguation: "Agency for music & art, Vienna", name: "Kiss", type: "Person", id: "2237163fe17b43e9b608732ea6c3a21e", rating_votes_count: 0}
+{disambiguation: "Sunderland", name: "The Cult", id: "b88482f13aa842ec878904baa5c1ad8f", rating_votes_count: 0}
+{disambiguation: "US punk band", type: "Group", id: "94b56e53d2db4f2caacff3f49c31ef48", name: "Lost", rating_votes_count: 0}
+{disambiguation: "\u201cKeep It Music\u201d feat. Freeway", name: "Rush", id: "a5591cd36bf24a0f98e4f60aac7b09b5", rating_votes_count: 0}
+{name: "Lost", id: "990f15b6f6df4688922fb5e896032142", disambiguation: "Australian band", rating_votes_count: 0}
+{disambiguation: "1960s Philadelphia doowop group", id: "8d3431dbbc834dc293b80e46e31d09f7", type: "Group", name: "The Beatles", rating_votes_count: 0}
+{disambiguation: "South Korean girl group", id: "9e25148a982e45378f2745f8b6832c1b", type: "Group", name: "Rush", rating_votes_count: 0}
+{disambiguation: "New York melodic hardcore", type: "Group", id: "01252040b9f04430a968837a83a96400", name: "Heroes", rating_votes_count: 0}
+{disambiguation: "Played mandola on Marvin Hamlisch's \"The Spy Who Loved Me\"", gender: "Male", id: "dcda28a0f949486c8f418d83a8b29b21", type: "Person", name: "Hugo", rating_value: 5, rating_votes_count: 97}
+{disambiguation: "experimental musician", name: "Ben Harper", id: "88e424ad52a04ff5bcc224887270ca50", rating_votes_count: 0}
+{name: "Cake", id: "a6d03f0f7aa9450987ad1fa8b869bfed", disambiguation: "HipHop/Rap", rating_votes_count: 0}
+{disambiguation: "Not connected to the American band of the same name. Kiss was a British band from Suffolk active around 19681971", name: "Kiss", id: "19717f86c8eb4d81980d629d6ab4a4f3", type: "Group", rating_votes_count: 0}
+{gender: "Male", disambiguation: "violist / artist manager", name: "James Brown", type: "Person", id: "164edea7e72f4620b38cfbd0a9eeb778", rating_votes_count: 0}
+{id: "a1c63e208e2e4bca9f7e634be156d917", type: "Group", name: "Incognito", disambiguation: "Polish folk band", rating_votes_count: 0}
+{name: "Lost", id: "24cbe87abb504111b77854fd1bf1b8a6", type: "Group", disambiguation: "Westford, Massachusetts band", rating_votes_count: 0}
+{disambiguation: "HipHop beat producer", gender: "Male", id: "0bc6f6ea083f449a9703cb36a21c12ee", type: "Person", name: "Santana", rating_votes_count: 0}
+{type: "Person", id: "24dff35081184395b00347eb10a2b858", name: "Jack Johnson", disambiguation: "Blues singer and guitarist, who was recorded by the Library of Congress while an inmate at the State Penitentiary in Huntsville, Texas, in 1934.", rating_votes_count: 0}
+{name: "Otto", id: "caa6039a13d54d5a80555fc303b392fe", type: "Group", disambiguation: "chamber quartet", rating_votes_count: 0}
+{disambiguation: "photographer", gender: "Male", name: "Michael Jackson", id: "805ff487a9954f469d8327643e39135d", type: "Person", rating_votes_count: 0}
+{disambiguation: "Drum and Bugle Corps", id: "9c694e7b2d4f42e595755629e8eea93e", type: "Group", name: "Genesis", rating_votes_count: 0}
+{id: "62e3f3d37d9e44cb8e6b25751acf73fc", type: "Person", name: "Otto", disambiguation: "Regular on WLS National Barn Dance radio show", gender: "Male", rating_votes_count: 0}
+{id: "4469f9fb0a854bd6a72dd7dfacbae119", type: "Group", name: "The Beach Boys", disambiguation: "Bathing Beauty / On The Beach At Sunset", rating_votes_count: 0}
+{disambiguation: "1960s US garage rock group", id: "1a50cd1594394952908f67854f5fbae8", type: "Group", name: "The Cult", rating_votes_count: 0}
+{gender: "Male", disambiguation: "DJ and producer // aka. Sergey Seaman", name: "Aquaman", type: "Person", id: "87a6e7e6914a42dcbbe468d46c83175f", rating_votes_count: 0}
+{gender: "Male", disambiguation: "Medellinbased and Bugalagrande, Colombiaborn melodic house and techno DJ named Carlos Santana", type: "Person", id: "3eb4638758e14033a556b4501f1c4720", name: "Santana", rating_votes_count: 0}
+{disambiguation: "hip hop?", id: "bbc8c07421b94c4ea4551c8440dc461e", type: "Person", name: "James Brown", rating_votes_count: 0}
+{name: "Queen", id: "add25ffac8c44e3dae336ab6580a76e0", disambiguation: "appears on BeatKing's track", rating_votes_count: 0}
+{id: "dd07eac1d36345609e89d20b73c65d5a", name: "Linkin Park", disambiguation: "parody", rating_votes_count: 0}
+{name: "Jack Johnson", id: "843bd8fe73714e87bbbe9432afa8936e", disambiguation: "appears on Blackasaurus Rex's track", rating_votes_count: 0}
+{disambiguation: "German Rap", id: "6e47a3ea64b74a0b9d44b228dd22cce7", name: "Santana", rating_votes_count: 0}
+{name: "Heroes", id: "f0c6fd6d278045b9b64527fd3dd9b988", disambiguation: "House producer", rating_votes_count: 0}
+{disambiguation: "Hard House", id: "55186ceebad24882b48ec31c7b5b37a8", name: "James Brown", rating_votes_count: 0}
+{disambiguation: "Rapper, XIT PRODUCTIONS 1991", gender: "Male", id: "13750aa77cf3491ba1161f278e935c58", type: "Person", name: "Hugo", rating_votes_count: 0}
+{disambiguation: "Kizomba", type: "Group", id: "b38f1642a4484d1cb6bc7672c0ed7a7a", name: "Genesis", rating_votes_count: 0}
+{disambiguation: "Japanese \u7537\u88c5 idol group", name: "Otto", id: "d195ef006e6542bf8caa90ad2bdce41e", type: "Group", rating_votes_count: 0}
+{name: "Jack Johnson", id: "ce731a4b094e43ad970fa428bae7c896", type: "Person", disambiguation: "Hartlepool based singersongwriter", gender: "Male", rating_votes_count: 0}
+{gender: "Male", disambiguation: "Otto Suits producer", type: "Person", id: "ba651ab3101b404abeda844490dbec08", name: "Otto", rating_votes_count: 0}
+{name: "Skank", type: "Group", id: "b13df0177b5c487f9f59e49def1ee46a", disambiguation: "Texas punk band", rating_votes_count: 0}
+{type: "Person", id: "d2c0a745221b4efc95b9d32dec48159b", name: "James Brown", gender: "Male", disambiguation: "poet from New Zealand", rating_votes_count: 0}
+{disambiguation: "Psychedelic rock band formed in 1969 at Montevideo, Uruguay.", id: "5e4ce6ef816c40bc90044760a988754b", type: "Group", name: "Genesis", rating_votes_count: 0}
+{disambiguation: "Madison James screamo side project", name: "Taylor Swift", type: "Person", id: "4fb7be42860c401c8ec30163a93018ff", rating_votes_count: 0}
+{id: "b270ddf33c2840d092de76a331803649", name: "The Rolling Stones", disambiguation: "Fake", rating_votes_count: 0}
+{name: "Hugo", id: "eedfc278b51d4728a82bdaf9ef9ac759", disambiguation: "Featured in MILLI's DRANKEINNIT", rating_votes_count: 0}
+{name: "The Rolling Stones", id: "96c9930ecde84595b8ae894dc63e77b5", type: "Person", disambiguation: "Ukrainian artist", gender: "Male", rating_value: 5, rating_votes_count: 1}
+{id: "8770f5ff161a4f2aa50bd48b1f049747", name: "Skank", disambiguation: "French rap", rating_votes_count: 0}
+{disambiguation: "Iowa cover band active 80s", name: "Otto", id: "b025cdd40a3b4a99bc21f23d8009f7de", type: "Group", rating_votes_count: 0}
+{disambiguation: "Tubalar Bells player in InstrumentManiac Undertale's Worldwide Orchestra cover", name: "Hugo", id: "ca66fa9caa284490bce89447f900894a", rating_votes_count: 0}
+{name: "Otto", id: "0e6f3f6e31964789af739e414100ef79", type: "Group", disambiguation: "Latvian europop group", rating_votes_count: 0}
+{id: "486464e6787f4cd9823bd6b064b93551", name: "Nightwish", disambiguation: "misattributed online to the Finnish Nightwish", rating_votes_count: 0}
+{id: "099328d1826d45adbdc7838c5b788791", type: "Person", name: "Hugo", disambiguation: "Slovenian rapper", gender: "Male", rating_votes_count: 0}
+{disambiguation: "\"lead singer of HCK9\"", gender: "Male", name: "James Brown", id: "8ce7626a23b44cb295a563b1b07bbd49", type: "Person", rating_votes_count: 0}
+{type: "Other", id: "5f3112ef5325437eb875d4c6eb6e2cbd", name: "The Beatles", disambiguation: "Ukrainian", rating_value: 5, rating_votes_count: 1}
+{disambiguation: "British journalist, author, radio host, and media entrepreneur", gender: "Male", id: "dc6d578199c54795b9ee9e555678d686", type: "Person", name: "James Brown", rating_votes_count: 0}
+{disambiguation: "US rap", name: "Kiss", id: "46b6ef200f4349c882f83fb517c2d5fd", rating_votes_count: 0}
+{name: "Muse", type: "Person", id: "716e61483c6746b7ad24553240bd1878", disambiguation: "demoscene", rating_votes_count: 0}
+{id: "dcacbf88b16d49ad9a8028b38a2d438d", type: "Person", name: "Various Artists", disambiguation: "DO NOT add compilations / Artist featured on GoodbyeForever compilaton", rating_votes_count: 0}
+{disambiguation: "electronic, osu! featured artist", id: "726b5312af994f059c17427087f15522", type: "Person", name: "Genesis", rating_votes_count: 0}
+{disambiguation: "appears on a KUSOMEN release", name: "Aphex Twin", id: "1f7b4d15cf9b403ebab887fc99aa08ef", rating_votes_count: 0}
+{name: "Rush", id: "69fdb7468d664ccfbd00f9d0229b00b2", disambiguation: "featured artist with Rich the Factor & Big Boy", rating_votes_count: 0}
+{id: "426f27d18ae54d4b89ef17d18472134a", type: "Person", name: "Nirvana", disambiguation: "James Ferraro", gender: "Male", rating_votes_count: 0}
+{gender: "Male", disambiguation: "Ugandan rapper", name: "Santana", type: "Person", id: "728bdd73ead44e8ead539e880019e306", rating_votes_count: 0}
+{name: "Otto", id: "4623e74a62004dd5b915bcd5df2d6a28", disambiguation: "Latvian lyricist", rating_votes_count: 0}
+{name: "Aphex Twin", type: "Person", id: "65016d2cb183405b91a4275e6b7b5600", gender: "Male", disambiguation: "UK experimental electronic artist", rating_votes_count: 0}
+{id: "c857722084c64e6f8e65ed431124f103", name: "James Brown", disambiguation: "US Horn Player", rating_votes_count: 0}
+{id: "80563c0a86f64273b72c450111773939", name: "Genesis", disambiguation: "Genesis LisaMonai Hart", rating_votes_count: 0}
+{name: "Hugo", id: "1f17707c06184c2aa5c5f6d1d9afd77f", type: "Person", disambiguation: "Mulhouse French underground rapper / Just\u2019\u00c0 Poser", gender: "Male", rating_votes_count: 0}
+{disambiguation: "online collective", name: "Pink Floyd", id: "4689986922c342f2af3b6f91775c90cc", type: "Group", rating_votes_count: 0}
+{disambiguation: "German Rap", id: "f83f575906194ee584cb1ddce4182558", name: "Hugo", rating_votes_count: 0}
+{id: "90feeeeb2deb45aebc178e0f190d57af", name: "Lost", disambiguation: "dark ambient / field recordings", rating_votes_count: 0}
+{id: "7c8815dcee934298be9b10c70c4c11a0", name: "Lost", disambiguation: "Centrik Records", rating_votes_count: 0}
