@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
@@ -38,12 +39,22 @@ import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
+import org.polypheny.db.util.PolyphenyHomeDirManager;
+import org.polypheny.db.util.RunMode;
 
 
 class MappingMetadataTest {
 
     private static final RelCopyColumnMappingRule NAME_RULE = new RelCopyColumnMappingRule( 304 );
     private static final RelCopyColumnMappingRule ID_RULE = new RelCopyColumnMappingRule( 302 );
+
+
+    @BeforeAll
+    static void initializeHome() {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+    }
 
 
     @Test

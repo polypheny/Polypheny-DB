@@ -88,7 +88,7 @@ public final class DocumentMappingRuntimeFunctions {
                 preserved[0] = document;
                 return Linq4j.singletonEnumerable( preserved );
             }
-            return new AbstractEnumerable<>() {
+            return new AbstractEnumerable<PolyValue[]>() {
                 @Override
                 public Enumerator<PolyValue[]> enumerator() {
                     return new Enumerator<>() {
