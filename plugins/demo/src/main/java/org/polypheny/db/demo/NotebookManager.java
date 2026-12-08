@@ -27,22 +27,39 @@ import java.nio.file.StandardCopyOption;
 
 @Slf4j
 public class NotebookManager {
+    private final static String MODAL_PATH = "data/jupyter/notebooks/modal";
+    private final static String CROSS_MODAL_PATH = "data/jupyter/notebooks/cross_modal";
+    private final static String CROSS_MODAL_JOIN_PATH = "data/jupyter/notebooks/cross_modal_joins";
+
+    private final static String RELATIONAL_MODAL_NOTEBOOK = "relational.ipynb";
+    private final static String DOCUMENT_MODAL_NOTEBOOK = "document.ipynb";
+    private final static String GRAPH_MODAL_NOTEBOOK = "graph.ipynb";
+
     private final static String CROSS_MODAL_NOTEBOOK = "cross_modal.ipynb";
-    private final static String MODAL_NOTEBOOK = "modal.ipynb";
+
+    private final static String CROSS_MODAL_JOINS_NOTEBOOK = "cross_modal_joins.ipynb";
 
     public static void createNotebooks() {
-        createNotebook( CROSS_MODAL_NOTEBOOK );
-        createNotebook( MODAL_NOTEBOOK );
+        PolyphenyHomeDirManager.getInstance().registerNewFolder( MODAL_PATH );
+        PolyphenyHomeDirManager.getInstance().registerNewFolder( CROSS_MODAL_PATH );
+        PolyphenyHomeDirManager.getInstance().registerNewFolder( CROSS_MODAL_JOIN_PATH );
+
+        createNotebook( RELATIONAL_MODAL_NOTEBOOK, MODAL_PATH );
+        createNotebook( DOCUMENT_MODAL_NOTEBOOK, MODAL_PATH);
+        createNotebook( GRAPH_MODAL_NOTEBOOK, MODAL_PATH );
+        createNotebook( CROSS_MODAL_NOTEBOOK, CROSS_MODAL_PATH );
+        createNotebook( CROSS_MODAL_JOINS_NOTEBOOK, CROSS_MODAL_JOIN_PATH );
     }
 
-    private static void createNotebook(String notebook) {
-        File notebookFile = PolyphenyHomeDirManager.getInstance().registerNewFile( String.format( "data/jupyter/notebooks/%s", notebook ) );
+    private static void createNotebook(String name, String destination) {
+
+        File notebookFile = PolyphenyHomeDirManager.getInstance().registerNewFile( String.format( "%s/%s", destination, name ) );
 
         // Demo notebook lives in the root of the resource folder of the demo plugin.
         // We copy this to the jupyter directory in the .polypheny directory
-        try ( InputStream inputStream = DemoPlugin.class.getResourceAsStream( String.format( "/%s", notebook ) ) ) {
+        try ( InputStream inputStream = DemoPlugin.class.getResourceAsStream( String.format( "/%s", name ) ) ) {
             if (inputStream == null) {
-                throw new FileNotFoundException( String.format( "Unable to find file /%s", notebook ) );
+                throw new FileNotFoundException( String.format( "Unable to find file /%s", name ) );
             }
             Files.copy(inputStream, notebookFile.toPath(), StandardCopyOption.REPLACE_EXISTING );
         }

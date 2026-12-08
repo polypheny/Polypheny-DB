@@ -44,6 +44,7 @@ public class GraphStore extends DemoStore {
     private final static FileNodePair ARTISTS = new FileNodePair( "/graph/artists.cypherl", "Artist" );
     private final static FileNodePair GENRES = new FileNodePair( "/graph/genres.cypherl", "Genre" );
     private final static FileNodePair AREAS = new FileNodePair( "/graph/areas.cypherl", "Area" );
+    private final static FileNodePair PLACES = new FileNodePair( "/graph/places.cypherl", "Place" );
     //private final static FileNodePair RELEASES = new FileNodePair( "/graph/releases.cypherl", "Release" );
     //private final static FileNodePair RELEASES_GROUP = new FileNodePair( "/graph/releases_group.cypherl", "ReleaseGroup" );
     private final static FileNodePair[] local_files = new FileNodePair[]{ARTISTS, GENRES, AREAS};
@@ -61,6 +62,7 @@ public class GraphStore extends DemoStore {
     private final static RelationshipPair ARTIST_TO_END_AREA = new RelationshipPair( "/graph/artist_to_end_area.cypherl", "Artist", "Area", "ENDED_IN");
     private final static RelationshipPair ARTIST_TO_GENRE = new RelationshipPair( "/graph/artist_to_genre.cypherl", "Artist", "Genre", "IN");
     private final static RelationshipPair AREA_TO_AREA = new RelationshipPair("/graph/area_to_area.cypherl",  "Area", "Area", "IS_IN" );
+    private final static RelationshipPair PLACE_TO_AREA = new RelationshipPair( "/grapn/place_to_area.cypherl", "Place", "Area", "IS_IN" );
     private final static RelationshipPair[] relationship_pairs = new RelationshipPair[]{ARTIST_TO_AREA, ARTIST_TO_BEGIN_AREA, ARTIST_TO_END_AREA, ARTIST_TO_GENRE, AREA_TO_AREA};
 
     private final FileNodePair[] files;
@@ -114,7 +116,7 @@ public class GraphStore extends DemoStore {
         log.info( "Creating graph nodes" );
         for (FileNodePair pair: this.files) {
             try {
-                log.debug( "Reading file {}", pair.path() );
+                log.info( "Inserting nodes {}", pair.node() );
                 Stream<String> stream = this.fileLoader.apply( pair.path() );
                 stream.forEach( line -> {
                     try {
@@ -140,7 +142,7 @@ public class GraphStore extends DemoStore {
         log.info( "Creating graph relationships" );
         try {
             for (RelationshipPair pair: relationship_pairs) {
-                log.debug( "Creating relationship pair " );
+                log.info( "Creating relationship pair {}->{}", pair.from(), pair.to() );
 
                 Stream<String> stream = this.fileLoader.apply( pair.file() );
                 List<String> lines = stream.collect( Collectors.toList());
@@ -154,7 +156,6 @@ public class GraphStore extends DemoStore {
 
                     List<String> data_chunk = lines.subList( CHUNK_LOWER, CHUNK_UPPER );
                     String query = String.format( "UNWIND [%s] AS rel MATCH (a:%s { id: rel.from_id }), (b:%s { id: rel.to_id }) CREATE (a)-[:%s]->(b)", String.join( ", ", data_chunk ), pair.from(), pair.to(), pair.name() );
-                    log.info( "Executing query {}", query );
                     HttpClient client = HttpClient.newHttpClient();
                     HttpRequest request = HttpRequest.newBuilder()
                             .uri( new URI( "http://localhost:13137/cypher" ) )

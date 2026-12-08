@@ -89,6 +89,7 @@ public class DocumentStore extends DemoStore {
 
     // Helper method to build and execute the batched command
     private void executeBatch( PolyStatement statement, String collection, List<String> jsonNodes) {
+        log.info( "Executing batch" );
         String jsonArrayContent = String.join(",", jsonNodes);
         String query = String.format("db.%s.insertMany([%s])", collection, jsonArrayContent);
         try {
@@ -116,7 +117,9 @@ public class DocumentStore extends DemoStore {
             throw new RuntimeException( e );
         }
         for ( FileCollectionPair group : this.files) {
+            log.info( "Inserting documents for collection {}", group.collection() );
             List<String> batchBuffer = new ArrayList<>(batchSize);
+
 
             this.fileLoader.apply( group.path() ).forEach( line -> {
                 batchBuffer.add(line.replace("\n", "").replace("\r", ""));

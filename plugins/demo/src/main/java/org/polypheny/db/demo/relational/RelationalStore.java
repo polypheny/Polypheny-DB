@@ -70,6 +70,8 @@ public class RelationalStore extends DemoStore {
         log.info( "Loading relational data" );
 
         for (Table<? extends IPreperable> table: this.tables) {
+            log.info( "Inserting records for table {}", table.name() );
+
             try {
                 String query = table.getPreparedStatementInsertQuery();
                 java.sql.PreparedStatement preparedStatement = this.connection.prepareStatement( query );
