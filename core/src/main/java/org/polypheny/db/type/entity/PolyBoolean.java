@@ -97,6 +97,9 @@ public class PolyBoolean extends PolyValue {
     }
 
 
+    private static final String JSON_WHITESPACE = " \t\n\r";
+
+
     public static PolyBoolean convert( @Nullable PolyValue value ) {
         if ( value == null ) {
             return null;
@@ -109,7 +112,9 @@ public class PolyBoolean extends PolyValue {
         } else if ( value.isNumber() ) {
             return value.asBoolean();
         } else if ( value instanceof PolyString text ) {
-            return text.isNull() ? null : Functions.toBoolean( text );
+            // Strings taken from JSON may keep the whitespace JSON allows around a value (tab, line feed, carriage return),
+            // which the SQL helper does not trim, so strip it here before reading the Boolean word.
+            return text.isNull() ? null : Functions.toBoolean( PolyString.of( Functions.trim( true, true, JSON_WHITESPACE, text.value, false ) ) );
         }
 
         throw new GenericRuntimeException( getConvertError( value, PolyBoolean.class ) );

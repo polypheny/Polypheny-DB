@@ -23,6 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -125,6 +127,48 @@ class JsonValueReturningTest extends CrossModelTestTemplate {
                 assertFalse( result.next() );
             }
         } );
+    }
+
+
+    @Test
+    void booleanStringsWithJsonWhitespaceConvert() {
+        executeStatements( ( statement, connection ) -> {
+            statement.executeUpdate( "CREATE TABLE json_boolean_padding (id INTEGER PRIMARY KEY, payload VARCHAR(4096))" );
+            try {
+                statement.executeUpdate( "INSERT INTO json_boolean_padding VALUES (1, NULL)" );
+                checkBooleanPayload( connection, statement, "{\"n\":\"\\ttrue\\t\"}", true );
+                checkBooleanPayload( connection, statement, "{\"n\":\"\\nfalse\\r\"}", false );
+                checkBooleanPayload( connection, statement, "{\"n\":\"true\"}", true );
+                checkBooleanPayload( connection, statement, "{\"n\":\" false \"}", false );
+                checkBooleanPayload( connection, statement, "{\"n\":\"\\tyes\\t\"}", null );
+            } finally {
+                statement.executeUpdate( "DROP TABLE json_boolean_padding" );
+            }
+        } );
+    }
+
+
+    private static void checkBooleanPayload( Connection connection, Statement statement, String payload, Boolean expected ) throws SQLException {
+        try ( PreparedStatement update = connection.prepareStatement( "UPDATE json_boolean_padding SET payload = ? WHERE id = 1" ) ) {
+            update.setString( 1, payload );
+            update.executeUpdate();
+        }
+        String query = "SELECT JSON_VALUE(payload, 'lax $.n' RETURNING BOOLEAN) FROM json_boolean_padding";
+        if ( expected == null ) {
+            // A word that is not a Boolean is an error, which lax mode turns into NULL (NULL ON ERROR by default).
+            try ( ResultSet result = statement.executeQuery( query ) ) {
+                assertTrue( result.next() );
+                assertNull( result.getObject( 1 ), payload );
+                assertFalse( result.next() );
+            }
+            return;
+        }
+        try ( ResultSet result = statement.executeQuery( query ) ) {
+            assertTrue( result.next() );
+            assertEquals( expected, result.getBoolean( 1 ), payload );
+            assertFalse( result.wasNull(), payload );
+            assertFalse( result.next() );
+        }
     }
 
 }
