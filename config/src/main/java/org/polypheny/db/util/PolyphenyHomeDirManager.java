@@ -102,7 +102,9 @@ public class PolyphenyHomeDirManager {
 
 
     public static PolyphenyHomeDirManager setModeAndGetInstance( RunMode mode ) {
-        if ( PolyphenyHomeDirManager.mode != null ) {
+        // Setting the mode that is already set changes nothing, so allow it. A unit test may set the test mode
+        // before Polypheny starts in the same JVM.
+        if ( PolyphenyHomeDirManager.mode != null && PolyphenyHomeDirManager.mode != mode ) {
             throw new RuntimeException( "Could not set the mode." );
         }
         PolyphenyHomeDirManager.mode = mode;
