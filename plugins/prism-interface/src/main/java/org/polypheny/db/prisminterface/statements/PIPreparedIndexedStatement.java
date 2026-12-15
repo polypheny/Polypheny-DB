@@ -39,6 +39,10 @@ import org.polypheny.prism.StatementResult;
 @Getter
 public class PIPreparedIndexedStatement extends PIPreparedStatement {
 
+    // SQLSTATE for a parameter the statement needs but did not get (class 42, which
+    // clients report as a programming error)
+    private static final String MISSING_PARAMETER_STATE = "42P02";
+
     private final String query;
     @Setter
     private Statement statement;
@@ -62,6 +66,11 @@ public class PIPreparedIndexedStatement extends PIPreparedStatement {
 
 
     public List<Long> executeBatch( List<List<PolyValue>> valuesBatch ) {
+        // the batch arrives as one list per parameter, each holding a value for every row
+        checkParameterCount( valuesBatch.size() );
+        if ( valuesBatch.stream().map( List::size ).distinct().count() > 1 ) {
+            throw new PIServiceException( "Every parameter in a prepared batch must have a value for each row.", MISSING_PARAMETER_STATE );
+        }
         if ( getLanguage().dataModel() == DataModel.RELATIONAL ) {
             StatementProcessor.parseUpdateBatchMember( this );
         }
@@ -106,6 +115,8 @@ public class PIPreparedIndexedStatement extends PIPreparedStatement {
 
     @SuppressWarnings("Duplicates")
     public StatementResult execute( List<PolyValue> values, List<ParameterMeta> parameterMetas, int fetchSize ) {
+        // reject a missing binding before anything runs, so nothing is written
+        checkParameterCount( values.size() );
         List<ParsedQueryContext> preParsedQueries = StatementProcessor.parseWithOpenAutocommitResult( this );
         return executeInTransaction( preParsedQueries != null, () -> {
             int index = 0;
@@ -114,12 +125,21 @@ public class PIPreparedIndexedStatement extends PIPreparedStatement {
                     AlgDataType algDataType = parameterMetas.size() > index
                             ? deriveType( statement.getTransaction().getTypeFactory(), parameterPolyTypes.get( index ) )
                             : statement.getTransaction().getTypeFactory().createPolyType( value.type );
-                    statement.getDataContext().addParameterValues( index++, algDataType, List.of( value ) );
+                    statement.getDataContext().addParameterValues( index, algDataType, List.of( value ) );
                 }
+                index++;
             }
             StatementProcessor.implement( this, null, preParsedQueries );
             return StatementProcessor.executeAndGetResult( this, fetchSize );
         } );
+    }
+
+
+    private void checkParameterCount( int bound ) {
+        int expected = getParameterMetas().size();
+        if ( bound != expected ) {
+            throw new PIServiceException( String.format( "Prepared statement expects %d parameters, but %d were bound.", expected, bound ), MISSING_PARAMETER_STATE );
+        }
     }
 
 
