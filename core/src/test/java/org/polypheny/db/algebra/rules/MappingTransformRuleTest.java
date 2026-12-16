@@ -49,6 +49,12 @@ import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
+import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyNull;
+import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.numerical.PolyInteger;
+import org.polypheny.db.rex.RexLiteral;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
@@ -97,6 +103,28 @@ class MappingTransformRuleTest {
 
         assertEquals( List.of( 1, 0 ), resolve( first, logicalType( FIRST_ID, SECOND_ID ), mapping ) );
         assertEquals( List.of( 0, 1 ), resolve( second, logicalType( FIRST_ID, SECOND_ID ), mapping ) );
+    }
+
+
+    @Test
+    void projectsConstantsWithoutPhysicalColumnsAndPreservesInputRows() {
+        Fixture fixture = fixture( 119, false );
+        var factory = AlgDataTypeFactory.DEFAULT;
+        var values = List.of( PolyString.of( "CRM" ), PolyInteger.of( 42 ), PolyBoolean.of( false ), PolyNull.NULL );
+        for ( var value : values ) {
+            var type = factory.createTypeWithNullability( factory.createPolyType( value.isNull() ? PolyType.VARCHAR : value.type ), value.isNull() );
+            var target = factory.builder().add( 99L, "constant", "constant", type ).build();
+            var mapping = new SchemaMapping( 1, "Constants", MappingKind.PHYSICAL_TO_LOGICAL, null, LOGICAL_ID,
+                    DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConstantColumnMappingRule( 99, value ) ), fixture.allocation.id, Map.of(), true );
+            var input = LogicalRelScan.create( cluster(), fixture.table );
+            var project = assertInstanceOf( LogicalRelProject.class,
+                    MappingTransformRule.REL_INSTANCE.apply( transform( fixture, input, target, mapping ) ) );
+            assertSame( input, project.getInput() );
+            assertEquals( target, project.getTupleType() );
+            var literal = assertInstanceOf( RexLiteral.class, project.getProjects().get( 0 ) );
+            assertEquals( value.isNull(), literal.isNull() );
+            if ( !value.isNull() ) { assertEquals( value, literal.getValue() ); }
+        }
     }
 
 

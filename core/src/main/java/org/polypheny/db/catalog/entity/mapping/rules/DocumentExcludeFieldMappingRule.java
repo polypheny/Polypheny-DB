@@ -28,7 +28,10 @@ import java.util.List;
 public record DocumentExcludeFieldMappingRule( @JsonProperty List<String> sourcePath ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentExcludeFieldMappingRule> DEFINITION =
-            new RuleDefinition<>( "DOCUMENT_EXCLUDE_FIELD", "Exclude", DocumentExcludeFieldMappingRule.class );
+            new RuleDefinition<>( "DOCUMENT_EXCLUDE_FIELD", "Exclude", DocumentExcludeFieldMappingRule.class,
+                    List.of(),
+                    List.of(),
+                    List.of() );
 
 
     public DocumentExcludeFieldMappingRule {

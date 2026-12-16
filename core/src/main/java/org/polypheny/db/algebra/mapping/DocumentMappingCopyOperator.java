@@ -32,7 +32,7 @@ public final class DocumentMappingCopyOperator extends LangFunctionOperator {
 
     public static final DocumentMappingCopyOperator INSTANCE = new DocumentMappingCopyOperator();
 
-    private static final OperandCountRange OPERAND_COUNT = PolyOperandCountRanges.of( 3 );
+    private static final OperandCountRange OPERAND_COUNT = PolyOperandCountRanges.between( 3, 4 );
 
     public DocumentMappingCopyOperator() {
         super( "$documentMappingCopy", Kind.OTHER_FUNCTION, PolyType.ARRAY, PolyType.ANY );

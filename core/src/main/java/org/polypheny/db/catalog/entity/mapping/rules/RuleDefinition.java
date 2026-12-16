@@ -16,8 +16,30 @@
 
 package org.polypheny.db.catalog.entity.mapping.rules;
 
+import java.util.List;
+import org.polypheny.db.type.PolyType;
+
 /**
- * Mapping Rule wrapper
+ * Immutable mapping Rule wrapper.
+ * Used for rule presentation in UI.
+ * It also links that ID to the backend rule class.
  */
-public record RuleDefinition<R extends MappingRule>( String id, String label, Class<R> ruleClass ) {
+public record RuleDefinition<R extends MappingRule>( String id, String label, Class<R> ruleClass,
+                                                     List<PolyType> supportedTargetTypes,
+                                                     List<MappingValueType> supportedDefaultTypes,
+                                                     List<MappingValueType> supportedConstantTypes,
+                                                     boolean targetPathOptional, boolean allowsChildOverrides ) {
+
+    public RuleDefinition( String id, String label, Class<R> ruleClass, List<PolyType> supportedTargetTypes,
+            List<MappingValueType> supportedDefaultTypes, List<MappingValueType> supportedConstantTypes ) {
+        this( id, label, ruleClass, supportedTargetTypes, supportedDefaultTypes, supportedConstantTypes, false, false );
+    }
+
+
+    public RuleDefinition {
+        // copy by supplied lists
+        supportedTargetTypes = List.copyOf( supportedTargetTypes );
+        supportedDefaultTypes = List.copyOf( supportedDefaultTypes );
+        supportedConstantTypes = List.copyOf( supportedConstantTypes );
+    }
 }

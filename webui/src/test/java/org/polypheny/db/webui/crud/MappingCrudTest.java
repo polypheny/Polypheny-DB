@@ -79,6 +79,34 @@ import org.polypheny.db.webui.models.requests.MappingRequest.RemoveRequest;
 
 class MappingCrudTest {
 
+    @Test
+    void serializesEveryRulesDeclaredTypeCapabilities() {
+        for ( var definition : org.polypheny.db.algebra.mapping.RuleRepository.definitions() ) {
+            var option = HttpServer.mapper.valueToTree( MappingModel.RuleOption.from( definition ) );
+            assertEquals( definition.id(), option.path( "type" ).asText() );
+            assertEquals( HttpServer.mapper.valueToTree( definition.supportedTargetTypes() ), option.path( "supportedTargetTypes" ) );
+            assertEquals( HttpServer.mapper.valueToTree( definition.supportedDefaultTypes() ), option.path( "supportedDefaultTypes" ) );
+            assertEquals( HttpServer.mapper.valueToTree( definition.supportedConstantTypes() ), option.path( "supportedConstantTypes" ) );
+        }
+    }
+
+    @Test
+    void parsesRelationalConstantsAndRoundTripsScalarValuesAndIdentities() throws Exception {
+        for ( String value : List.of( "\"CRM\"", "\"\"", "0", "false", "null", "42.50", "2147483648" ) ) {
+            var request = MappingCrud.parseRequest( """
+                    {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Constants","logicalTableName":"constants",
+                     "columns":[],"constants":[{"logicalColumnId":99,"logicalName":"origin","value":%s}]}
+                    """.formatted( value ), RelUpdateRequest.class );
+            var constant = request.toCommand().constants().get( 0 );
+            constant.validatedValue( "constants.0" );
+            var json = HttpServer.mapper.valueToTree( MappingModel.ConstantColumn.from( constant ) );
+            assertEquals( 99, json.path( "logicalColumnId" ).asLong() );
+            assertEquals( "origin", json.path( "logicalName" ).asText() );
+            assertTrue( json.has( "value" ) );
+            assertEquals( constant, HttpServer.mapper.treeToValue( json, MappingModel.ConstantColumn.class ).toCommand( "constants.0" ) );
+        }
+    }
+
     @BeforeAll
     static void initializeTestHome() {
         if ( PolyphenyHomeDirManager.getMode() == null ) {
@@ -98,7 +126,7 @@ class MappingCrudTest {
                 """, DocumentCreateRequest.class );
         var rules = create.toCommand().documentRules().toMappingRules();
         assertEquals( 3, rules.size() );
-        assertEquals( create.documentRules(), DocumentMappingUpdate.Rules.from( rules ) );
+        assertEquals( create.documentRules(), MappingModel.DocumentRules.from( rules ) );
         var field = (DocumentConvertFieldMappingRule) rules.get( 1 );
         assertEquals( List.of( "customer", "amount" ), field.sourcePath() );
         assertEquals( List.of( "payment", "total" ), field.targetPath() );
@@ -117,8 +145,8 @@ class MappingCrudTest {
                 """, DocumentUpdateRequest.class );
         var selectedRules = update.toCommand().documentRules().toMappingRules();
         assertEquals( 2, selectedRules.size() );
-        assertEquals( update.documentRules(), DocumentMappingUpdate.Rules.from( selectedRules ) );
-        var savedJson = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( DocumentMappingUpdate.Rules.from( selectedRules ) ) );
+        assertEquals( update.documentRules(), MappingModel.DocumentRules.from( selectedRules ) );
+        var savedJson = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( MappingModel.DocumentRules.from( selectedRules ) ) );
         assertEquals( "DOCUMENT_COPY_FIELD", savedJson.get( "fields" ).get( 0 ).get( "type" ).asText() );
         assertEquals( "DOCUMENT_CONVERT_FIELD", savedJson.get( "fields" ).get( 1 ).get( "type" ).asText() );
     }
@@ -155,7 +183,7 @@ class MappingCrudTest {
             assertEquals( expected, update.documentRules().includeEmptyDocuments() );
             var json = HttpServer.mapper.valueToTree( update.documentRules() );
             assertEquals( expected, json.path( "includeEmptyDocuments" ).asBoolean() );
-            assertEquals( update.documentRules(), HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ) );
+            assertEquals( update.documentRules(), HttpServer.mapper.treeToValue( json, MappingModel.DocumentRules.class ) );
         }
     }
 
@@ -168,12 +196,12 @@ class MappingCrudTest {
                         {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                          "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONSTANT","targetPath":["metadata","system"],"value":%s}]}}
                         """.formatted( mode, value ), DocumentUpdateRequest.class );
-                var rules = update.documentRules().toMappingRules();
-                var restored = DocumentMappingUpdate.Rules.from( rules );
+                var rules = update.toCommand().documentRules().toMappingRules();
+                var restored = MappingModel.DocumentRules.from( rules );
                 assertEquals( update.documentRules(), restored );
                 var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( restored ) );
                 assertEquals( HttpServer.mapper.readTree( value ), json.get( "fields" ).get( 0 ).get( "value" ) );
-                assertEquals( rules, HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules() );
+                assertEquals( rules, HttpServer.mapper.treeToValue( json, MappingModel.DocumentRules.class ).toCommand().toMappingRules() );
             }
         }
     }
@@ -190,12 +218,12 @@ class MappingCrudTest {
                              "documentRules":{"mode":"%s","fields":[{"type":"%s","sourcePath":["profile","status"],
                              "targetPath":["status"],"defaultValue":%s%s}]}}
                             """.formatted( mode, type, value, conversion ), DocumentUpdateRequest.class );
-                    var rules = update.documentRules().toMappingRules();
-                    var restored = DocumentMappingUpdate.Rules.from( rules );
+                    var rules = update.toCommand().documentRules().toMappingRules();
+                    var restored = MappingModel.DocumentRules.from( rules );
                     assertEquals( update.documentRules(), restored );
                     var json = HttpServer.mapper.valueToTree( restored );
                     assertEquals( HttpServer.mapper.readTree( value ), json.get( "fields" ).get( 0 ).get( "defaultValue" ) );
-                    assertEquals( rules, HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules() );
+                    assertEquals( rules, HttpServer.mapper.treeToValue( json, MappingModel.DocumentRules.class ).toCommand().toMappingRules() );
                 }
             }
         }
@@ -211,23 +239,23 @@ class MappingCrudTest {
                      "targetPath":["count"],"targetType":"INTEGER","errorAsDefault":true}]}}
                     """.formatted( mode );
             var update = MappingCrud.parseRequest( request, DocumentUpdateRequest.class );
-            var rules = update.documentRules().toMappingRules();
+            var rules = update.toCommand().documentRules().toMappingRules();
             var conversion = (DocumentConvertFieldMappingRule) rules.get( rules.size() - 1 );
             assertTrue( conversion.errorAsDefault() );
             assertNull( conversion.defaultValue() );
-            var restored = DocumentMappingUpdate.Rules.from( rules );
+            var restored = MappingModel.DocumentRules.from( rules );
             assertEquals( update.documentRules(), restored );
             var json = HttpServer.mapper.valueToTree( restored );
             assertTrue( json.path( "fields" ).get( 0 ).path( "errorAsDefault" ).asBoolean() );
             assertFalse( json.path( "fields" ).get( 0 ).has( "defaultValue" ) );
-            assertEquals( rules, HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules() );
+            assertEquals( rules, HttpServer.mapper.treeToValue( json, MappingModel.DocumentRules.class ).toCommand().toMappingRules() );
             assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest(
                     request.replace( "\"errorAsDefault\":true", "\"errorAsDefault\":true,\"defaultValue\":null" ), DocumentUpdateRequest.class )
-                    .documentRules().toMappingRules() );
+                    .toCommand().documentRules().toMappingRules() );
             assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest(
                     request.replace( "DOCUMENT_CONVERT_FIELD", "DOCUMENT_COPY_FIELD" ).replace( ",\"targetType\":\"INTEGER\"", "" ), DocumentUpdateRequest.class )
-                    .documentRules().toMappingRules() );
-            var noDefault = MappingCrud.parseRequest( request.replace( ",\"errorAsDefault\":true", "" ), DocumentUpdateRequest.class ).documentRules().toMappingRules();
+                    .toCommand().documentRules().toMappingRules() );
+            var noDefault = MappingCrud.parseRequest( request.replace( ",\"errorAsDefault\":true", "" ), DocumentUpdateRequest.class ).toCommand().documentRules().toMappingRules();
             assertFalse( ((DocumentConvertFieldMappingRule) noDefault.get( noDefault.size() - 1 )).errorAsDefault() );
         }
     }
@@ -249,7 +277,7 @@ class MappingCrudTest {
                 var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
                         {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                          "documentRules":{"mode":"%s","fields":[%s]}}
-                        """.formatted( mode, field ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                        """.formatted( mode, field ), DocumentUpdateRequest.class ).toCommand().documentRules().toMappingRules() );
                 assertTrue( error.fieldErrors.containsKey( "rules." + (mode.equals( "ENTIRE_DOCUMENT" ) ? 1 : 0) + ".defaultValue" ) );
             }
         }
@@ -263,7 +291,7 @@ class MappingCrudTest {
                 var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
                         {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                          "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":%s}]}}
-                        """.formatted( mode, value ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                        """.formatted( mode, value ), DocumentUpdateRequest.class ).toCommand().documentRules().toMappingRules() );
                 assertTrue( error.fieldErrors.containsKey( "rules." + (mode.equals( "ENTIRE_DOCUMENT" ) ? 1 : 0) + ".value" ) );
             }
         }
@@ -277,7 +305,7 @@ class MappingCrudTest {
                 var error = assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
                         {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                          "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_CONSTANT","targetPath":["number"],"value":%s}]}}
-                        """.formatted( mode, value ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                        """.formatted( mode, value ), DocumentUpdateRequest.class ).toCommand().documentRules().toMappingRules() );
                 assertTrue( error.fieldErrors.containsKey( "rules." + (mode.equals( "ENTIRE_DOCUMENT" ) ? 1 : 0) + ".value" ) );
             }
         }
@@ -295,7 +323,7 @@ class MappingCrudTest {
             assertThrows( MappingValidationException.class, () -> MappingCrud.parseRequest( """
                     {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Customers","logicalCollectionName":"customers",
                      "documentRules":{"mode":"SELECTED_FIELDS","fields":[%s]}}
-                    """.formatted( field ), DocumentUpdateRequest.class ).documentRules().toMappingRules() );
+                    """.formatted( field ), DocumentUpdateRequest.class ).toCommand().documentRules().toMappingRules() );
         }
     }
 
@@ -307,13 +335,17 @@ class MappingCrudTest {
                     {"adapterId":1,"mappingId":2,"expectedRevision":"revision","mappingName":"Orders","logicalCollectionName":"orders",
                      "documentRules":{"mode":"%s","fields":[{"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["items"],"targetPath":["colors"]}]}}
                     """.formatted( mode ), DocumentUpdateRequest.class );
-            var rules = update.documentRules().toMappingRules();
-            assertEquals( update.documentRules(), DocumentMappingUpdate.Rules.from( rules ) );
-            var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( DocumentMappingUpdate.Rules.from( rules ) ) );
+            var rules = update.toCommand().documentRules().toMappingRules();
+            assertEquals( update.documentRules(), MappingModel.DocumentRules.from( rules ) );
+            var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( MappingModel.DocumentRules.from( rules ) ) );
             assertEquals( "DOCUMENT_UNWIND_FIELD", json.get( "fields" ).get( 0 ).get( "type" ).asText() );
+            ((com.fasterxml.jackson.databind.node.ObjectNode) json.get( "fields" ).get( 0 )).set( "targetPath", HttpServer.mapper.createArrayNode() );
+            var rootRules = HttpServer.mapper.readValue( json.toString(), MappingModel.DocumentRules.class ).toCommand().toMappingRules();
+            assertTrue( rootRules.stream().anyMatch( rule -> rule instanceof org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule unwind
+                    && unwind.targetPath().isEmpty() && unwind.sourcePath().equals( List.of( "items" ) ) ) );
             ((com.fasterxml.jackson.databind.node.ObjectNode) json.get( "fields" ).get( 0 )).put( "targetType", "INTEGER" );
             assertThrows( MappingValidationException.class,
-                    () -> HttpServer.mapper.readValue( json.toString(), DocumentMappingUpdate.Rules.class ).toMappingRules() );
+                    () -> HttpServer.mapper.readValue( json.toString(), MappingModel.DocumentRules.class ).toCommand().toMappingRules() );
         }
     }
 
@@ -348,7 +380,7 @@ class MappingCrudTest {
                 new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "total" ), PolyType.INTEGER, null, null, null, false ),
                 new DocumentExcludeFieldMappingRule( List.of( "internal" ) ),
                 new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "item" ) ) );
-        var editable = DocumentMappingUpdate.Rules.from( fields );
+        var editable = MappingModel.DocumentRules.from( fields );
         assertEquals( DocumentCopyFieldMappingRule.DEFINITION.id(), editable.fields().get( 0 ).type() );
         var json = HttpServer.mapper.valueToTree( editable );
         assertEquals( "DOCUMENT_COPY_FIELD", json.get( "fields" ).get( 0 ).get( "type" ).asText() );
@@ -358,10 +390,10 @@ class MappingCrudTest {
         assertEquals( 3, json.get( "fields" ).get( 2 ).size() );
         assertTrue( json.get( "fields" ).get( 2 ).get( "targetPath" ).isEmpty() );
         assertFalse( json.get( "fields" ).get( 3 ).has( "targetType" ) );
-        var restored = HttpServer.mapper.treeToValue( json, DocumentMappingUpdate.Rules.class ).toMappingRules();
+        var restored = HttpServer.mapper.treeToValue( json, MappingModel.DocumentRules.class ).toCommand().toMappingRules();
         assertEquals( fields, restored );
         var plain = new com.fasterxml.jackson.databind.ObjectMapper();
-        assertEquals( editable, plain.readValue( plain.writeValueAsString( editable ), DocumentMappingUpdate.Rules.class ) );
+        assertEquals( editable, plain.readValue( plain.writeValueAsString( editable ), MappingModel.DocumentRules.class ) );
         var first = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, fields, 3L, Map.of(), true );
         var second = new SchemaMapping( 1, "Document rules", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, restored, 3L, Map.of(), true );
         var serializer = org.polypheny.db.type.PolySerializable.buildSerializer( SchemaMapping.class );
@@ -731,6 +763,16 @@ class MappingCrudTest {
         assertEquals( "Copy", json.at( "/availableRules/0/label" ).asText() );
         assertEquals( "REL_CONVERT_COLUMN", json.at( "/availableRules/1/type" ).asText() );
         assertEquals( "Convert", json.at( "/availableRules/1/label" ).asText() );
+        var declaredTargets = json.at( "/availableRules/1/supportedTargetTypes" );
+        assertTrue( declaredTargets.toString().contains( "\"DATE\"" ) );
+        assertFalse( declaredTargets.toString().contains( "\"ANY\"" ) );
+        assertFalse( declaredTargets.toString().contains( "\"ARRAY\"" ) );
+        var decimalTargets = json.at( "/columns/1/targetTypeOptions" );
+        assertTrue( decimalTargets.toString().contains( "\"DECIMAL\"" ) );
+        assertTrue( decimalTargets.toString().contains( "\"VARCHAR\"" ) );
+        assertFalse( decimalTargets.toString().contains( "\"DATE\"" ) );
+        assertTrue( json.at( "/columns/0/targetTypeOptions" ).isEmpty() );
+
         var selectedMapping = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), mapping.sourceEntityId(), mapping.targetEntityId(),
                 mapping.sourceModel(), mapping.targetModel(), List.of( new RelCopyColumnMappingRule( 102 ) ), null, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         var selectedState = new RelMappingState( state.adapter(), selectedMapping, state.namespace(), state.table(), state.columns(), state.physicalTables(), state.revision(), null, state.removalBlockedReason() );

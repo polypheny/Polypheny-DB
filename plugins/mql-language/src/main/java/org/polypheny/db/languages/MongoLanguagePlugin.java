@@ -33,6 +33,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalEntity;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.snapshot.Snapshot;
+import org.polypheny.db.languages.mql.MqlCollectionStatement;
 import org.polypheny.db.languages.mql.MqlCreateCollection;
 import org.polypheny.db.languages.mql.MqlCreateView;
 import org.polypheny.db.mql.parser.MqlParserImpl;
@@ -89,6 +90,13 @@ public class MongoLanguagePlugin extends PolyPlugin {
 
     private static List<ParsedQueryContext> anyQuerySplitter( QueryContext context ) {
         List<ParsedQueryContext> queries = new ArrayList<>( LanguageManager.toQueryNodes( context ) );
+        queries.replaceAll( query -> {
+            if ( query.getQueryNode().orElseThrow() instanceof MqlCollectionStatement collection && collection.getLimit() != null ) {
+                // An explicit query limit also controls how many rows the UI fetches.
+                return query.toBuilder().batch( collection.getLimit() ).build();
+            }
+            return query;
+        } );
         Snapshot snapshot = Catalog.snapshot();
         List<Pair<Long, String>> toCreate = new ArrayList<>();
         List<Pair<Long, String>> created = new ArrayList<>();
@@ -136,6 +144,7 @@ public class MongoLanguagePlugin extends PolyPlugin {
             throw new GenericRuntimeException( "Mql operators were already registered." );
         }
         register( OperatorName.DOCUMENT_MAPPING_COPY, DocumentMappingCopyOperator.INSTANCE );
+
 
         register( OperatorName.DOCUMENT_MAPPING_NOT_EMPTY, DocumentMappingNotEmptyOperator.INSTANCE );
 

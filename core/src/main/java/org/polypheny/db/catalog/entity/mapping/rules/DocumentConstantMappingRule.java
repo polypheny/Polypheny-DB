@@ -32,7 +32,10 @@ public record DocumentConstantMappingRule( @JsonProperty List<String> targetPath
                                           @JsonProperty @SerializeNullable @SerializeClass(MappingValueSerializerDef.class) PolyValue value ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentConstantMappingRule> DEFINITION =
-            new RuleDefinition<>( "DOCUMENT_CONSTANT", "Constant", DocumentConstantMappingRule.class );
+            new RuleDefinition<>( "DOCUMENT_CONSTANT", "Constant", DocumentConstantMappingRule.class,
+                    List.of(),
+                    List.of(),
+                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL ) );
 
 
     public DocumentConstantMappingRule {

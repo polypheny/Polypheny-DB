@@ -27,7 +27,10 @@ import java.util.List;
 public record DocumentUnwindFieldMappingRule( @JsonProperty List<String> sourcePath, @JsonProperty List<String> targetPath ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentUnwindFieldMappingRule> DEFINITION =
-            new RuleDefinition<>( "DOCUMENT_UNWIND_FIELD", "Unwind", DocumentUnwindFieldMappingRule.class );
+            new RuleDefinition<>( "DOCUMENT_UNWIND_FIELD", "Unwind", DocumentUnwindFieldMappingRule.class,
+                    List.of(),
+                    List.of(),
+                    List.of(), true, true );
 
 
     public DocumentUnwindFieldMappingRule {

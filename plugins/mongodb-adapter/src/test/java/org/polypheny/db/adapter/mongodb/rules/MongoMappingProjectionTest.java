@@ -95,6 +95,7 @@ class MongoMappingProjectionTest {
         var mapping = new SchemaMapping( 1, "Mapping", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, List.of( rule ), 3L, Map.of(), true );
         var context = new DocumentMappingExpressionBuilder( mapping, input, rex );
         for ( var expression : List.of( context.readSourceField( rule.sourcePath() ),
+                context.readSourceField( List.of( "persons", "*", "addresses" ) ),
                 context.copy( new DocumentCopyFieldMappingRule( rule.sourcePath(), rule.targetPath(), PolyString.of( "missing" ) ) ), context.convert( rule ),
                 context.project( List.of( new DocumentFieldMappingTransformationResult( context.convert( rule ), rule.targetPath(), List.of( rule.sourcePath() ) ) ) ) ) ) {
             var visitor = new MongoRules.MongoExcludeVisitor();

@@ -17,7 +17,6 @@
 package org.polypheny.db.algebra.enumerable.document;
 
 import org.polypheny.db.algebra.AlgNode;
-import org.polypheny.db.algebra.core.document.DocumentUnwind.Mode;
 import org.polypheny.db.algebra.convert.ConverterRule;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
@@ -38,9 +37,7 @@ public class EnumerableDocumentUnwindRule extends ConverterRule {
         LogicalDocumentUnwind unwind = (LogicalDocumentUnwind) alg;
         AlgTraitSet out = unwind.getTraitSet().replace( EnumerableConvention.INSTANCE );
 
-        return unwind.mode == Mode.QUERY
-                ? new EnumerableDocumentUnwind( unwind.getCluster(), out, AlgOptRule.convert( unwind.getInput(), out ), unwind.path )
-                : new EnumerableDocumentUnwind( unwind.getCluster(), out, AlgOptRule.convert( unwind.getInput(), out ), unwind.pathSegments, unwind.preserveNullAndEmptyArrays );
+        return new EnumerableDocumentUnwind( unwind.getCluster(), out, AlgOptRule.convert( unwind.getInput(), out ), unwind.path, unwind.preserveMissing );
     }
 
 }

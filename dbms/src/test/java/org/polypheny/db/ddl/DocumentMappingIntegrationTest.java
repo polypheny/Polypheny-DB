@@ -170,7 +170,7 @@ class DocumentMappingIntegrationTest {
             long fieldsId = fields.get( "mappingId" ).asLong();
             var transformed = documents( targetNamespace, "mapped_fields" );
             assertEquals( "Ada", transformed.get( 0 ).get( "buyer" ).get( "name" ).asText() );
-            assertFalse( transformed.get( 0 ).get( "customer" ).has( "name" ) );
+            assertEquals( "Ada", transformed.get( 0 ).get( "customer" ).get( "name" ).asText() );
             assertFalse( transformed.get( 0 ).has( "items" ) );
             assertTrue( transformed.get( 0 ).get( "amount" ).isNumber() );
             assertEquals( 42.5, transformed.get( 0 ).get( "amount" ).asDouble() );
@@ -257,7 +257,7 @@ class DocumentMappingIntegrationTest {
                     "documentRules", Map.of( "mode", "ENTIRE_DOCUMENT", "fields", List.of( cities ) ) ) );
             var output = documents( adapter, "mapped_addresses" ).get( 0 );
             assertEquals( HttpServer.mapper.valueToTree( List.of( "Zurich", "Bern" ) ), output.get( "cities" ) );
-            assertFalse( output.get( "addresses" ).get( 0 ).has( "city" ) );
+            assertEquals( "Zurich", output.get( "addresses" ).get( 0 ).get( "city" ).asText() );
             assertEquals( "Main", output.get( "addresses" ).get( 0 ).get( "street" ).asText() );
             assertEquals( created.get( "documentRules" ), post( "/getMapping", Map.of( "mappingId", created.get( "mappingId" ).asLong() ) ).get( "documentRules" ) );
             for ( var fields : List.of( List.of( cities, restore ), List.of( cities, numbers, exclude ) ) ) {
@@ -392,8 +392,12 @@ class DocumentMappingIntegrationTest {
                         "expectedRevision", created.get( "revision" ).asText(), "mappingName", target + adapter,
                         "logicalCollectionName", target, "documentRules", rules ) );
                 var expanded = documents( adapter, target );
-                assertEquals( mode.equals( "ENTIRE_DOCUMENT" ) ? 3 : 2, expanded.size() );
-                assertTrue( expanded.stream().allMatch( document -> document.get( "system" ).asText().equals( "CRM" ) ) );
+                assertEquals( 2, expanded.size() );
+                for ( int i = 0; i < 2; i++ ) {
+                    var expected = output.get( 0 ).deepCopy();
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) expected).put( "item", i + 1 );
+                    assertEquals( expected, expanded.get( i ) );
+                }
                 assertEquals( contents, Files.readString( file ) );
             }
         } finally {
@@ -454,7 +458,11 @@ class DocumentMappingIntegrationTest {
                 assertEquals( "unknown", output.get( 3 ).get( "convertedCount" ).asText() );
                 assertEquals( 42, output.get( 4 ).get( "convertedCount" ).asInt() );
                 assertTrue( output.stream().allMatch( document -> document.get( "metadata" ).get( "count" ).asInt() == 42
-                        && document.get( "optional" ).isNull() && !document.has( "nickname" ) ) );
+                        && document.get( "optional" ).isNull() ) );
+                var originalDocuments = HttpServer.mapper.readTree( contents );
+                for ( int i = 0; i < output.size(); i++ ) {
+                    assertEquals( mode.equals( "ENTIRE_DOCUMENT" ) ? originalDocuments.get( i ).get( "nickname" ) : null, output.get( i ).get( "nickname" ) );
+                }
                 assertEquals( 1, query( "db." + target + ".find({\"status\":\"unknown\"})", adapter ).getData().length );
                 assertEquals( created.get( "documentRules" ), post( "/getMapping", Map.of( "mappingId", created.get( "mappingId" ).asLong() ) ).get( "documentRules" ) );
                 ((com.fasterxml.jackson.databind.node.ObjectNode) rules.get( "fields" ).get( 0 )).put( "defaultValue", "missing" );
@@ -556,8 +564,8 @@ class DocumentMappingIntegrationTest {
         String adapter = "docpreview" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
         Path file = directory.resolve( "preview.json" );
         String contents = """
-                [{"_id":"1","name":"Alice","amount":"bad","nested":{"score":"bad"},"literal.name":"bad","present":null,"items":[1,2]},
-                 {"_id":"2","name":"12","amount":"3","nested":{"score":"4"},"literal.name":"5","items":[]},
+                [{"_id":"1","name":"Alice","amount":"bad","nested":{"score":"bad"},"literal":{"name":"bad"},"present":null,"items":[1,2]},
+                 {"_id":"2","name":"12","amount":"3","nested":{"score":"4"},"literal":{"name":"5"},"items":[]},
                  {"_id":"3","name":"Bob","amount":"bad"},
                  {"_id":"4","name":null,"amount":null}]
                 """;
@@ -582,7 +590,7 @@ class DocumentMappingIntegrationTest {
                               {"type":"DOCUMENT_COPY_FIELD","sourcePath":["missing"],"targetPath":["status"],"defaultValue":"unknown"},
                               {"type":"DOCUMENT_COPY_FIELD","sourcePath":["present"],"targetPath":["present"],"defaultValue":"fallback"},
                               {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["nested","score"],"targetPath":["result","score"],"targetType":"BIGINT"},
-                              {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["literal.name"],"targetPath":["literal.error"],"targetType":"BIGINT"},
+                              {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["literal","name"],"targetPath":["literalError"],"targetType":"BIGINT"},
                               {"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"CRM"}
                             ]}
                             """.formatted( mode ) );
@@ -618,7 +626,7 @@ class DocumentMappingIntegrationTest {
                     assertEquals( 5, two.path( "literal.error" ).asLong() );
                     assertTrue( one.path( "convertedName" ).path( "$conversionError" ).asText().contains( "Alice" ) );
                     assertTrue( one.path( "result" ).path( "score" ).path( "$conversionError" ).asText().contains( "nested.score" ) );
-                    assertTrue( one.path( "literal.error" ).path( "$conversionError" ).asText().contains( "literal.name" ) );
+                    assertTrue( one.path( "literalError" ).path( "$conversionError" ).asText().contains( "literal.name" ) );
                     var second = showDocuments( adapter, targetId, 2, false );
                     assertEquals( 2, second.getData().length );
                     assertFalse( second.hasMore );
@@ -641,10 +649,12 @@ class DocumentMappingIntegrationTest {
                             "expectedRevision", updated.path( "revision" ).asText(), "mappingName", target + adapter,
                             "logicalCollectionName", target, "documentRules", rules ) );
                     var unwound = showDocuments( adapter, targetId, 1, true );
-                    assertEquals( mode.equals( "ENTIRE_DOCUMENT" ) ? 5 : 2, unwound.getData().length );
-                    assertEquals( 1, HttpServer.mapper.readTree( unwound.getData()[0] ).path( "item" ).asInt() );
-                    assertEquals( 2, HttpServer.mapper.readTree( unwound.getData()[1] ).path( "item" ).asInt() );
-                    assertTrue( HttpServer.mapper.readTree( unwound.getData()[1] ).path( "convertedName" ).path( "$conversionError" ).asText().contains( "Alice" ) );
+                    assertEquals( 2, unwound.getData().length );
+                    for ( int i = 0; i < 2; i++ ) {
+                        var expected = one.deepCopy();
+                        ((com.fasterxml.jackson.databind.node.ObjectNode) expected).put( "item", i + 1 );
+                        assertEquals( expected, HttpServer.mapper.readTree( unwound.getData()[i] ) );
+                    }
                     Files.writeString( file, "[]" );
                     var empty = showDocuments( adapter, targetId, 1, false );
                     assertEquals( 0, empty.getData().length );
@@ -768,6 +778,201 @@ class DocumentMappingIntegrationTest {
     }
 
 
+    @Test
+    void unwindsFieldsSequentiallyAndMapsOtherFieldsFromTheSource( @TempDir Path directory ) throws Exception {
+        String adapter = "independentjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "lists.json" );
+        Files.writeString( file, """
+                [{"numbers":[1,2,3,4]},{"colors":["red","green","blue","black"]}]
+                """ );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "lists" ).orElseThrow();
+            var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+            String fields = """
+                    [{"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["numbers"],"targetPath":["number"]},
+                     {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["colors"],"targetPath":["color"]}]
+                    """;
+            var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                    "expectedRevision", draft.path( "revision" ).asText(), "mappingName", "Independent lists", "logicalCollectionName", "unwound_lists",
+                    "targetNamespaceId", source.namespaceId, "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", HttpServer.mapper.readTree( fields ) ) ) );
+            // Each source row lacks one of the arrays, so sequential Unwinds produce no combinations.
+            var output = documents( adapter, "unwound_lists" );
+            assertTrue( output.isEmpty() );
+            assertEquals( 0, showDocuments( adapter, created.path( "targetEntityId" ).asLong(), 1, true ).getData().length );
+
+            String contents = """
+                    [{"numbers":[1,2],"colors":["red","blue"],"people":[{"name":"Alice"},{"name":"Bob"}],"amount":"42"}]
+                    """;
+            Files.writeString( file, contents );
+            fields = """
+                    [{"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["numbers"],"targetPath":["number"]},
+                     {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["colors"],"targetPath":["color"]},
+                     {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["people"],"targetPath":["result","person"]},
+                     {"type":"DOCUMENT_COPY_FIELD","sourcePath":["numbers"],"targetPath":["originalNumbers"]},
+                     {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["amount"],"targetPath":["amount"],"targetType":"INTEGER"},
+                     {"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"TEST"}]
+                    """;
+            Map<String, Object> request = new java.util.HashMap<>( Map.of( "adapterId", adapterId, "mappingId", created.path( "mappingId" ).asLong(),
+                    "expectedRevision", created.path( "revision" ).asText(), "mappingName", "Independent lists", "logicalCollectionName", "unwound_lists" ) );
+            for ( String mode : List.of( "SELECTED_FIELDS", "ENTIRE_DOCUMENT" ) ) {
+                var ordinaryFields = HttpServer.mapper.createArrayNode();
+                for ( var field : HttpServer.mapper.readTree( fields ) ) {
+                    if ( !field.path( "type" ).asText().equals( "DOCUMENT_UNWIND_FIELD" ) ) {
+                        ordinaryFields.add( field );
+                    }
+                }
+                updateDocumentOutput( request, mode, true, ordinaryFields.toString() );
+                var ordinary = documents( adapter, "unwound_lists" );
+                updateDocumentOutput( request, mode, true, fields );
+                output = documents( adapter, "unwound_lists" );
+                assertEquals( 8, output.size() );
+                for ( var document : output ) {
+                    assertEquals( HttpServer.mapper.readTree( "[1,2]" ), document.path( "originalNumbers" ) );
+                    assertEquals( 42, document.path( "amount" ).asInt() );
+                    assertTrue( document.path( "amount" ).isNumber() );
+                    assertEquals( "TEST", document.path( "system" ).asText() );
+                    assertTrue( document.has( "number" ) && document.has( "color" ) && document.has( "result" ) );
+                    assertEquals( mode.equals( "ENTIRE_DOCUMENT" ), document.has( "numbers" ) );
+                }
+                assertEquals( 4, output.stream().filter( document -> document.path( "number" ).asInt() == 1 ).count() );
+                assertEquals( 4, output.stream().filter( document -> document.path( "result" ).path( "person" ).path( "name" ).asText().equals( "Alice" ) ).count() );
+                assertEquals( 8, query( "db.unwound_lists.find({\"system\":\"TEST\"})", adapter ).getData().length );
+                assertEquals( 8, showDocuments( adapter, created.path( "targetEntityId" ).asLong(), 1, true ).getData().length );
+                assertEquals( contents, Files.readString( file ) );
+                assertEquals( HttpServer.mapper.readTree( contents ), HttpServer.mapper.valueToTree( documents( adapter, "lists" ) ) );
+            }
+
+            fields = """
+                    [{"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["numbers"],"targetPath":["number"]},
+                     {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["numbers"],"targetPath":["alias"]}]
+                    """;
+            updateDocumentOutput( request, "SELECTED_FIELDS", true, fields );
+            assertEquals( HttpServer.mapper.readTree( "[{\"number\":1,\"alias\":1},{\"number\":1,\"alias\":2},{\"number\":2,\"alias\":1},{\"number\":2,\"alias\":2}]" ),
+                    HttpServer.mapper.valueToTree( documents( adapter, "unwound_lists" ) ) );
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
+    void consoleHonorsExplicitLimitsAboveAndBelowItsDefaultPageSize( @TempDir Path directory ) throws Exception {
+        String adapter = "limitjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "limits.json" );
+        Files.writeString( file, HttpServer.mapper.writeValueAsString( List.of( Map.of( "numbers", java.util.stream.IntStream.range( 0, 125 ).boxed().toList() ) ) ) );
+        int previousPageSize = RuntimeConfig.UI_PAGE_SIZE.getInteger();
+        RuntimeConfig.UI_PAGE_SIZE.setInteger( 10 );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "limits" ).orElseThrow();
+            var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+            post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                    "expectedRevision", draft.path( "revision" ).asText(), "mappingName", "Limited " + adapter, "logicalCollectionName", "limited_mapped",
+                    "targetNamespaceId", source.namespaceId, "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", List.of(
+                            Map.of( "type", "DOCUMENT_UNWIND_FIELD", "sourcePath", List.of( "numbers" ), "targetPath", List.of( "number" ) ) ) ) ) );
+            String query = adapter + ".limited_mapped.find()";
+            var defaultResult = consoleQuery( adapter, query );
+            assertNull( defaultResult.error );
+            assertEquals( 10, defaultResult.getData().length );
+            assertTrue( defaultResult.hasMore );
+            for ( int limit : List.of( 100, 3, 200 ) ) {
+                var result = consoleQuery( adapter, query + ".limit(" + limit + ")" );
+                assertNull( result.error );
+                assertEquals( Math.min( limit, 125 ), result.getData().length );
+                assertFalse( result.hasMore );
+            }
+            assertEquals( 10, consoleQuery( adapter, query ).getData().length );
+        } finally {
+            RuntimeConfig.UI_PAGE_SIZE.setInteger( previousPageSize );
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
+    void expandsNestedSourcePathsOneLevelPerStageAndPreservesMappedFields( @TempDir Path directory ) throws Exception {
+        String adapter = "deepjson" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        Path file = directory.resolve( "deep.json" );
+        String contents = """
+                [{},{"id":"one","alias":"old","amount":"42","system":"ERP","hidden":"source","numbers":[[1,2,3],[10,[20,30]]],
+                  "persons":[{"addresses":[{"city":"Basel"},{"city":"Berlin"}]},
+                             {"addresses":[{"city":"Bern"},{"city":"Zurich"}]},
+                             {},null,{"addresses":[]},{"addresses":null}]}]
+                """;
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var source = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( adapter ).orElseThrow().id, "deep" ).orElseThrow();
+            for ( String mode : List.of( "SELECTED_FIELDS", "ENTIRE_DOCUMENT" ) ) {
+                String target = mode.equals( "ENTIRE_DOCUMENT" ) ? "deep_entire" : "deep_selected";
+                var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+                var fields = HttpServer.mapper.readTree( """
+                        [{"type":"DOCUMENT_COPY_FIELD","sourcePath":["id"],"targetPath":["id"]},
+                         {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["persons","*","addresses"],"targetPath":["address"]},
+                         {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["numbers"],"targetPath":["number"]},
+                         {"type":"DOCUMENT_UNWIND_FIELD","sourcePath":["persons","*","addresses","*","city"],"targetPath":["city"]}]
+                        """ );
+                var created = post( "/createDocumentMapping", Map.of( "adapterId", adapterId, "sourceEntityId", source.id,
+                        "expectedRevision", draft.path( "revision" ).asText(), "mappingName", target, "logicalCollectionName", target,
+                        "targetNamespaceId", source.namespaceId, "documentRules", Map.of( "mode", mode, "includeEmptyDocuments", false, "fields", fields ) ) );
+                assertEquals( fields, created.path( "documentRules" ).path( "fields" ) );
+                var output = documents( adapter, target );
+                assertEquals( 32, output.size() );
+                assertTrue( output.stream().allMatch( document -> document.path( "id" ).asText().equals( "one" ) ) );
+                assertTrue( output.stream().allMatch( document -> document.path( "address" ).isObject() && document.path( "number" ).isArray() && document.path( "city" ).isTextual() ) );
+                assertEquals( 8, query( "db." + target + ".find({\"address.city\":\"Basel\"})", adapter ).getData().length );
+                assertEquals( 32, showDocuments( adapter, created.path( "targetEntityId" ).asLong(), 1, true ).getData().length );
+                if ( mode.equals( "ENTIRE_DOCUMENT" ) ) {
+                    assertEquals( HttpServer.mapper.readTree( contents ).get( 1 ).path( "numbers" ), output.get( 0 ).path( "numbers" ) );
+                    var updatedFields = fields.deepCopy();
+                    ((com.fasterxml.jackson.databind.node.ArrayNode) updatedFields).addAll( (com.fasterxml.jackson.databind.node.ArrayNode) HttpServer.mapper.readTree( """
+                            [{"type":"DOCUMENT_COPY_FIELD","sourcePath":["id"],"targetPath":["alias"]},
+                             {"type":"DOCUMENT_COPY_FIELD","sourcePath":["alias"],"targetPath":["originalAlias"]},
+                             {"type":"DOCUMENT_CONVERT_FIELD","sourcePath":["amount"],"targetPath":["amount"],"targetType":"INTEGER"},
+                             {"type":"DOCUMENT_CONSTANT","targetPath":["system"],"value":"CRM"},
+                             {"type":"DOCUMENT_CONSTANT","targetPath":["hidden"],"value":"written"},
+                             {"type":"DOCUMENT_EXCLUDE_FIELD","sourcePath":["hidden"]},
+                             {"type":"DOCUMENT_EXCLUDE_FIELD","sourcePath":["numbers"]},
+                             {"type":"DOCUMENT_EXCLUDE_FIELD","sourcePath":["persons","*","addresses"]}]
+                            """ ) );
+                    post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", created.path( "mappingId" ).asLong(),
+                            "expectedRevision", created.path( "revision" ).asText(), "mappingName", target, "logicalCollectionName", target,
+                            "documentRules", Map.of( "mode", mode, "includeEmptyDocuments", false, "fields", updatedFields ) ) );
+                    var updatedOutput = documents( adapter, target );
+                    assertEquals( 32, updatedOutput.size() );
+                    for ( var document : updatedOutput ) {
+                        assertEquals( "one", document.path( "alias" ).asText() );
+                        assertEquals( "old", document.path( "originalAlias" ).asText() );
+                        assertEquals( 42, document.path( "amount" ).asInt() );
+                        assertEquals( "CRM", document.path( "system" ).asText() );
+                        assertFalse( document.has( "hidden" ) || document.has( "numbers" ) );
+                        assertTrue( document.has( "address" ) && document.has( "number" ) && document.has( "city" ) );
+                    }
+                } else {
+                    assertFalse( output.get( 0 ).has( "persons" ) );
+                }
+            }
+            assertEquals( HttpServer.mapper.readTree( contents ), HttpServer.mapper.valueToTree( documents( adapter, "deep" ) ) );
+            assertEquals( contents, Files.readString( file ) );
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
     private static JsonNode updateDocumentOutput( Map<String, Object> request, String mode, boolean includeEmptyDocuments, String fields ) throws Exception {
         request.put( "documentRules", Map.of( "mode", mode, "fields", HttpServer.mapper.readTree( fields ), "includeEmptyDocuments", includeEmptyDocuments ) );
         var result = post( "/updateDocumentMapping", request );
@@ -777,6 +982,18 @@ class DocumentMappingIntegrationTest {
 
 
     private static DocResult showDocuments( String namespace, long entityId, int page, boolean noLimit ) throws Exception {
+        return webSocketRequest( Map.of( "type", "EntityRequest", "namespace", namespace,
+                "entityId", entityId, "currentPage", page, "noLimit", noLimit ) );
+    }
+
+
+    private static DocResult consoleQuery( String namespace, String query ) throws Exception {
+        return webSocketRequest( Map.of( "type", "QueryRequest", "namespace", namespace,
+                "language", "mongo", "query", query, "noLimit", false ) );
+    }
+
+
+    private static DocResult webSocketRequest( Map<String, Object> request ) throws Exception {
         var result = new CompletableFuture<DocResult>();
         var listener = new WebSocket.Listener() {
             private final StringBuilder message = new StringBuilder();
@@ -792,6 +1009,10 @@ class DocumentMappingIntegrationTest {
                 if ( last ) {
                     try {
                         var response = HttpServer.mapper.readTree( message.toString() );
+                        if ( response.isArray() ) {
+                            assertEquals( 1, response.size() );
+                            response = response.get( 0 );
+                        }
                         if ( response.has( "data" ) || response.hasNonNull( "error" ) ) {
                             result.complete( HttpServer.mapper.treeToValue( response, DocResult.class ) );
                         }
@@ -812,8 +1033,7 @@ class DocumentMappingIntegrationTest {
         var socket = HttpClient.newHttpClient().newWebSocketBuilder()
                 .buildAsync( URI.create( "ws://127.0.0.1:" + RuntimeConfig.WEBUI_SERVER_PORT.getInteger() + "/webSocket" ), listener ).join();
         try {
-            socket.sendText( HttpServer.mapper.writeValueAsString( Map.of( "type", "EntityRequest", "namespace", namespace,
-                    "entityId", entityId, "currentPage", page, "noLimit", noLimit ) ), true ).join();
+            socket.sendText( HttpServer.mapper.writeValueAsString( request ), true ).join();
             return result.get( 30, TimeUnit.SECONDS );
         } finally {
             socket.sendClose( WebSocket.NORMAL_CLOSURE, "Test completed" ).join();

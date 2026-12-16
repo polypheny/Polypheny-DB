@@ -18,7 +18,7 @@ package org.polypheny.db.catalog.entity.mapping.rules;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeRecord;
-
+import java.util.List;
 
 /**
  * Maps a physical column to logical column.
@@ -27,6 +27,9 @@ import io.activej.serializer.annotations.SerializeRecord;
 public record RelCopyColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements RelColumnMappingRule {
 
     public static final RuleDefinition<RelCopyColumnMappingRule> DEFINITION =
-            new RuleDefinition<>( "REL_COPY_COLUMN", "Copy", RelCopyColumnMappingRule.class );
+            new RuleDefinition<>( "REL_COPY_COLUMN", "Copy", RelCopyColumnMappingRule.class,
+                    List.of(),
+                    List.of(),
+                    List.of() );
 
 }

@@ -80,7 +80,7 @@ public record DocumentMappingBinding( long allocationId, long logicalEntityId, l
 
 
     /**
-     * checks that the binding matches the mapping’s target collection and any explicitly specified source allocation.
+     * checks that the binding matches the mapping target collection and any explicitly specified source allocation.
      */
     public void validate( SchemaMapping mapping ) {
         validateRules( mapping );

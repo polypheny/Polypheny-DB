@@ -19,10 +19,6 @@ package org.polypheny.db.algebra.mapping;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import org.apache.calcite.linq4j.AbstractEnumerable;
-import org.apache.calcite.linq4j.Enumerable;
-import org.apache.calcite.linq4j.Enumerator;
-import org.apache.calcite.linq4j.Linq4j;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.type.ScalarConversions;
 import org.polypheny.db.type.entity.PolyBoolean;
@@ -65,86 +61,13 @@ public final class DocumentMappingRuntimeFunctions {
                 write( result, segments( targetPaths.get( i ) ), value.get( 0 ), mappingName.value );
             }
         }
-        return result;
-    }
-
-
-    public static Enumerable<PolyValue[]> unwind( Enumerable<PolyValue[]> input, PolyList<PolyString> path, boolean preserveNullAndEmptyArrays ) {
-        var segments = segments( path );
-        return input.selectMany( row -> {
-            var value = DocumentCopyFieldTransformer.copy( row[0], path, PolyList.of() );
-            boolean missingOrNull = value.isEmpty() || ScalarConversions.isNull( value.get( 0 ) );
-            var values = missingOrNull ? PolyList.of()
-                    : value.get( 0 ).isList() ? value.get( 0 ).asList() : PolyList.of( value.get( 0 ) );
-            if ( values.isEmpty() ) {
-                if ( !preserveNullAndEmptyArrays ) {
-                    return Linq4j.emptyEnumerable();
-                }
-                var document = copy( row[0] ).asDocument();
-                if ( !missingOrNull ) {
-                    setUnwindValue( document, segments, null, true );
-                }
-                var preserved = row.clone();
-                preserved[0] = document;
-                return Linq4j.singletonEnumerable( preserved );
+        if ( entire.value ) {
+            // Apply exclusions after writes as well so an excluded path cannot be restored by another rule.
+            for ( var path : pathsToRemove ) {
+                remove( result, segments( path ) );
             }
-            return new AbstractEnumerable<PolyValue[]>() {
-                @Override
-                public Enumerator<PolyValue[]> enumerator() {
-                    return new Enumerator<>() {
-                        private int index = -1;
-                        private PolyValue[] current;
-
-
-                        @Override
-                        public PolyValue[] current() {
-                            return current;
-                        }
-
-
-                        @Override
-                        public boolean moveNext() {
-                            if ( ++index >= values.size() ) {
-                                current = null;
-                                return false;
-                            }
-                            var document = copy( row[0] ).asDocument();
-                            setUnwindValue( document, segments, copy( values.get( index ) ), false );
-                            current = row.clone();
-                            current[0] = document;
-                            return true;
-                        }
-
-
-                        @Override
-                        public void reset() {
-                            index = -1;
-                            current = null;
-                        }
-
-
-                        @Override
-                        public void close() {
-                            current = null;
-                        }
-                    };
-                }
-            };
-        } );
-    }
-
-
-    private static void setUnwindValue( PolyDocument document, List<String> path, PolyValue value, boolean remove ) {
-        PolyDocument parent = document;
-        for ( int i = 0; i < path.size() - 1; i++ ) {
-            parent = parent.get( PolyString.of( path.get( i ) ) ).asDocument();
         }
-        var key = PolyString.of( path.get( path.size() - 1 ) );
-        if ( remove ) {
-            parent.remove( key );
-        } else {
-            parent.put( key, value );
-        }
+        return result;
     }
 
 
@@ -194,9 +117,6 @@ public final class DocumentMappingRuntimeFunctions {
 
     private static PolyValue write( PolyValue current, List<String> path, int offset, PolyValue value, String mappingName ) {
         if ( offset == path.size() ) {
-            if ( current != null ) {
-                throw MappingError.Execution.documentPath( mappingName, path, "The target field already exists." );
-            }
             return copy( value );
         }
         if ( path.get( offset ).equals( "*" ) ) {
@@ -233,14 +153,11 @@ public final class DocumentMappingRuntimeFunctions {
         if ( current == null ) {
             current = PolyDocument.ofDocument( new LinkedHashMap<>() );
         }
-        if ( !current.isDocument() ) {
+        if ( ScalarConversions.isNull( current ) || !current.isDocument() ) {
             throw MappingError.Execution.documentPath( mappingName, path, "A target parent is not an object." );
         }
         var key = PolyString.of( path.get( offset ) );
         var document = current.asDocument();
-        if ( offset == path.size() - 1 && document.containsKey( key ) ) {
-            throw MappingError.Execution.documentPath( mappingName, path, "The target field already exists." );
-        }
         document.put( key, write( document.get( key ), path, offset + 1, value, mappingName ) );
         return document;
     }

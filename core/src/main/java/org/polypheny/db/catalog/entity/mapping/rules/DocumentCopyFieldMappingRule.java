@@ -33,7 +33,10 @@ public record DocumentCopyFieldMappingRule( @JsonProperty List<String> sourcePat
                                            @JsonProperty @SerializeNullable @SerializeClass(MappingValueSerializerDef.class) PolyValue defaultValue ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentCopyFieldMappingRule> DEFINITION =
-            new RuleDefinition<>( "DOCUMENT_COPY_FIELD", "Copy", DocumentCopyFieldMappingRule.class );
+            new RuleDefinition<>( "DOCUMENT_COPY_FIELD", "Copy", DocumentCopyFieldMappingRule.class,
+                    List.of(),
+                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL ),
+                    List.of(), false, true );
 
 
     public DocumentCopyFieldMappingRule {

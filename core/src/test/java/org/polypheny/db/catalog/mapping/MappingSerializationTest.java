@@ -37,6 +37,7 @@ import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
@@ -99,6 +100,11 @@ class MappingSerializationTest {
         values.add( PolyBigDecimal.of( "9223372036854775808" ) );
         values.add( null );
         for ( PolyValue value : values ) {
+            var relational = new SchemaMapping( 3, "Relational constants", MappingKind.PHYSICAL_TO_LOGICAL, null, 4,
+                    DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConstantColumnMappingRule( 5, value ) ), 6L, Map.of(), true );
+            byte[] relBytes = new byte[4096];
+            serializer.encode( new BinaryOutput( relBytes ), relational );
+            assertEquals( relational, serializer.decode( new BinaryInput( relBytes ) ) );
             var rule = new DocumentConstantMappingRule( List.of( "metadata", "system" ), value );
             var original = new SchemaMapping( 1, "Constants", MappingKind.PHYSICAL_TO_LOGICAL, null, 2,
                     DataModel.DOCUMENT, DataModel.DOCUMENT, List.of( rule,

@@ -18,19 +18,27 @@ package org.polypheny.db.catalog.entity.mapping.rules;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeRecord;
+import java.util.List;
 import org.polypheny.db.algebra.type.AlgDataType;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.ScalarConversions;
-
 
 @SerializeRecord
 public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements RelColumnMappingRule {
 
     public static final RuleDefinition<RelConvertColumnMappingRule> DEFINITION =
-            new RuleDefinition<>( "REL_CONVERT_COLUMN", "Convert", RelConvertColumnMappingRule.class );
+            new RuleDefinition<>( "REL_CONVERT_COLUMN", "Convert", RelConvertColumnMappingRule.class,
+                    List.of( PolyType.BOOLEAN, PolyType.TINYINT, PolyType.SMALLINT, PolyType.INTEGER, PolyType.BIGINT,
+                            PolyType.DECIMAL, PolyType.FLOAT, PolyType.REAL, PolyType.DOUBLE,
+                            PolyType.DATE, PolyType.TIME, PolyType.TIMESTAMP, PolyType.INTERVAL,
+                            PolyType.CHAR, PolyType.VARCHAR, PolyType.TEXT, PolyType.BINARY, PolyType.VARBINARY,
+                            PolyType.JSON, PolyType.GEOMETRY, PolyType.FILE, PolyType.IMAGE, PolyType.VIDEO, PolyType.AUDIO ),
+                    List.of(),
+                    List.of() );
 
 
     public static boolean supports( AlgDataType source, AlgDataType target ) {
-        return ScalarConversions.supports( source, target );
+        return ScalarConversions.supports( source, target ) && DEFINITION.supportedTargetTypes().contains( target.getPolyType() );
     }
 
 }

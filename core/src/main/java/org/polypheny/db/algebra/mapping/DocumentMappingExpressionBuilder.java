@@ -20,11 +20,13 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import lombok.Getter;
+import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
+import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyType;
@@ -55,6 +57,7 @@ public final class DocumentMappingExpressionBuilder {
         DocumentMappingBinding.validateRules( mapping );
         this.mapping = mapping;
         this.rexBuilder = rexBuilder;
+        // document containing the data
         source = rexBuilder.makeInputRef( inputType.getFields().get( 0 ).getType(), 0 );
         var factory = rexBuilder.getTypeFactory();
         fieldType = factory.createArrayType( factory.createTypeWithNullability( factory.createPolyType( PolyType.ANY ), true ), -1 );
@@ -63,7 +66,19 @@ public final class DocumentMappingExpressionBuilder {
 
 
     public RexNode readSourceField( List<String> path ) {
-        return copy( path, null );
+        var operands = new ArrayList<>( List.of( source, path( path ), rexBuilder.makeArray( fieldType, List.of() ) ) );
+        if ( mapping.hasRule( DocumentCopyEntireMappingRule.class ) ) {
+            operands.add( rexBuilder.makeLiteral( true ) );
+        }
+        return rexBuilder.makeCall( fieldType, DocumentMappingCopyOperator.INSTANCE, operands );
+    }
+
+
+    public RexNode readFieldOrDocument( List<String> path ) {
+        var fallback = rexBuilder.makeCall( fieldType, OperatorRegistry.get( OperatorName.ARRAY_VALUE_CONSTRUCTOR ), List.of( source ) );
+        var value = rexBuilder.makeCall( fieldType, DocumentMappingCopyOperator.INSTANCE, source, path( path ), fallback );
+        return rexBuilder.makeCall( source.getType(), OperatorRegistry.get( OperatorName.ITEM ),
+                List.of( value, rexBuilder.makeLiteral( PolyInteger.of( 1 ) ) ) );
     }
 
 
@@ -100,11 +115,12 @@ public final class DocumentMappingExpressionBuilder {
             return source;
         }
         List<List<String>> pathsToRemove = new ArrayList<>();
-        List<List<String>> targetPaths = new ArrayList<>();
         for ( var field : fields ) {
             pathsToRemove.addAll( field.pathsToRemove() );
-            targetPaths.add( field.targetPath() );
         }
+        // orders writes by target-path depth: parent fields first, child fields afterward
+        fields = fields.stream().sorted( Comparator.comparingInt( field -> field.targetPath().size() ) ).toList();
+        var targetPaths = fields.stream().map( DocumentFieldMappingTransformationResult::targetPath ).toList();
         var sortedPathsToRemove = pathsToRemove.stream().distinct().sorted( Comparator.comparingInt( List::size ) ).toList();
         List<RexNode> operands = new ArrayList<>( List.of( source, rexBuilder.makeLiteral( entire ),
                 paths( sortedPathsToRemove ), paths( targetPaths ), rexBuilder.makeLiteral( mapping.name() ) ) );

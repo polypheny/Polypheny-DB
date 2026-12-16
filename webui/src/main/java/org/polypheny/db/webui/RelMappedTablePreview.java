@@ -116,12 +116,14 @@ final class RelMappedTablePreview {
     }
 
 
-    private static PreviewRow convertRow( List<PolyValue> row, List<RexNode> projects, DataContext context, long ordinal ) {
+    static PreviewRow convertRow( List<PolyValue> row, List<RexNode> projects, DataContext context, long ordinal ) {
         List<PolyValue> values = new ArrayList<>( projects.size() );
         Map<Integer, String> errors = new HashMap<>();
         for ( var project : projects ) {
             if ( project instanceof RexIndexRef direct ) {
                 values.add( row.get( direct.getIndex() ) );
+            } else if ( project instanceof RexLiteral literal ) {
+                values.add( literal.getValue( literal.getType() ) );
             } else if ( project instanceof RexCall call && call.getKind() == Kind.REL_MAPPING_CONVERT ) {
                 var source = (RexIndexRef) call.getOperands().get( 0 );
                 var name = ((RexLiteral) call.getOperands().get( 1 )).getValue().asString();
@@ -196,7 +198,7 @@ final class RelMappedTablePreview {
     }
 
 
-    private record PreviewRow( List<PolyValue> values, Map<Integer, String> errors, long ordinal ) {
+    record PreviewRow( List<PolyValue> values, Map<Integer, String> errors, long ordinal ) {
 
     }
 

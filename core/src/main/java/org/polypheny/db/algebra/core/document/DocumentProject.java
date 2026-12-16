@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.algebra.AlgNode;
+import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.SingleAlg;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.DocumentType;
@@ -76,6 +77,15 @@ public abstract class DocumentProject extends SingleAlg implements DocumentAlg {
     @Override
     public DocType getDocType() {
         return DocType.PROJECT;
+    }
+
+
+    @Override
+    public AlgWriter explainTerms( AlgWriter pw ) {
+        return super.explainTerms( pw )
+                .itemIf( "includes", includes, !includes.isEmpty() )
+                .itemIf( "excludes", excludes, !excludes.isEmpty() )
+                .itemIf( "adds", adds, !adds.isEmpty() );
     }
 
 

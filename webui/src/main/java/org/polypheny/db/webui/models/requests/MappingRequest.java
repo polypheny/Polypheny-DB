@@ -18,13 +18,22 @@ package org.polypheny.db.webui.models.requests;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
+import org.polypheny.db.webui.models.mapping.MappingModel;
 
 
 public final class MappingRequest {
 
     private MappingRequest() {
+    }
+
+    // converts the API constant-column DTOs into core RelMappingUpdate.ConstantColumn objects
+    private static List<RelMappingUpdate.ConstantColumn> toConstants( List<MappingModel.ConstantColumn> constants ) {
+        // creates a new list of backend objects from the already-parsed request objects
+        return constants == null ? null : IntStream.range( 0, constants.size() )
+                .mapToObj( index -> constants.get( index ) == null ? null : constants.get( index ).toCommand( "constants." + index ) ).toList();
     }
 
 
@@ -56,10 +65,11 @@ public final class MappingRequest {
                                  @JsonProperty(value = "mappingName", required = true) String mappingName,
                                  @JsonProperty(value = "logicalTableName", required = true) String logicalTableName,
                                  @JsonProperty(value = "columns", required = true) List<RelMappingUpdate.ColumnName> columns,
-                                 Long targetNamespaceId, Long existingTargetEntityId, Long sourceAllocationId ) {
+                                 Long targetNamespaceId, Long existingTargetEntityId, Long sourceAllocationId, List<MappingModel.ConstantColumn> constants ) {
 
+        // Create object containing UI changes for backend
         public RelMappingUpdate toCommand() {
-            return new RelMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, existingTargetEntityId, sourceAllocationId );
+            return new RelMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, existingTargetEntityId, sourceAllocationId, toConstants( constants ) );
         }
 
     }
@@ -83,10 +93,11 @@ public final class MappingRequest {
                                  @JsonProperty(value = "mappingName", required = true) String mappingName,
                                  @JsonProperty(value = "logicalTableName", required = true) String logicalTableName,
                                  @JsonProperty(value = "columns", required = true) List<RelMappingUpdate.ColumnName> columns,
-                                 Long targetNamespaceId ) {
+                                 Long targetNamespaceId, List<MappingModel.ConstantColumn> constants ) {
 
+        // Create object containing UI changes for backend
         public RelMappingUpdate toCommand() {
-            return new RelMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId );
+            return new RelMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, null, null, toConstants( constants ) );
         }
 
     }
@@ -109,11 +120,11 @@ public final class MappingRequest {
                                          @JsonProperty(value = "mappingName", required = true) String mappingName,
                                          @JsonProperty(value = "logicalCollectionName", required = true) String logicalCollectionName,
                                          @JsonProperty(value = "targetNamespaceId", required = true) long targetNamespaceId,
-                                         Long sourceAllocationId, Long existingTargetEntityId, DocumentMappingUpdate.Rules documentRules ) {
-
+                                         Long sourceAllocationId, Long existingTargetEntityId, MappingModel.DocumentRules documentRules ) {
+        // Create object containing UI changes for backend
         public DocumentMappingUpdate toCommand() {
             return new DocumentMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalCollectionName,
-                    targetNamespaceId, existingTargetEntityId, sourceAllocationId, documentRules );
+                    targetNamespaceId, existingTargetEntityId, sourceAllocationId, documentRules == null ? null : documentRules.toCommand() );
         }
 
     }
@@ -124,10 +135,10 @@ public final class MappingRequest {
                                          @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
                                          @JsonProperty(value = "mappingName", required = true) String mappingName,
                                          @JsonProperty(value = "logicalCollectionName", required = true) String logicalCollectionName,
-                                         Long targetNamespaceId, DocumentMappingUpdate.Rules documentRules ) {
-
+                                         Long targetNamespaceId, MappingModel.DocumentRules documentRules ) {
+        // Create object containing UI changes for backend
         public DocumentMappingUpdate toCommand() {
-            return new DocumentMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalCollectionName, targetNamespaceId, null, null, documentRules );
+            return new DocumentMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalCollectionName, targetNamespaceId, null, null, documentRules == null ? null : documentRules.toCommand() );
         }
 
     }

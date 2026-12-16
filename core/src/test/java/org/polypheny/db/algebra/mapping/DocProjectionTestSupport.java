@@ -51,10 +51,17 @@ public final class DocProjectionTestSupport {
         if ( OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ) == null ) {
             OperatorRegistry.register( OperatorName.REL_MAPPING_CONVERT, RelMappingConvertOperator.INSTANCE );
         }
+        if ( OperatorRegistry.get( OperatorName.ARRAY_VALUE_CONSTRUCTOR ) == null ) {
+            OperatorRegistry.register( OperatorName.ARRAY_VALUE_CONSTRUCTOR,
+                    new LangFunctionOperator( "testArray", Kind.ARRAY_VALUE_CONSTRUCTOR, PolyType.ARRAY, PolyType.VARCHAR ) );
+        }
         for ( var name : List.of( OperatorName.LESS_THAN, OperatorName.LESS_THAN_OR_EQUAL, OperatorName.GREATER_THAN, OperatorName.GREATER_THAN_OR_EQUAL ) ) {
             if ( OperatorRegistry.get( name ) == null ) {
                 OperatorRegistry.register( name, new TestComparisonOperator( name ) );
             }
+        }
+        if ( OperatorRegistry.get( OperatorName.ITEM ) == null ) {
+            OperatorRegistry.register( OperatorName.ITEM, new LangFunctionOperator( "testItem", Kind.OTHER_FUNCTION, PolyType.ANY ) );
         }
         for ( var name : List.of( OperatorName.UPPER, OperatorName.SUBSTRING, OperatorName.CHAR_LENGTH, OperatorName.ORACLE_TRANSLATE3 ) ) {
             if ( OperatorRegistry.get( name ) == null ) {
@@ -71,6 +78,7 @@ public final class DocProjectionTestSupport {
                 if ( name.equals( "mongo" ) ) {
                     OperatorRegistry.register( language, OperatorName.MQL_MERGE, new LangFunctionOperator( "testMerge", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
                     OperatorRegistry.register( language, OperatorName.MQL_REPLACE_ROOT, new LangFunctionOperator( "testRoot", Kind.OTHER_FUNCTION, PolyType.DOCUMENT ) );
+                    OperatorRegistry.register( language, OperatorName.MQL_QUERY_VALUE, new LangFunctionOperator( "testQuery", Kind.OTHER_FUNCTION, PolyType.ANY ) );
                 } else {
                     OperatorRegistry.register( language, OperatorName.CYPHER_LIKE, new LangFunctionOperator( "testLike", Kind.OTHER_FUNCTION, PolyType.BOOLEAN ) );
                 }
@@ -83,6 +91,7 @@ public final class DocProjectionTestSupport {
         if ( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_COPY ) == null ) {
             OperatorRegistry.register( mongo, OperatorName.DOCUMENT_MAPPING_COPY, DocumentMappingCopyOperator.INSTANCE );
         }
+
         if ( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT ) == null ) {
             OperatorRegistry.register( mongo, OperatorName.DOCUMENT_MAPPING_PROJECT, DocumentMappingProjectOperator.INSTANCE );
         }

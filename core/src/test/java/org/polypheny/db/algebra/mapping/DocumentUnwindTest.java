@@ -22,19 +22,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import org.apache.calcite.linq4j.Enumerable;
 import org.apache.calcite.linq4j.Linq4j;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
-import org.polypheny.db.type.entity.PolyList;
-import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.catalog.logistic.DataModel;
+import org.polypheny.db.catalog.logistic.MappingKind;
+import org.polypheny.db.functions.DocumentUnwindFunctions;
+import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
-
 
 class DocumentUnwindTest {
 
@@ -47,98 +53,117 @@ class DocumentUnwindTest {
 
 
     @Test
-    void emitsOneDocumentPerElementUsingTheElementValue() {
-        var source = doc( "{\"order_id\":1,\"items\":[\"red\",\"blue\"]}" );
-        var output = expand( rows( source ), "items" ).toList();
-        assertEquals( List.of( doc( "{\"order_id\":1,\"items\":\"red\"}" ), doc( "{\"order_id\":1,\"items\":\"blue\"}" ) ), documents( output ) );
-        assertEquals( doc( "{\"order_id\":1,\"items\":[\"red\",\"blue\"]}" ), source );
+    void expandsOnlyOneLevelAndPreservesNullArrayElements() {
+        var source = doc( "{\"id\":1,\"items\":[[1,2],[],[3,[4]],null]}" );
+        assertEquals( List.of( doc( "{\"id\":1,\"items\":[1,2]}" ), doc( "{\"id\":1,\"items\":[]}" ),
+                doc( "{\"id\":1,\"items\":[3,[4]]}" ), doc( "{\"id\":1,\"items\":null}" ) ),
+                documents( DocumentUnwindFunctions.unwind( rows( source ), "items" ) ) );
+        assertEquals( doc( "{\"id\":1,\"items\":[[1,2],[],[3,[4]],null]}" ), source );
     }
 
 
     @Test
-    void treatsNonListValuesAsSingleElementsAndSkipsAbsentNullAndEmptyLists() {
-        var output = expand( rows( doc( "{\"items\":[]}" ), doc( "{}" ), doc( "{\"items\":null}" ),
-                doc( "{\"items\":\"red\"}" ), doc( "{\"items\":42}" ), doc( "{\"items\":{\"color\":\"blue\"}}" ), doc( "{\"items\":[null]}" ) ), "items" ).toList();
-        assertEquals( List.of( doc( "{\"items\":\"red\"}" ), doc( "{\"items\":42}" ), doc( "{\"items\":{\"color\":\"blue\"}}" ), doc( "{\"items\":null}" ) ), documents( output ) );
-        assertTrue( expand( rows(), "items" ).toList().isEmpty() );
+    void skipsEmptyMissingAndNullBetweenNonemptyDocuments() {
+        assertTrue( DocumentUnwindFunctions.unwind( rows(), "items" ).toList().isEmpty() );
+        var result = DocumentUnwindFunctions.unwind( rows( doc( "{\"items\":[]}" ), doc( "{\"items\":[1,2]}" ),
+                doc( "{}" ), doc( "{\"items\":null}" ), doc( "{\"items\":[]}" ), doc( "{\"items\":3}" ),
+                doc( "{\"items\":{\"x\":4}}" ) ), "items" );
+        assertEquals( List.of( doc( "{\"items\":1}" ), doc( "{\"items\":2}" ), doc( "{\"items\":3}" ), doc( "{\"items\":{\"x\":4}}" ) ), documents( result ) );
     }
 
 
     @Test
-    void preservesExactPathSegmentsAndIndependentNestedValues() {
-        var source = doc( "{\"a.b\":{\"items\":[{\"color\":\"red\"},[1,2]]},\"other\":{\"x\":1}}" );
-        var output = expand( rows( source ), "a.b", "items" ).toList();
-        assertEquals( doc( "{\"a.b\":{\"items\":[1,2]},\"other\":{\"x\":1}}" ), output.get( 1 )[0] );
-        output.get( 0 )[0].asDocument().get( PolyString.of( "other" ) ).asDocument().clear();
-        assertEquals( doc( "{\"a.b\":{\"items\":[{\"color\":\"red\"},[1,2]]},\"other\":{\"x\":1}}" ), source );
-        assertFalse( output.get( 1 )[0].asDocument().get( PolyString.of( "other" ) ).asDocument().isEmpty() );
+    void preservesMissingPathsOnceWhenRequestedWithoutChangingNullOrEmptyArrays() {
+        var missing = doc( "{\"customer\":\"Alice\"}" );
+        var nestedMissing = doc( "{\"orders\":{\"other\":1}}" );
+        var source = rows( missing, doc( "{\"orders\":{\"items\":[1,2]}}" ), nestedMissing,
+                doc( "{\"orders\":{\"items\":null}}" ), doc( "{\"orders\":{\"items\":[]}}" ) );
+        var expected = List.of( missing, doc( "{\"orders\":{\"items\":1}}" ), doc( "{\"orders\":{\"items\":2}}" ), nestedMissing );
+        var preserved = DocumentUnwindFunctions.unwind( source, "orders.items", true );
+        assertEquals( expected, documents( preserved ) );
+        assertEquals( expected, documents( preserved ) );
+        try ( var iterator = preserved.enumerator() ) {
+            assertTrue( iterator.moveNext() );
+            assertEquals( missing, iterator.current()[0] );
+            iterator.reset();
+            assertTrue( iterator.moveNext() );
+            assertEquals( missing, iterator.current()[0] );
+        }
+        assertEquals( List.of( doc( "{\"orders\":{\"items\":1}}" ), doc( "{\"orders\":{\"items\":2}}" ) ),
+                documents( DocumentUnwindFunctions.unwind( source, "orders.items" ) ) );
     }
 
 
     @Test
-    void combinesDistinctExpansionsAndSupportsEnumeratorReset() {
-        var output = expand( expand( rows( doc( "{\"a\":[1,2],\"b\":[\"x\",\"y\"]}" ) ), "a" ), "b" );
+    void replacesTheNestedArrayWithoutAddingADottedKeyOrMutatingSource() {
+        var source = doc( "{\"person\":{\"name\":\"Alice\",\"items\":[1,2]},\"keep\":true}" );
+        assertEquals( List.of( doc( "{\"person\":{\"name\":\"Alice\",\"items\":1},\"keep\":true}" ),
+                doc( "{\"person\":{\"name\":\"Alice\",\"items\":2},\"keep\":true}" ) ),
+                documents( DocumentUnwindFunctions.unwind( rows( source ), "person.items" ) ) );
+        assertEquals( doc( "{\"person\":{\"name\":\"Alice\",\"items\":[1,2]},\"keep\":true}" ), source );
+    }
+
+
+    @Test
+    void sequentialUnwindsProduceCombinationsAndCanExplicitlyExpandAnotherLevel() {
+        var first = DocumentUnwindFunctions.unwind( rows( doc( "{\"a\":[1,2],\"b\":[\"x\",\"y\"]}" ) ), "a" );
         assertEquals( List.of( doc( "{\"a\":1,\"b\":\"x\"}" ), doc( "{\"a\":1,\"b\":\"y\"}" ),
-                doc( "{\"a\":2,\"b\":\"x\"}" ), doc( "{\"a\":2,\"b\":\"y\"}" ) ), documents( output.toList() ) );
-        try ( var iterator = expand( rows( doc( "{\"items\":[1,2]}" ) ), "items" ).enumerator() ) {
+                doc( "{\"a\":2,\"b\":\"x\"}" ), doc( "{\"a\":2,\"b\":\"y\"}" ) ),
+                documents( DocumentUnwindFunctions.unwind( first, "b" ) ) );
+        var nested = DocumentUnwindFunctions.unwind( rows( doc( "{\"a\":[[1,2],[3]]}" ) ), "a" );
+        assertEquals( List.of( doc( "{\"a\":1}" ), doc( "{\"a\":2}" ), doc( "{\"a\":3}" ) ),
+                documents( DocumentUnwindFunctions.unwind( nested, "a" ) ) );
+    }
+
+
+    @Test
+    void iteratorCanResetPartwayThroughAnArrayAndAfterExhaustion() {
+        try ( var iterator = DocumentUnwindFunctions.unwind( rows( doc( "{\"a\":[1,2]}" ) ), "a" ).enumerator() ) {
             assertTrue( iterator.moveNext() );
-            assertEquals( doc( "{\"items\":1}" ), iterator.current()[0] );
+            assertEquals( doc( "{\"a\":1}" ), iterator.current()[0] );
+            iterator.reset();
             assertTrue( iterator.moveNext() );
+            assertEquals( doc( "{\"a\":1}" ), iterator.current()[0] );
+            assertTrue( iterator.moveNext() );
+            assertEquals( doc( "{\"a\":2}" ), iterator.current()[0] );
+            assertFalse( iterator.moveNext() );
             assertFalse( iterator.moveNext() );
             iterator.reset();
             assertTrue( iterator.moveNext() );
-            assertEquals( doc( "{\"items\":1}" ), iterator.current()[0] );
+            assertEquals( doc( "{\"a\":1}" ), iterator.current()[0] );
         }
     }
 
 
     @Test
-    void rejectsOverlappingExpansionPathsAndAllowsDuplicateSourcesWithDistinctTargets() {
-        DocumentMappingRulesValidator.validate( List.of( new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "a" ) ),
-                new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "b" ) ) ) );
-        var error = assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of(
-                new DocumentUnwindFieldMappingRule( List.of( "items" ), List.of( "a" ) ),
-                new DocumentUnwindFieldMappingRule( List.of( "items", "tags" ), List.of( "b" ) ) ) ) );
-        assertTrue( error.fieldErrors.containsKey( "rules.1.sourcePath" ) );
+    void mapsAndConvertsAddressChildrenBeforeUnwindRegardlessOfFieldRuleOrder() {
+        var source = doc( "{\"name\":\"Alice\",\"addresses\":[{\"city\":\"Basel\",\"postcode\":\"4000\"},{\"city\":\"Berlin\",\"postcode\":\"10115\"}]}" );
+        var unwind = new DocumentUnwindFieldMappingRule( List.of( "addresses" ), List.of( "address" ) );
+        var convert = new DocumentConvertFieldMappingRule( List.of( "addresses", "*", "postcode" ), List.of( "address", "*", "postcode" ), PolyType.INTEGER, null, null, null, false );
+        var copy = new DocumentCopyFieldMappingRule( List.of( "name" ), List.of( "customerName" ), null );
+        for ( var rules : List.of( List.<MappingRule>of( unwind, convert, copy ), List.<MappingRule>of( convert, copy, unwind ) ) ) {
+            DocumentMappingRulesValidator.validate( rules );
+            var mapping = new SchemaMapping( 1, "addresses", MappingKind.PHYSICAL_TO_LOGICAL, null, 2, DataModel.DOCUMENT, DataModel.DOCUMENT, rules, 3L, Map.of(), true );
+            var mapped = DocProjectionTestSupport.compile( mapping ).transform( source, null );
+            assertEquals( doc( "{\"customerName\":\"Alice\",\"address\":[{\"city\":\"Basel\",\"postcode\":4000},{\"city\":\"Berlin\",\"postcode\":10115}]}" ), mapped );
+            assertEquals( List.of( doc( "{\"customerName\":\"Alice\",\"address\":{\"city\":\"Basel\",\"postcode\":4000}}" ),
+                    doc( "{\"customerName\":\"Alice\",\"address\":{\"city\":\"Berlin\",\"postcode\":10115}}" ) ),
+                    documents( DocumentUnwindFunctions.unwind( rows( mapped ), "address" ) ) );
+        }
+        assertEquals( doc( "{\"name\":\"Alice\",\"addresses\":[{\"city\":\"Basel\",\"postcode\":\"4000\"},{\"city\":\"Berlin\",\"postcode\":\"10115\"}]}" ), source );
     }
 
 
     @Test
-    void preservesMissingNullAndEmptyDocumentsWhenRequested() {
-        var sources = List.of( doc( "{\"_id\":\"1\",\"values\":[]}" ), doc( "{\"_id\":\"4\",\"name\":\"Alice\"}" ),
-                doc( "{\"_id\":\"5\",\"values\":null}" ), doc( "{\"_id\":\"6\",\"values\":[\"red\",\"blue\"]}" ) );
-        var output = expand( rows( sources.toArray( PolyDocument[]::new ) ), true, "values" ).toList();
-        assertEquals( List.of( doc( "{\"_id\":\"1\"}" ), doc( "{\"_id\":\"4\",\"name\":\"Alice\"}" ),
-                doc( "{\"_id\":\"5\",\"values\":null}" ), doc( "{\"_id\":\"6\",\"values\":\"red\"}" ),
-                doc( "{\"_id\":\"6\",\"values\":\"blue\"}" ) ), documents( output ) );
-        assertEquals( doc( "{\"_id\":\"1\",\"values\":[]}" ), sources.get( 0 ) );
-        output.get( 1 )[0].asDocument().clear();
-        assertEquals( doc( "{\"_id\":\"4\",\"name\":\"Alice\"}" ), sources.get( 1 ) );
-    }
-
-
-    @Test
-    void removesOnlyTheEmptyNestedFieldAndPreservesNullParents() {
-        var output = expand( rows( doc( "{\"parent\":{\"items\":[],\"name\":\"Alice\"}}" ), doc( "{\"parent\":null}" ) ), true, "parent", "items" ).toList();
-        assertEquals( List.of( doc( "{\"parent\":{\"name\":\"Alice\"}}" ), doc( "{\"parent\":null}" ) ), documents( output ) );
-    }
-
-
-    @Test
-    void preservesRowsAcrossMultipleExpansionsOnlyWhenRequested() {
-        var input = doc( "{\"a\":[1,2],\"b\":[]}" );
-        assertEquals( List.of( doc( "{\"a\":1}" ), doc( "{\"a\":2}" ) ), documents( expand( expand( rows( input ), true, "a" ), true, "b" ).toList() ) );
-        assertTrue( expand( expand( rows( input ), false, "a" ), false, "b" ).toList().isEmpty() );
-    }
-
-
-    @Test
-    void composesParentAndChildUnwindOperationsForNestedLists() {
-        var input = doc( "{\"items\":[{\"names\":[\"Alice\",\"Bob\"]},{\"names\":[\"Carol\"]}]}" );
-        var output = expand( expand( rows( input ), "items" ), "items", "names" );
-        assertEquals( List.of( doc( "{\"items\":{\"names\":\"Alice\"}}" ), doc( "{\"items\":{\"names\":\"Bob\"}}" ),
-                doc( "{\"items\":{\"names\":\"Carol\"}}" ) ), documents( output.toList() ) );
-        assertEquals( doc( "{\"items\":[{\"names\":[\"Alice\",\"Bob\"]},{\"names\":[\"Carol\"]}]}" ), input );
+    void validatesOptionalRootsDottedNamesAndConflictingAssignments() {
+        DocumentMappingRulesValidator.validate( List.of( new DocumentUnwindFieldMappingRule( List.of( "addresses" ), List.of() ) ) );
+        var rootError = assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of(
+                new DocumentUnwindFieldMappingRule( List.of( "a" ), List.of() ), new DocumentUnwindFieldMappingRule( List.of( "b" ), List.of() ) ) ) );
+        assertEquals( "Only one empty Unwind target is allowed.", rootError.fieldErrors.get( "rules.1.targetPath" ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of(
+                new DocumentUnwindFieldMappingRule( List.of( "a.b" ), List.of( "target" ) ) ) ) );
+        assertThrows( MappingValidationException.class, () -> DocumentMappingRulesValidator.validate( List.of(
+                new DocumentCopyFieldMappingRule( List.of( "a" ), List.of( "x" ), null ), new DocumentCopyFieldMappingRule( List.of( "b" ), List.of( "x" ), null ) ) ) );
     }
 
 
@@ -152,18 +177,7 @@ class DocumentUnwindTest {
     }
 
 
-    private static Enumerable<PolyValue[]> expand( Enumerable<PolyValue[]> input, String... path ) {
-        return expand( input, false, path );
+    private static List<PolyValue> documents( Enumerable<PolyValue[]> rows ) {
+        return rows.select( row -> row[0] ).toList();
     }
-
-
-    private static Enumerable<PolyValue[]> expand( Enumerable<PolyValue[]> input, boolean preserve, String... path ) {
-        return DocumentMappingRuntimeFunctions.unwind( input, PolyList.copyOf( java.util.Arrays.stream( path ).map( PolyString::of ).toList() ), preserve );
-    }
-
-
-    private static List<PolyDocument> documents( List<PolyValue[]> rows ) {
-        return rows.stream().map( row -> row[0].asDocument() ).toList();
-    }
-
 }

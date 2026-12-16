@@ -48,21 +48,22 @@ import org.polypheny.db.adapter.Adapter;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataSource;
 import org.polypheny.db.adapter.DeployMode;
-import org.polypheny.db.adapter.RelationalDataSource;
 import org.polypheny.db.adapter.RelationalDataSource.ExportedColumn;
+import org.polypheny.db.adapter.RelationalDataSource;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
 import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;
-import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
+import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.logical.LogicalView;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
-import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
@@ -89,6 +90,12 @@ import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolySerializable;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyNull;
+import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
+import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
 import org.polypheny.db.webui.models.mapping.MappingModel;
@@ -179,6 +186,118 @@ class RelMappingUpdateTest {
         if ( adapterManager != null ) {
             adapterManager.close();
         }
+    }
+
+
+    @Test
+    void createsAndEditsConstantsWithoutChangingPhysicalMetadata() throws Exception {
+        var ddl = new DdlManagerImpl( catalog );
+        var physical = physicalCatalog.fromAllocation( allocationId );
+        var constants = List.of(
+                new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ),
+                new RelMappingUpdate.ConstantColumn( null, "amount", PolyBigDecimal.of( "42.50" ) ),
+                new RelMappingUpdate.ConstantColumn( null, "active", PolyBoolean.of( false ) ),
+                new RelMappingUpdate.ConstantColumn( null, "unknown", PolyNull.NULL ) );
+        var saved = ddl.updateRelMapping( withConstants( original, constants ), statement );
+        assertEquals( constants.stream().map( RelMappingUpdate.ConstantColumn::value ).toList(), saved.constants().stream().map( RelMappingUpdate.ConstantColumn::value ).toList() );
+        assertEquals( 2, MappingModel.RelDetail.from( saved, catalog ).columns().size() );
+        assertEquals( 4, MappingModel.RelDetail.from( saved, catalog ).constants().size() );
+        assertEquals( physical, physicalCatalog.fromAllocation( allocationId ) );
+        assertTrue( SchemaMappingManager.usesColumnTransformations( catalog.getSnapshot(), saved.mapping() ) );
+        var labelOnly = new RelMappingUpdate( adapterId, saved.mapping().id(), saved.revision(), "Constant import", saved.table().name,
+                saved.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList() );
+        saved = ddl.updateRelMapping( labelOnly, statement );
+        assertEquals( 4, saved.constants().size() );
+        var origin = saved.constants().get( 0 );
+        var updated = ddl.updateRelMapping( withConstants( saved, List.of( new RelMappingUpdate.ConstantColumn( origin.logicalColumnId(), "origin", PolyInteger.of( 7 ) ) ) ), statement );
+        assertEquals( origin.logicalColumnId(), updated.constants().get( 0 ).logicalColumnId() );
+        assertEquals( PolyType.INTEGER, catalog.getSnapshot().rel().getColumn( origin.logicalColumnId() ).orElseThrow().type );
+        assertEquals( 3, catalog.getSnapshot().rel().getColumns( table.id ).size() );
+        assertEquals( physical, physicalCatalog.fromAllocation( allocationId ) );
+        var restored = PolySerializable.deserialize( catalog.serialize(), PolyCatalog.class );
+        assertEquals( updated.mapping(), restored.getSchemaMappings().get( updated.mapping().id() ) );
+        var removed = ddl.updateRelMapping( withConstants( updated, List.of() ), statement );
+        assertTrue( removed.constants().isEmpty() );
+        assertTrue( catalog.getSnapshot().rel().getColumn( origin.logicalColumnId() ).isEmpty() );
+    }
+
+
+    @Test
+    void createsConstantsOnlyTargetsAndProjectsTypedLiterals() throws Exception {
+        var draft = RelMappingState.draft( catalog, adapterId, table.id );
+        var selected = draft.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, false ) ).toList();
+        var constants = List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ) );
+        var created = new DdlManagerImpl( catalog ).createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(), "Constants only", "constants_only",
+                selected, draft.namespace().id, null, draft.mapping().sourceAllocationId(), constants ), statement );
+        assertEquals( List.of( "origin" ), catalog.getSnapshot().rel().getColumns( created.table().id ).stream().map( column -> column.name ).toList() );
+        assertEquals( 2, created.physicalTables().get( 0 ).columns.size() );
+        var allocation = catalog.getSnapshot().alloc().getFromLogical( created.table().id ).get( 0 );
+        var planner = new org.polypheny.db.plan.volcano.VolcanoPlanner();
+        planner.addAlgTraitDef( org.polypheny.db.plan.ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( org.polypheny.db.schema.trait.ModelTraitDef.INSTANCE );
+        var cluster = org.polypheny.db.plan.AlgCluster.create( planner, new org.polypheny.db.rex.RexBuilder( org.polypheny.db.algebra.type.AlgDataTypeFactory.DEFAULT ), null, catalog.getSnapshot() );
+        var input = org.polypheny.db.algebra.logical.relational.LogicalRelScan.create( cluster, created.physicalTables().get( 0 ) );
+        var transform = org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform.create( input, created.mapping(),
+                org.polypheny.db.algebra.mapping.RelMappingBinding.create( created.mapping(), allocation, physicalCatalog ), allocation.getTupleType() );
+        var project = org.junit.jupiter.api.Assertions.assertInstanceOf( org.polypheny.db.algebra.logical.relational.LogicalRelProject.class,
+                org.polypheny.db.algebra.rules.MappingTransformRule.REL_INSTANCE.apply( transform ) );
+        assertSame( input, project.getInput() );
+        assertEquals( "CRM", org.junit.jupiter.api.Assertions.assertInstanceOf( org.polypheny.db.rex.RexLiteral.class, project.getProjects().get( 0 ) ).getValue().asString().value );
+    }
+
+
+    @Test
+    void rejectsInvalidConstantValuesNamesAndForeignIdsBeforeMutation() throws Exception {
+        var ddl = new DdlManagerImpl( catalog );
+        for ( var constant : List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyDocument.ofDocument( Map.of() ) ),
+                new RelMappingUpdate.ConstantColumn( null, "origin", null ),
+                new RelMappingUpdate.ConstantColumn( null, "id", PolyInteger.of( 1 ) ),
+                new RelMappingUpdate.ConstantColumn( columns.get( 0 ).id, "origin", PolyInteger.of( 1 ) ) ) ) {
+            assertThrows( MappingValidationException.class, () -> ddl.updateRelMapping( withConstants( original, List.of( constant ) ), statement ) );
+        }
+        assertEquals( original.mapping(), RelMappingState.load( catalog, original.mapping().id() ).mapping() );
+        verify( transaction, never() ).commit();
+    }
+
+
+    @Test
+    void rollsBackConstantColumnsWhenCommitFails() throws Exception {
+        var physical = physicalCatalog.fromAllocation( allocationId );
+        doThrow( new IllegalStateException( "Injected failure" ) ).when( transaction ).commit();
+        var constant = new RelMappingUpdate.ConstantColumn( null, "origin", PolyBoolean.of( true ) );
+        assertThrows( MappingOperationException.class, () -> new DdlManagerImpl( catalog ).updateRelMapping( withConstants( original, List.of( constant ) ), statement ) );
+        assertRestored( physical );
+    }
+
+
+    @Test
+    void preservesConstantsAcrossNamespaceMovesAndBlocksChangesWithViews() throws Exception {
+        var ddl = new DdlManagerImpl( catalog );
+        var saved = ddl.updateRelMapping( withConstants( original, List.of(
+                new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ) ) ), statement );
+        long namespaceId = catalog.createNamespace( "constant_target", DataModel.RELATIONAL, true, false );
+        catalog.commit();
+        var update = withConstants( saved, saved.constants() );
+        var moved = ddl.updateRelMapping( new RelMappingUpdate( adapterId, saved.mapping().id(), saved.revision(), saved.mapping().name(), saved.table().name,
+                update.columns(), namespaceId, null, saved.mapping().sourceAllocationId(), saved.constants() ), statement );
+        assertEquals( saved.constants(), moved.constants() );
+        assertEquals( namespaceId, catalog.getSnapshot().rel().getColumn( moved.constants().get( 0 ).logicalColumnId() ).orElseThrow().namespaceId );
+        Snapshot snapshot = mock( Snapshot.class );
+        when( snapshot.mappings() ).thenReturn( catalog.getSnapshot().mappings() );
+        when( snapshot.getNamespace( namespaceId ) ).thenReturn( Optional.of( moved.namespace() ) );
+        LogicalRelSnapshot relational = mock( LogicalRelSnapshot.class );
+        when( snapshot.rel() ).thenReturn( relational );
+        when( relational.getTables( namespaceId, null ) ).thenReturn( List.of( moved.table() ) );
+        var view = LogicalView.builder().id( 99 ).name( "constant_view" ).namespaceId( namespaceId ).entityType( EntityType.VIEW ).build();
+        when( relational.getConnectedViews( moved.table().id ) ).thenReturn( List.of( view ) );
+        assertThrows( MappingConflictException.class, () -> moved.validate( withConstants( moved, List.of() ), snapshot ) );
+    }
+
+
+    private RelMappingUpdate withConstants( RelMappingState state, List<RelMappingUpdate.ConstantColumn> constants ) {
+        return new RelMappingUpdate( adapterId, state.mapping().id(), state.revision(), state.mapping().name(), state.table().name,
+                state.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, state.isIncluded( column.id ) ) ).toList(),
+                state.namespace().id, null, state.mapping().sourceAllocationId(), constants );
     }
 
 

@@ -35,7 +35,7 @@ public final class DocumentConstantTransformer implements DocumentFieldMappingTr
     public DocumentFieldMappingTransformationResult transform( DocumentConstantMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
         // Constants replace their target in entire-document mode without consuming a source field.
         return new DocumentFieldMappingTransformationResult( expressionBuilder.getRexBuilder().makeArray( expressionBuilder.getFieldType(), List.of( rule.value() ) ),
-                rule.targetPath(), List.of( rule.targetPath() ) );
+                rule.targetPath(), List.of() );
     }
 
 }

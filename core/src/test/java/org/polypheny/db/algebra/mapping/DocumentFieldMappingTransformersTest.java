@@ -18,6 +18,7 @@ package org.polypheny.db.algebra.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -31,6 +32,7 @@ import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform
 import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentUnion;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
@@ -170,8 +172,35 @@ class DocumentFieldMappingTransformersTest {
                         new DocumentConstantMappingRule( List.of( "system" ), PolyString.of( "CRM" ) ) ), 3L, Map.of(), false );
         var filter = assertInstanceOf( LogicalDocumentFilter.class,
                 MappingTransformRule.DOC_INSTANCE.apply( LogicalDocumentMappingTransform.create( input, transformed, binding ) ) );
-        var projection = assertInstanceOf( LogicalDocumentProject.class, filter.getInput() );
-        assertSame( input, assertInstanceOf( LogicalDocumentUnwind.class, projection.getInput() ).getInput() );
+        var unwind = assertInstanceOf( LogicalDocumentUnwind.class, filter.getInput() );
+        assertEquals( "item", unwind.path );
+        var projection = assertInstanceOf( LogicalDocumentProject.class, unwind.getInput() );
+        assertSame( input, projection.getInput() );
+        assertEquals( document( "{\"system\":\"CRM\"}" ), DocProjectionTestSupport.compile( projection.includes.get( null ) ).transform( document( "{}" ), null ) );
+    }
+
+
+    @Test
+    void mapsAllFieldsFromTheSourceBeforeSequentialExpansions() {
+        var planner = new VolcanoPlanner();
+        planner.addAlgTraitDef( ConventionTraitDef.INSTANCE );
+        planner.addAlgTraitDef( ModelTraitDef.INSTANCE );
+        var cluster = AlgCluster.createDocument( planner, DocProjectionTestSupport.REX, null );
+        var source = document( "{\"numbers\":[1,2],\"people\":[{\"name\":\"Alice\"}]}" );
+        var input = LogicalDocumentValues.create( cluster, List.of( source ) );
+        var rules = List.<MappingRule>of(
+                new DocumentUnwindFieldMappingRule( List.of( "numbers" ), List.of( "number" ) ),
+                new DocumentUnwindFieldMappingRule( List.of( "people" ), List.of( "person" ) ),
+                new DocumentCopyFieldMappingRule( List.of( "numbers" ), List.of( "originalNumbers" ), null ) );
+        var second = assertInstanceOf( LogicalDocumentUnwind.class, MappingTransformRule.DOC_INSTANCE.apply(
+                LogicalDocumentMappingTransform.create( input, mapping( rules ), new DocumentMappingBinding( 3, 2, 4, 5 ) ) ) );
+        assertEquals( "person", second.path );
+        var first = assertInstanceOf( LogicalDocumentUnwind.class, second.getInput() );
+        assertEquals( "number", first.path );
+        var projection = assertInstanceOf( LogicalDocumentProject.class, first.getInput() );
+        assertSame( input, projection.getInput() );
+        assertEquals( document( "{\"number\":[1,2],\"person\":[{\"name\":\"Alice\"}],\"originalNumbers\":[1,2]}" ),
+                DocProjectionTestSupport.compile( projection.includes.get( null ) ).transform( source, null ) );
     }
 
 

@@ -23,6 +23,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,10 +50,12 @@ import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.exceptions.MappingError;
+import org.polypheny.db.catalog.exceptions.MappingValidationException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.MappingKind;
@@ -118,6 +121,27 @@ public record RelMappingState(
      */
     public boolean isIncluded( long columnId ) {
         return mapping.rules().stream().anyMatch( rule -> rule instanceof RelColumnMappingRule columnRule && columnRule.targetLogicalColumnId() == columnId );
+    }
+
+
+    /**
+     * Collect the target IDs of constant rules, then return the logical columns whose IDs are outside that set.
+     */
+    public List<LogicalColumn> sourceColumns() {
+        var constants = mapping.rules().stream().filter( RelConstantColumnMappingRule.class::isInstance )
+                .map( RelConstantColumnMappingRule.class::cast ).map( RelConstantColumnMappingRule::targetLogicalColumnId ).collect( Collectors.toSet() );
+        return columns.stream().filter( column -> !constants.contains( column.id ) ).toList();
+    }
+
+
+    /**
+     * Find every RelConstantColumnMappingRule, look up its logical target column,
+     * and convert the pair into a RelMappingUpdate.ConstantColumn
+     */
+    public List<RelMappingUpdate.ConstantColumn> constants() {
+        return mapping.rules().stream().filter( RelConstantColumnMappingRule.class::isInstance ).map( RelConstantColumnMappingRule.class::cast )
+                .map( rule -> RelMappingUpdate.ConstantColumn.from( rule, columns.stream().filter( column -> column.id == rule.targetLogicalColumnId() )
+                        .findFirst().orElseThrow( () -> MappingError.Missing.logicalColumn( mapping.id(), rule.targetLogicalColumnId() ) ) ) ).toList();
     }
 
     /**
@@ -307,13 +331,13 @@ public record RelMappingState(
                 }
             }
         }
-        if ( !requested.keySet().equals( columns.stream().map( c -> c.id ).collect( java.util.stream.Collectors.toSet() ) ) ) {
+        if ( !requested.keySet().equals( sourceColumns().stream().map( c -> c.id ).collect( java.util.stream.Collectors.toSet() ) ) ) {
             errors.put( "columns", "The request must contain exactly the existing logical column IDs." );
         }
         List<ColumnName> names = new ArrayList<>();
         boolean namespaceChanged = targetNamespace.id != namespace.id;
         boolean logicalChanged = namespaceChanged || !tableName.equals( table.name );
-        for ( LogicalColumn column : columns ) {
+        for ( LogicalColumn column : sourceColumns() ) {
             String field = "columns." + column.id;
             ColumnName requestedColumn = requested.get( column.id );
             boolean included = requestedColumn == null || requestedColumn.included() == null ? isIncluded( column.id ) : requestedColumn.included();
@@ -331,10 +355,18 @@ public record RelMappingState(
             logicalChanged |= !name.equals( column.name ) || included != isIncluded( column.id ) || normalized.changesTypeOrNullability();
             names.add( normalized );
         }
-        if ( names.stream().noneMatch( ColumnName::included ) ) {
+        // compare the validated list with the existing constants and includes differences in logicalChanged
+        var constants = validateConstants( update.constants() == null ? constants() : update.constants(), names, targetNamespace, errors );
+        boolean constantsChanged = !constants.equals( constants() );
+        logicalChanged |= constantsChanged;
+        if ( names.stream().noneMatch( ColumnName::included ) && constants.isEmpty() ) {
             errors.put( "columns", "Include at least one field in the target entity." );
         }
         if ( fixedTargetEntityId != null ) {
+            // rejects changes to constants when the mapping uses an existing or shared target table
+            if ( constantsChanged ) {
+                errors.put( "constants", "The mapping rules for an existing or shared target table are fixed." );
+            }
             if ( targetNamespace.id != namespace.id || !tableName.equals( table.name ) ) {
                 errors.put( "logicalTableName", "This mapping uses an existing target. Its table and namespace are fixed." );
             }
@@ -365,6 +397,19 @@ public record RelMappingState(
             if ( !changedTypes.isEmpty() ) {
                 addColumnConversionDependencies( snapshot, names, changedTypes, dependencies );
             }
+            // checks whether changes to constants would affect keys, constraints, indexes, or synchronized tables.
+            // Those dependencies can also block the update.
+            if ( constantsChanged ) {
+                Set<Long> constantIds = constants().stream().map( RelMappingUpdate.ConstantColumn::logicalColumnId ).collect( Collectors.toSet() );
+                snapshot.rel().getTableKeys( table.id ).stream().filter( key -> key.fieldIds.stream().anyMatch( constantIds::contains ) )
+                        .map( key -> "Key " + key.id + " of " + table.name ).forEach( dependencies::add );
+                snapshot.rel().getConstraints( table.id ).stream().filter( constraint -> constraint.key.fieldIds.stream().anyMatch( constantIds::contains ) )
+                        .map( constraint -> constraint.name ).forEach( dependencies::add );
+                snapshot.rel().getIndexes( table.id, false ).stream().filter( index -> index.key.fieldIds.stream().anyMatch( constantIds::contains ) )
+                        .map( index -> index.name ).forEach( dependencies::add );
+                snapshot.rel().getTables( (Pattern) null, null ).stream().filter( target -> Objects.equals( target.synchronizedSourceEntityId, table.id ) )
+                        .map( target -> target.name ).forEach( dependencies::add );
+            }
             if ( namespaceChanged ) {
                 snapshot.rel().getExportedKeys( table.id ).stream().map( key -> key.name ).forEach( dependencies::add );
                 snapshot.rel().getForeignKeys( table.id ).stream().map( key -> key.name ).forEach( dependencies::add );
@@ -373,7 +418,53 @@ public record RelMappingState(
                 throw MappingError.Conflict.schemaChangeBlocked( !changedTypes.isEmpty(), dependencies.stream().distinct().toList() );
             }
         }
-        return new RelMappingUpdate( adapter.id, mapping.id(), revision, label, tableName, List.copyOf( names ), targetNamespace.id, update.existingTargetEntityId(), update.sourceAllocationId() );
+        return new RelMappingUpdate( adapter.id, mapping.id(), revision, label, tableName, List.copyOf( names ), targetNamespace.id, update.existingTargetEntityId(), update.sourceAllocationId(), constants );
+    }
+
+
+    /**
+     * Add validation and normalization for the requested constants
+     */
+    private List<RelMappingUpdate.ConstantColumn> validateConstants( List<RelMappingUpdate.ConstantColumn> requested, List<ColumnName> sources,
+            LogicalNamespace targetNamespace, Map<String, String> errors ) {
+        if ( requested.size() + sources.stream().filter( ColumnName::included ).count() > 1000 ) {
+            errors.put( "constants", "Specify at most 1000 mapping rules." );
+        }
+        List<RelMappingUpdate.ConstantColumn> result = new ArrayList<>();
+        Set<Long> ids = new HashSet<>();
+        Set<Long> existing = constants().stream().map( RelMappingUpdate.ConstantColumn::logicalColumnId ).collect( Collectors.toSet() );
+        Set<String> names = sources.stream().map( source -> key( source.logicalName(), targetNamespace ) ).collect( Collectors.toSet() );
+        for ( int i = 0; i < requested.size(); i++ ) {
+            var constant = requested.get( i );
+            String field = "constants." + i;
+            if ( constant == null ) {
+                errors.put( field, "Specify a constant column." );
+                continue;
+            }
+            if ( constant.logicalColumnId() != null && (!existing.contains( constant.logicalColumnId() ) || !ids.add( constant.logicalColumnId() )) ) {
+                errors.put( field, "Choose a unique existing constant column." );
+            }
+            String originalName = columns.stream().filter( column -> Objects.equals( constant.logicalColumnId(), column.id ) )
+                    .map( column -> column.name ).findFirst().orElse( "" );
+            String name = validateName( constant.logicalName(), originalName, field + ".logicalName", errors, targetNamespace );
+            if ( name.isEmpty() || !names.add( key( name, targetNamespace ) ) ) {
+                errors.put( field + ".logicalName", "Logical column names must be nonempty and unique." );
+            }
+            if ( columns.stream().anyMatch( column -> !Objects.equals( constant.logicalColumnId(), column.id )
+                    && key( column.name, targetNamespace ).equals( key( name, targetNamespace ) ) ) ) {
+                errors.put( field + ".logicalName", "This name belongs to another column. Simultaneous name swaps are not supported." );
+            }
+            try {
+                constant.validatedValue( field );
+                if ( !validTypeParameters( constant.type(), constant.precision(), constant.scale() ) ) {
+                    errors.put( field + ".value", "The constant exceeds the supported type precision or scale." );
+                }
+            } catch ( MappingValidationException e ) {
+                errors.putAll( e.fieldErrors );
+            }
+            result.add( new RelMappingUpdate.ConstantColumn( constant.logicalColumnId(), name, constant.value() ) );
+        }
+        return List.copyOf( result );
     }
 
 
@@ -486,7 +577,7 @@ public record RelMappingState(
         var targetType = type == null ? column.getAlgDataType( factory )
                 : LogicalColumn.getAlgDataType( factory, update.targetPrecision(), update.targetScale(), type,
                         null, null, null, column.nullable, column.elementsNullable );
-        physicalColumns( column.id ).filter( source -> !ScalarConversions.supports( source.getAlgDataType( factory ), targetType ) ).findFirst()
+        physicalColumns( column.id ).filter( source -> !RelConvertColumnMappingRule.supports( source.getAlgDataType( factory ), targetType ) ).findFirst()
                 .ifPresent( source -> errors.put( field, "Conversion from %s to %s is not supported.".formatted( source.type, targetType.getPolyType() ) ) );
     }
 
@@ -499,7 +590,8 @@ public record RelMappingState(
             return List.of();
         }
         return physicalColumns( column.id ).findFirst()
-                .map( source -> ScalarConversions.targetTypes( source.getAlgDataType( AlgDataTypeFactory.DEFAULT ) ) ).orElse( List.of() );
+                .map( source -> ScalarConversions.targetTypes( source.getAlgDataType( AlgDataTypeFactory.DEFAULT ) ).stream()
+                        .filter( RelConvertColumnMappingRule.DEFINITION.supportedTargetTypes()::contains ).toList() ).orElse( List.of() );
     }
 
 

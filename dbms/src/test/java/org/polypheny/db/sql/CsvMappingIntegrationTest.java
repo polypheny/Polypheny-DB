@@ -37,12 +37,12 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.polypheny.db.PolyphenyDb;
-import org.polypheny.db.TestHelper;
 import org.polypheny.db.TestHelper.JdbcConnection;
+import org.polypheny.db.TestHelper;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
-import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.RelMappingBinding;
+import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
 import org.polypheny.db.algebra.type.AlgDataTypeFieldImpl;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
@@ -66,13 +66,52 @@ import org.polypheny.db.prepare.JavaTypeFactoryImpl;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexExecutorImpl;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
 
 
 @Tag("adapter")
 class CsvMappingIntegrationTest {
+
+    @Test
+    void readsConstantColumnsForEveryRowAndRetainsThemAcrossSourceRefresh( @TempDir Path directory ) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        String adapterName = "constantcsv" + suffix;
+        String sourceName = "constantfile" + suffix;
+        Path file = directory.resolve( sourceName + ".csv" );
+        String contents = "id:long,name:string\n1,Ada\n2,Bob\n";
+        Files.writeString( file, contents );
+        String escapedDirectory = directory.toString().replace( "\\", "\\\\" );
+        try {
+            execute( "ALTER ADAPTERS ADD \"" + adapterName + "\" USING 'CSV' AS 'Source' WITH '"
+                    + "{\"method\":\"link\",\"directoryName\":\"" + escapedDirectory + "\",\"directory\":\"" + escapedDirectory + "\",\"maxStringLength\":\"40\"}'" );
+            var table = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, sourceName ).orElseThrow();
+            var mapping = Catalog.snapshot().mappings().getMappingsForLogicalEntity( table.id ).get( 0 );
+            var state = RelMappingState.load( Catalog.getInstance(), mapping.id() );
+            var columns = state.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, false ) ).toList();
+            var constants = List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ),
+                    new RelMappingUpdate.ConstantColumn( null, "amount", PolyBigDecimal.of( "42.5" ) ),
+                    new RelMappingUpdate.ConstantColumn( null, "active", PolyBoolean.of( false ) ),
+                    new RelMappingUpdate.ConstantColumn( null, "missing_value", PolyNull.NULL ) );
+            var saved = update( new RelMappingUpdate( state.adapter().id, mapping.id(), state.revision(), mapping.name(), table.name,
+                    columns, table.namespaceId, null, state.mapping().sourceAllocationId(), constants ) );
+            assertEquals( List.of( "CRM:42.5:false:null", "CRM:42.5:false:null" ), query( "SELECT * FROM " + sourceName ) );
+            assertEquals( List.of( "2" ), query( "SELECT COUNT(*) FROM " + sourceName + " WHERE origin = 'CRM' AND active = FALSE AND missing_value IS NULL" ) );
+            Files.writeString( file, contents + "3,Cleo\n" );
+            assertEquals( List.of( "3" ), query( "SELECT COUNT(*) FROM " + sourceName + " WHERE amount = 42.5" ) );
+            assertEquals( saved.constants(), RelMappingState.load( Catalog.getInstance(), mapping.id() ).constants() );
+            Files.writeString( file, "id:long,name:string\n" );
+            assertEquals( List.of(), query( "SELECT * FROM " + sourceName ) );
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapterName ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapterName + "\"" );
+            }
+        }
+    }
 
     @BeforeAll
     static void startDatabase() {

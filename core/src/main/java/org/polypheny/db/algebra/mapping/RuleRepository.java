@@ -29,6 +29,7 @@ import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingR
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 
 /**
@@ -40,6 +41,7 @@ public final class RuleRepository {
     private static final List<Registration<?>> RULES = List.of(
             new Registration<>( RelCopyColumnMappingRule.DEFINITION, new RelCopyColumnTransformer(), null ),
             new Registration<>( RelConvertColumnMappingRule.DEFINITION, new RelConvertColumnTransformer(), null ),
+            new Registration<>( RelConstantColumnMappingRule.DEFINITION, new RelConstantColumnTransformer(), null ),
             new Registration<>( DocumentCopyEntireMappingRule.DEFINITION, null, null ),
             new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, new DocumentCopyFieldTransformer() ),
             new Registration<>( DocumentConvertFieldMappingRule.DEFINITION, null, new DocumentConvertFieldTransformer() ),

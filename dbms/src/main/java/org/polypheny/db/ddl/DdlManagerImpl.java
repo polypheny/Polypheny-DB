@@ -108,6 +108,8 @@ import org.polypheny.db.catalog.exceptions.MappingException;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.catalog.logistic.ConstraintType;
@@ -4058,7 +4060,17 @@ public class DdlManagerImpl extends DdlManager {
                 SchemaMapping mapping = SchemaMappingManager.renameMapping( state.mapping(), validated.mappingName() );
                 var targetColumns = catalog.getLogicalRel( validated.targetNamespaceId() ).getColumns();
                 // update schema mapping in catalog
-                catalog.updateSchemaMapping( SchemaMappingManager.updateColumnRules( catalog, mapping, validated.columns(), targetColumns, state.physicalTables() ) );
+                // After updating source-column rules
+                // replace the existing constant rules with the requested constant rules
+                mapping = SchemaMappingManager.updateColumnRules( catalog, mapping, validated.columns(), targetColumns, state.physicalTables() );
+                var rules = new ArrayList<>( mapping.rules().stream().filter( rule -> !(rule instanceof RelConstantColumnMappingRule) ).toList() );
+                rules.addAll( applyRelMappingConstants( state.table().id, validated.targetNamespaceId(), state.constants(), validated.constants() ) );
+                Long sourceAllocationId = mapping.sourceAllocationId();
+                if ( sourceAllocationId == null && !validated.constants().isEmpty() ) {
+                    sourceAllocationId = state.physicalTables().get( 0 ).allocationId;
+                }
+                catalog.updateSchemaMapping( new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), mapping.sourceEntityId(), mapping.targetEntityId(),
+                        mapping.sourceModel(), mapping.targetModel(), rules, sourceAllocationId, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() ) );
             } );
             return RelMappingState.load( catalog, update.adapterId(), update.mappingId() );
         }
@@ -4342,7 +4354,9 @@ public class DdlManagerImpl extends DdlManager {
                 .map( column -> {
                     LogicalColumn targetColumn = targetColumns.get( column.logicalColumnId() );
                     return SchemaMappingManager.chooseColumnRule( targetColumn, Stream.of( physicalColumnsById.get( targetColumn.id ) ), column.ruleType() );
-                } ).toList();
+                } ).collect( Collectors.toCollection( ArrayList::new ) );
+        // append constant rules
+        rules.addAll( applyRelMappingConstants( target.id, target.namespaceId, List.of(), update.constants() ) );
 
         // add schema mapping definition to catalog
         // Store allocation.id for every new target
@@ -4396,6 +4410,44 @@ public class DdlManagerImpl extends DdlManager {
         var rules = targetColumns.stream().map( column -> SchemaMappingManager.defaultColumnRule( column.id ) ).toList();
         catalog.addSchemaMapping( new SchemaMapping( mappingId, update.mappingName(), source.mapping().kind(), null, target.id,
                 source.mapping().sourceModel(), source.mapping().targetModel(), rules, allocation.id, Map.of(), true ) );
+    }
+
+
+    /**
+     * Make the target constant columns match the requested list and return their mapping rules
+     */
+    private List<RelConstantColumnMappingRule> applyRelMappingConstants( long tableId, long namespaceId,
+            List<RelMappingUpdate.ConstantColumn> previous, List<RelMappingUpdate.ConstantColumn> requested ) {
+        var relational = catalog.getLogicalRel( namespaceId );
+        var allocations = catalog.getAllocRel( namespaceId );
+        var placements = allocations.getPlacements().values().stream().filter( placement -> placement.logicalEntityId == tableId ).toList();
+        Set<Long> retained = requested.stream().map( RelMappingUpdate.ConstantColumn::logicalColumnId ).filter( Objects::nonNull ).collect( Collectors.toSet() );
+        for ( var constant : previous ) {
+            if ( !retained.contains( constant.logicalColumnId() ) ) {
+                placements.forEach( placement -> allocations.deleteColumn( placement.id, constant.logicalColumnId() ) );
+                relational.deleteColumn( constant.logicalColumnId() );
+            }
+        }
+        int position = relational.getColumns().values().stream().filter( column -> column.tableId == tableId )
+                .mapToInt( column -> column.position ).max().orElse( 0 );
+        List<RelConstantColumnMappingRule> rules = new ArrayList<>();
+        for ( var constant : requested ) {
+            LogicalColumn column;
+            if ( constant.logicalColumnId() == null ) {
+                column = relational.addColumn( constant.logicalName(), tableId, ++position, constant.type(), null,
+                        constant.precision(), constant.scale(), null, null, constant.value().isNull(), false, null );
+                for ( var placement : placements ) {
+                    allocations.addColumn( placement.id, tableId, column.id, placement.adapterId, PlacementType.STATIC, column.position );
+                }
+            } else {
+                column = relational.getColumns().get( constant.logicalColumnId() );
+                relational.renameColumn( column.id, constant.logicalName() );
+                relational.setColumnType( column.id, constant.type(), null, constant.precision(), constant.scale(), null, null, false );
+                relational.setNullable( column.id, constant.value().isNull() );
+            }
+            rules.add( new RelConstantColumnMappingRule( column.id, constant.value() ) );
+        }
+        return List.copyOf( rules );
     }
 
 

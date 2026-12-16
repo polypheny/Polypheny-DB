@@ -17,6 +17,9 @@
 package org.polypheny.db.webui.models.mapping;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -25,19 +28,20 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataSource;
 import org.polypheny.db.adapter.RelationalDataSource.ExportedColumn;
 import org.polypheny.db.algebra.mapping.RuleRepository;
-import org.polypheny.db.algebra.mapping.DocumentMappingRulesValidator;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingValueType;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.logistic.DataModel;
@@ -46,13 +50,15 @@ import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
+import org.polypheny.db.ddl.RelMappingUpdate;
 import org.polypheny.db.type.PolyType;
 
 /**
  * MappingModel defines the mapping data the backend sends to the frontend:
  * Summary - brief mapping information used by adapter cards and the sidebar.
  * ListResponse - groups summaries by adapter.
- * RelDetail - supplies the editor with names, fields, physical references, rules, editability, revision and validation guidance.
+ * RelDetail - supplies data for relational mapping editor.
+ * DocumentDetail - supplies data for document mapping editor.
  * Error - supplies error messages, field errors and blocking dependencies.
  */
 @Slf4j
@@ -223,7 +229,76 @@ public final class MappingModel {
 
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
-    public record RuleOption( String type, String label ) {
+    public record ConstantColumn( Long logicalColumnId, String logicalName, @JsonProperty JsonNode value ) {
+
+        public RelMappingUpdate.ConstantColumn toCommand( String key ) {
+            return new RelMappingUpdate.ConstantColumn( logicalColumnId, logicalName, MappingValueConverter.toPolyValue( value, key + ".value" ) );
+        }
+
+        public static ConstantColumn from( RelMappingUpdate.ConstantColumn constant ) {
+            return new ConstantColumn( constant.logicalColumnId(), constant.logicalName(), MappingValueConverter.toJsonValue( constant.value() ) );
+        }
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record DocumentRules( DocumentMappingUpdate.Mode mode, List<DocumentField> fields, Boolean includeEmptyDocuments ) {
+
+        public DocumentRules {
+            includeEmptyDocuments = includeEmptyDocuments == null || includeEmptyDocuments;
+        }
+
+        public DocumentMappingUpdate.Rules toCommand() {
+            int offset = mode == DocumentMappingUpdate.Mode.ENTIRE_DOCUMENT ? 1 : 0;
+            return new DocumentMappingUpdate.Rules( mode, fields == null ? null : IntStream.range( 0, fields.size() )
+                    .mapToObj( index -> fields.get( index ) == null ? null : fields.get( index ).toCommand( index + offset ) ).toList(), includeEmptyDocuments );
+        }
+
+        public static DocumentRules from( DocumentMappingUpdate.Rules rules ) {
+            return new DocumentRules( rules.mode(), rules.fields().stream().map( DocumentField::from ).toList(), rules.includeEmptyDocuments() );
+        }
+
+        public static DocumentRules from( List<MappingRule> rules ) {
+            return from( DocumentMappingUpdate.Rules.from( rules ) );
+        }
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DocumentField( String type, List<String> sourcePath, List<String> targetPath,
+                                 PolyType targetType, Integer precision, Integer scale,
+                                 @JsonProperty JsonNode value, @JsonProperty JsonNode defaultValue,
+                                 @JsonInclude(JsonInclude.Include.NON_DEFAULT) Boolean errorAsDefault ) {
+
+        public DocumentField {
+            sourcePath = sourcePath == null ? List.of() : List.copyOf( sourcePath );
+            targetPath = targetPath == null ? List.of() : List.copyOf( targetPath );
+            errorAsDefault = Boolean.TRUE.equals( errorAsDefault );
+        }
+
+        public DocumentMappingUpdate.Field toCommand( int index ) {
+            String key = "rules." + index;
+            return new DocumentMappingUpdate.Field( type, sourcePath, targetPath, targetType, precision, scale,
+                    MappingValueConverter.toPolyValue( value, key + ".value" ), MappingValueConverter.toPolyValue( defaultValue, key + ".defaultValue" ), errorAsDefault );
+        }
+
+        public static DocumentField from( DocumentMappingUpdate.Field field ) {
+            return new DocumentField( field.type(), field.sourcePath(), field.targetPath(), field.targetType(), field.precision(), field.scale(),
+                    MappingValueConverter.toJsonValue( field.value() ), MappingValueConverter.toJsonValue( field.defaultValue() ), field.errorAsDefault() );
+        }
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record RuleOption( String type, String label, List<PolyType> supportedTargetTypes,
+                              List<MappingValueType> supportedDefaultTypes, List<MappingValueType> supportedConstantTypes,
+                              boolean targetPathOptional, boolean allowsChildOverrides ) {
+
+        public static RuleOption from( RuleDefinition<?> definition ) {
+            return new RuleOption( definition.id(), definition.label(), definition.supportedTargetTypes(),
+                    definition.supportedDefaultTypes(), definition.supportedConstantTypes(), definition.targetPathOptional(), definition.allowsChildOverrides() );
+        }
     }
 
 
@@ -258,7 +333,7 @@ public final class MappingModel {
                           List<PhysicalSource> physicalSources, MappingKind kind, Long sourceEntityId, long targetEntityId,
                           DataModel sourceModel, DataModel targetModel, List<Rule> rules, Validation validation, List<RuleOption> availableRules,
                           boolean removable, String removalBlockedReason, boolean removesTarget, Long fixedTargetEntityId, List<Column> targetColumns,
-                          Map<PolyType, TypeParameters> typeParameters, Map<Long, String> excludedColumnRules ) {
+                          Map<PolyType, TypeParameters> typeParameters, Map<Long, String> excludedColumnRules, List<ConstantColumn> constants ) {
 
         public static RelDetail from( RelMappingState state, Catalog catalog ) {
             var snapshot = catalog.getSnapshot();
@@ -268,7 +343,7 @@ public final class MappingModel {
                 var source = new SourceTable( physical.adapterId, physical.namespaceName, physical.name );
                 primaryColumnsByPhysicalId.put( physical.id, primaryColumns.computeIfAbsent( source, key -> key.primaryColumns( catalog, snapshot ) ) );
             }
-            List<Column> columns = state.columns().stream().map( column -> new Column(
+            List<Column> columns = state.sourceColumns().stream().map( column -> new Column(
                     column.id, column.name, column.position,
                     AlgDataTypeFactory.DEFAULT.createTypeWithNullability( column.getAlgDataType( AlgDataTypeFactory.DEFAULT ), true ).getFullTypeString(),
                     column.nullable,
@@ -287,13 +362,13 @@ public final class MappingModel {
                     state.mapping().kind(), state.mapping().sourceEntityId(), state.mapping().targetEntityId(), state.mapping().sourceModel(), state.mapping().targetModel(),
                     state.mapping().rules().stream().map( Rule::from ).toList(), Validation.current(),
                     RuleRepository.definitions().stream().filter( definition -> RelColumnMappingRule.class.isAssignableFrom( definition.ruleClass() ) )
-                            .map( definition -> new RuleOption( definition.id(), definition.label() ) ).toList(),
+                            .map( RuleOption::from ).toList(),
                     state.removable(), state.removalBlockedReason(),
                     state.fixedTargetEntityId() == null, state.fixedTargetEntityId(),
                     state.targetColumns().stream().map( column -> new Column(
                             column.id, column.name, column.position, AlgDataTypeFactory.DEFAULT.createTypeWithNullability( column.getAlgDataType( AlgDataTypeFactory.DEFAULT ), true ).getFullTypeString(),
                             column.nullable, List.of(), true, column.type, List.of(), column.length, column.scale ) ).toList(),
-                    typeParameters, state.mapping().excludedColumnRules() );
+                    typeParameters, state.mapping().excludedColumnRules(), state.constants().stream().map( ConstantColumn::from ).toList() );
         }
 
     }
@@ -310,21 +385,23 @@ public final class MappingModel {
                                   DataModel sourceModel, DataModel targetModel, MappingKind kind, List<PhysicalSource> physicalSources,
                                   List<Rule> rules, String revision, boolean editable, String readOnlyReason,
                                   boolean removable, String removalBlockedReason, Long fixedTargetEntityId, Validation validation,
-                                  DocumentMappingUpdate.Rules documentRules, List<PolyType> targetTypeOptions, Map<String, TypeParameters> typeParameters,
+                                  DocumentRules documentRules, List<PolyType> targetTypeOptions, Map<String, TypeParameters> typeParameters,
                                   List<RuleOption> availableRules ) {
 
         public static DocumentDetail from( DocumentMappingState state ) {
             var p = state.physical();
+            var definitions = RuleRepository.definitions().stream()
+                    .filter( definition -> DocumentFieldMappingRule.class.isAssignableFrom( definition.ruleClass() ) ).toList();
+            var targetTypes = definitions.stream().flatMap( definition -> definition.supportedTargetTypes().stream() ).distinct().toList();
             return new DocumentDetail( state.mapping().id(), state.adapter().id, state.adapter().uniqueName, state.mapping().name(),
                     state.namespace().id, state.namespace().name, state.namespace().caseSensitive, state.collection().name,
                     state.mapping().targetEntityId(), p.allocationId, DataModel.DOCUMENT, DataModel.DOCUMENT, state.mapping().kind(),
                     List.of( new PhysicalSource( p.allocationId, p.id, p.namespaceName, p.name ) ),
                     state.mapping().rules().stream().map( Rule::from ).toList(), state.revision(), state.editable(), state.readOnlyReason(),
                     state.removable(), state.removalBlockedReason(), state.fixedTargetEntityId(), Validation.current(),
-                    DocumentMappingUpdate.Rules.from( state.mapping() ), DocumentMappingRulesValidator.TARGET_TYPES,
-                    DocumentMappingRulesValidator.TARGET_TYPES.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( Enum::name, TypeParameters::from ) ),
-                    RuleRepository.definitions().stream().filter( definition -> DocumentFieldMappingRule.class.isAssignableFrom( definition.ruleClass() ) )
-                            .map( definition -> new RuleOption( definition.id(), definition.label() ) ).toList() );
+                    DocumentRules.from( DocumentMappingUpdate.Rules.from( state.mapping() ) ), targetTypes,
+                    targetTypes.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( Enum::name, TypeParameters::from ) ),
+                    definitions.stream().map( RuleOption::from ).toList() );
         }
 
     }

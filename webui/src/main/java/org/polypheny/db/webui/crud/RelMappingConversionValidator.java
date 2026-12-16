@@ -38,7 +38,10 @@ import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.webui.models.mapping.MappingModel;
 
-
+/**
+ * Validate existing source data against the conversion requested by the UI.
+ * For example: if UI requests convert VARCHAR to INTEGER it reports that "abc" cannot be converted.
+ */
 final class RelMappingConversionValidator {
 
     static final int SAMPLE_SIZE = 10;

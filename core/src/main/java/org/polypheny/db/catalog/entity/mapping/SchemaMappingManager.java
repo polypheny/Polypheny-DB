@@ -48,6 +48,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalView;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
@@ -65,6 +66,7 @@ import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.catalog.snapshot.MappingSnapshot;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.ddl.RelMappingUpdate.ColumnName;
+import org.polypheny.db.ddl.RelMappingUpdate.ConstantColumn;
 import org.polypheny.db.util.Pair;
 
 /**
@@ -243,7 +245,10 @@ public final class SchemaMappingManager {
                 .filter( RelColumnMappingRule.class::isInstance ).map( RelColumnMappingRule.class::cast )
                 .collect( Collectors.toMap( RelColumnMappingRule::targetLogicalColumnId, rule -> rule ) );
         Map<Long, String> excluded = new HashMap<>( mapping.excludedColumnRules() );
-        Set<Long> retained = new HashSet<>();
+        // Initialize retained with the target column IDs of existing constant rules
+        // This function processes source-column updates. Constants are handled separately and do not appear in that update list.
+        Set<Long> retained = mapping.rules().stream().filter( RelConstantColumnMappingRule.class::isInstance )
+                .map( RelConstantColumnMappingRule.class::cast ).map( RelConstantColumnMappingRule::targetLogicalColumnId ).collect( Collectors.toCollection( HashSet::new ) );
         List<ColumnName> toRebuild = new ArrayList<>();
         for ( ColumnName update : updates ) {
             long columnId = update.logicalColumnId();
@@ -324,7 +329,8 @@ public final class SchemaMappingManager {
 
 
     public static boolean requiresExplicitSourceAllocation( List<MappingRule> rules, Map<Long, LogicalColumn> targets, Stream<PhysicalColumn> sources ) {
-        return SchemaMapping.hasRule( rules, RelConvertColumnMappingRule.class ) || sources.anyMatch( source -> {
+        // Return true when the mapping contains a RelConstantColumnMappingRule
+        return SchemaMapping.hasRule( rules, RelConvertColumnMappingRule.class ) || SchemaMapping.hasRule( rules, RelConstantColumnMappingRule.class ) || sources.anyMatch( source -> {
             LogicalColumn target = targets.get( source.id );
             return target != null && target.nullable != source.nullable;
         } );
@@ -332,7 +338,8 @@ public final class SchemaMappingManager {
 
 
     public static boolean preservesTargetSchemaOnRefresh( SchemaMapping mapping ) {
-        return mapping.sourceAllocationId() != null || mapping.hasRule( RelConvertColumnMappingRule.class );
+        // Return true when the mapping contains a constant rule
+        return mapping.sourceAllocationId() != null || mapping.hasRule( RelConvertColumnMappingRule.class ) || mapping.hasRule( RelConstantColumnMappingRule.class );
     }
 
 
@@ -340,7 +347,8 @@ public final class SchemaMappingManager {
         if ( mapping.sourceModel() != DataModel.RELATIONAL || mapping.targetModel() != DataModel.RELATIONAL ) {
             return false;
         }
-        if ( mapping.hasRule( RelConvertColumnMappingRule.class ) ) {
+        // Recognize constant rules as column transformations, alongside conversion rules
+        if ( mapping.hasRule( RelConvertColumnMappingRule.class ) || mapping.hasRule( RelConstantColumnMappingRule.class ) ) {
             return true;
         }
         if ( mapping.sourceAllocationId() == null ) {
@@ -369,6 +377,10 @@ public final class SchemaMappingManager {
             Map<Long, PhysicalColumn> previousColumns, Map<String, ExportedColumn> exportedByName,
             BiPredicate<LogicalColumn, ExportedColumn> matchesSourceType ) {
         for ( MappingRule rule : mapping.rules() ) {
+            // Skip constant rules
+            if ( rule instanceof RelConstantColumnMappingRule ) {
+                continue;
+            }
             if ( !(rule instanceof RelColumnMappingRule columnRule) ) {
                 throw MappingError.Unsupported.refreshRule( mapping.name() );
             }
@@ -599,6 +611,19 @@ public final class SchemaMappingManager {
                 if ( logicalColumn == null ) {
                     throw MappingError.Missing.logicalColumn( mapping.id(), columnId );
                 }
+                // Add validation specifically for constant rules
+                if ( columnRule instanceof RelConstantColumnMappingRule constant ) {
+                    if ( constant.value() == null ) {
+                        throw MappingError.Validation.fields( Map.of( "constants." + columnId + ".value", "Specify a constant value, including null if intended." ) );
+                    }
+                    var configured = ConstantColumn.from( constant, logicalColumn );
+                    configured.validatedValue( "constants." + columnId );
+                    if ( logicalColumn.type != configured.type() || !Objects.equals( logicalColumn.length, configured.precision() )
+                            || !Objects.equals( logicalColumn.scale, configured.scale() ) || logicalColumn.collectionsType != null
+                            || logicalColumn.nullable != constant.value().isNull() ) {
+                        throw MappingError.Validation.fields( Map.of( "constants." + columnId, "The constant must match its target column's type and nullability." ) );
+                    }
+                }
                 mappedColumns.put( columnId, columnRule );
                 if ( !mappedPositions.add( logicalColumn.position ) ) {
                     throw MappingError.Duplicate.logicalPosition( mapping.id(), logicalColumn.position );
@@ -702,7 +727,10 @@ public final class SchemaMappingManager {
             if ( logicalColumn == null ) {
                 throw MappingError.Missing.logicalColumn( mapping.id(), columnId );
             }
-            validatePhysicalColumn( mapping, logicalColumn, columnRules.get( columnId ), allocation, adapter, tableColumns.get( columnId ) );
+            // Skip validatePhysicalColumn() for columns governed by constant rules
+            if ( !(columnRules.get( columnId ) instanceof RelConstantColumnMappingRule) ) {
+                validatePhysicalColumn( mapping, logicalColumn, columnRules.get( columnId ), allocation, adapter, tableColumns.get( columnId ) );
+            }
             allocatedColumns.add( columnId );
         }
         return allocatedColumns;

@@ -36,7 +36,11 @@ public record DocumentConvertFieldMappingRule( @JsonProperty List<String> source
                                             @JsonProperty boolean errorAsDefault ) implements DocumentFieldMappingRule {
 
     public static final RuleDefinition<DocumentConvertFieldMappingRule> DEFINITION =
-            new RuleDefinition<>( "DOCUMENT_CONVERT_FIELD", "Convert", DocumentConvertFieldMappingRule.class );
+            new RuleDefinition<>( "DOCUMENT_CONVERT_FIELD", "Convert", DocumentConvertFieldMappingRule.class,
+                    List.of( PolyType.BOOLEAN, PolyType.INTEGER, PolyType.BIGINT, PolyType.DECIMAL,
+                            PolyType.DOUBLE, PolyType.VARCHAR, PolyType.DATE, PolyType.TIME, PolyType.TIMESTAMP ),
+                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
+                    List.of() );
 
 
     public DocumentConvertFieldMappingRule {

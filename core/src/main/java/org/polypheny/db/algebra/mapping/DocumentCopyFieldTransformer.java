@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.type.ScalarConversions;
+import org.polypheny.db.type.entity.PolyBoolean;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
@@ -43,7 +44,7 @@ public final class DocumentCopyFieldTransformer implements DocumentFieldMappingT
      */
     @Override
     public DocumentFieldMappingTransformationResult transform( DocumentCopyFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
-        return new DocumentFieldMappingTransformationResult( expressionBuilder.copy( rule ), rule.targetPath(), List.of( rule.sourcePath() ) );
+        return new DocumentFieldMappingTransformationResult( expressionBuilder.copy( rule ), rule.targetPath(), List.of() );
     }
 
 
@@ -51,6 +52,30 @@ public final class DocumentCopyFieldTransformer implements DocumentFieldMappingT
     // a one-element list preserves null and any document/array value.
     public static PolyList<PolyValue> copy( PolyValue source, PolyList<PolyString> path, PolyList<PolyValue> defaultValue ) {
         return read( source, path, 0, defaultValue );
+    }
+
+
+    public static PolyList<PolyValue> copy( PolyValue source, PolyList<PolyString> path, List<PolyValue> defaultValue ) {
+        return copy( source, path, PolyList.copyOf( defaultValue ) );
+    }
+
+
+    public static PolyList<PolyValue> copy( PolyValue source, PolyList<PolyString> path, PolyList<PolyValue> defaultValue, PolyBoolean skipMissingArrays ) {
+        var value = copy( source, path, defaultValue );
+        int depth = (int) path.stream().filter( segment -> segment.value.equals( "*" ) ).count();
+        return skipMissingArrays.value && value.size() == 1 && onlyMissing( value.get( 0 ), depth ) ? PolyList.of() : value;
+    }
+
+
+    private static boolean onlyMissing( PolyValue value, int depth ) {
+        if ( ScalarConversions.isNull( value ) ) {
+            return false;
+        }
+        if ( depth == 0 ) {
+            return value.isDocument() && value.asDocument().isUnset;
+        }
+        return value.isList() && !value.asList().isEmpty()
+                && value.asList().stream().allMatch( element -> onlyMissing( (PolyValue) element, depth - 1 ) );
     }
 
 

@@ -44,7 +44,7 @@ public final class DocumentConvertFieldTransformer implements DocumentFieldMappi
 
     @Override
     public DocumentFieldMappingTransformationResult transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
-        return new DocumentFieldMappingTransformationResult( expressionBuilder.convert( rule ), rule.targetPath(), List.of( rule.sourcePath() ) );
+        return new DocumentFieldMappingTransformationResult( expressionBuilder.convert( rule ), rule.targetPath(), List.of() );
     }
 
 
