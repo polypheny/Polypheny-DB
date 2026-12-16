@@ -31,6 +31,7 @@ import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.NotImplementedException;
 import org.jetbrains.annotations.Nullable;
@@ -680,8 +681,11 @@ public class ConstraintEnforceAttacher {
                         .toList();
                 Statement statement = transaction.createStatement();
                 QueryProcessor processor = statement.getQueryProcessor();
-                List<EnforcementInformation> infos = getConstraintAlg(
-                        new TreeSet<>( tables ), statement, EnforcementTime.ON_QUERY, checkUnique.getAsBoolean(), checkForeignKeys.getAsBoolean() );
+                // Existing data has to satisfy every constraint that is being switched on, including those
+                // that are normally only checked on commit (e.g. foreign keys), so collect all enforcement times.
+                List<EnforcementInformation> infos = Stream.of( EnforcementTime.values() )
+                        .flatMap( time -> getConstraintAlg( new TreeSet<>( tables ), statement, time, checkUnique.getAsBoolean(), checkForeignKeys.getAsBoolean() ).stream() )
+                        .toList();
                 List<PolyImplementation> results = infos.stream()
                         .map( info -> processor.prepareQuery( AlgRoot.of( info.control(), Kind.SELECT ), false ) )
                         .toList();
