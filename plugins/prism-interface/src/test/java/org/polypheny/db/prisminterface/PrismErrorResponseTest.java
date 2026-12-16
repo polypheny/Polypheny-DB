@@ -25,6 +25,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import org.apache.commons.lang3.NotImplementedException;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.exceptions.ConstraintViolationException;
 import org.polypheny.db.iface.AuthenticationException;
@@ -32,12 +33,22 @@ import org.polypheny.db.languages.NodeParseException;
 import org.polypheny.db.languages.ParserPos;
 import org.polypheny.db.runtime.SqlStateException;
 import org.polypheny.db.util.DeadlockException;
+import org.polypheny.db.util.PolyphenyHomeDirManager;
+import org.polypheny.db.util.RunMode;
 import org.polypheny.db.util.Static;
 import org.polypheny.prism.ErrorDetails;
 import org.polypheny.prism.ErrorResponse;
 import org.polypheny.prism.Response;
 
 class PrismErrorResponseTest {
+
+    @BeforeAll
+    static void initHomeDirectory() {
+        // Building a resource exception reads RuntimeConfig, which needs the home directory mode.
+        // Set it so this class also passes when it runs first in a fresh test worker.
+        PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+    }
+
 
     @Test
     void explicitPrismStateAndCode() {
