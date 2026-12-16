@@ -36,6 +36,7 @@ dependencies {
     testImplementation project(path: ':dbms', configuration: 'test')
     testImplementation project(path: ':core', configuration: 'tests')
     testImplementation project(path: ':core')
+    testImplementation group: "org.mockito", name: "mockito-core", version: mockito_core_version  // MIT
     testImplementation project(path: ':dbms')
     testImplementation(group: "org.polypheny", name: "polypheny-jdbc-driver", version: polypheny_jdbc_driver_version) {
         exclude(group: "com.fasterxml.jackson.core")

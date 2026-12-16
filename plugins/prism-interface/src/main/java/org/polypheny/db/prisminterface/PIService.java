@@ -30,6 +30,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.iface.AuthenticationException;
+import org.polypheny.db.transaction.TransactionException;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.nodes.Node;
 import org.polypheny.db.prisminterface.statementProcessing.StatementProcessor;
@@ -117,6 +118,7 @@ class PIService {
 
     private final long connectionId;
     private final ClientManager clientManager;
+    static final String UNEXPECTED_CONNECTION_FAILURE = "Connection request failed";
     private final Transport con;
     private final PIRequestReader reader;
     private String uuid = null;
@@ -166,13 +168,33 @@ class PIService {
             r = connect( firstReq.getConnectionRequest(), new ResponseMaker<>( firstReq, "connection_response" ) );
             success = true;
         } catch ( Throwable e ) {
-            if ( Catalog.mode == RunMode.BENCHMARK ) {
+            if ( Catalog.mode == RunMode.BENCHMARK || !isExpectedConnectionFailure( e ) ) {
                 log.error( "Request failed: ", e );
             }
-            r = createErrorResponse( firstReq.getId(), e );
+            r = createConnectionErrorResponse( firstReq.getId(), e );
         }
         sendOneMessage( r );
         return success;
+    }
+
+
+    /**
+     * Builds the reply to a failed connection request. The client has not authenticated yet, so only the failures
+     * the handshake raises on purpose (authentication, transaction setup and protocol errors) keep their message.
+     * Any other failure is answered with a neutral {@code XX000} message, and its details stay in the server log.
+     */
+    static Response createConnectionErrorResponse( long id, Throwable failure ) {
+        if ( isExpectedConnectionFailure( failure ) ) {
+            return createErrorResponse( id, failure );
+        }
+        return createErrorResponse( id, new PIServiceException( UNEXPECTED_CONNECTION_FAILURE, "XX000" ) );
+    }
+
+
+    private static boolean isExpectedConnectionFailure( Throwable failure ) {
+        return failure instanceof AuthenticationException
+                || failure instanceof TransactionException
+                || failure instanceof PIServiceException;
     }
 
 
