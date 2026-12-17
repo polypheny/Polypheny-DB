@@ -48,6 +48,8 @@ import org.polypheny.db.catalog.logistic.Pattern;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.ddl.DdlManager;
+import org.polypheny.db.ddl.DocumentMappingUpdate;
+import org.polypheny.db.ddl.RelMappingUpdate;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.webui.Crud;
 import org.polypheny.db.webui.models.mapping.MappingModel;
@@ -398,6 +400,78 @@ public class MappingCrud {
                 }
             }
         } );
+    }
+
+
+    public void previewCreateRelMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelCreateRequest.class );
+            var catalog = Catalog.getInstance();
+            RelMappingState state;
+            RelMappingUpdate update;
+            synchronized ( catalog ) {
+                state = RelMappingState.draft( catalog, request.adapterId(), request.targetEntityId(), request.existingTargetEntityId(), request.sourceAllocationId() );
+                update = state.validate( request.toCommand(), catalog.getSnapshot() );
+            }
+            return preview( transaction -> MappingPreview.relational( state, update, transaction.createStatement() ) );
+        } );
+    }
+
+
+    public void previewRelMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelUpdateRequest.class );
+            var catalog = Catalog.getInstance();
+            RelMappingState state;
+            RelMappingUpdate update;
+            synchronized ( catalog ) {
+                state = RelMappingState.load( catalog, request.adapterId(), request.mappingId() );
+                update = state.validate( request.toCommand(), catalog.getSnapshot() );
+            }
+            return preview( transaction -> MappingPreview.relational( state, update, transaction.createStatement() ) );
+        } );
+    }
+
+
+    public void previewCreateDocumentMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, DocumentCreateRequest.class );
+            var catalog = Catalog.getInstance();
+            DocumentMappingState state;
+            DocumentMappingUpdate update;
+            synchronized ( catalog ) {
+                state = DocumentMappingState.draft( catalog, request.adapterId(), request.sourceEntityId(), request.sourceAllocationId(), request.existingTargetEntityId() );
+                update = state.validate( request.toCommand(), catalog.getSnapshot() );
+            }
+            return preview( transaction -> MappingPreview.document( state, update, transaction.createStatement() ) );
+        } );
+    }
+
+
+    public void previewDocumentMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, DocumentUpdateRequest.class );
+            var catalog = Catalog.getInstance();
+            DocumentMappingState state;
+            DocumentMappingUpdate update;
+            synchronized ( catalog ) {
+                state = DocumentMappingState.load( catalog, request.mappingId() );
+                update = state.validate( request.toCommand(), catalog.getSnapshot() );
+            }
+            return preview( transaction -> MappingPreview.document( state, update, transaction.createStatement() ) );
+        } );
+    }
+
+
+    private <T> T preview( Function<Transaction, T> action ) {
+        var transaction = crud.getTransaction();
+        try {
+            return action.apply( transaction );
+        } finally {
+            if ( transaction.isActive() ) {
+                transaction.rollback( "Mapping preview finished" );
+            }
+        }
     }
 
 

@@ -239,7 +239,27 @@ public final class SchemaMappingManager {
     }
 
 
+    /**
+     * Calls overload to build the updated mapping from supplied metadata,
+     * then resolves the source allocation if necessary.
+     * Save calls this method.
+     */
     public static SchemaMapping updateColumnRules( Catalog catalog, SchemaMapping mapping, List<ColumnName> updates,
+            Map<Long, LogicalColumn> targetColumns, List<PhysicalTable> physicalTables ) {
+        var updated = updateColumnRules( mapping, updates, targetColumns, physicalTables );
+        if ( updated.sourceAllocationId() == null
+                && requiresExplicitSourceAllocation( updated.rules(), targetColumns, physicalTables.stream().flatMap( table -> table.columns.stream() ) ) ) {
+            return withRules( updated, updated.rules(), sourceAllocations( catalog, mapping ).get( 0 ).id, updated.excludedColumnRules() );
+        }
+        return updated;
+    }
+
+
+    /**
+     * Builds the updated mapping entirely from supplied metadata.
+     * Preview calls this method.
+     */
+    public static SchemaMapping updateColumnRules( SchemaMapping mapping, List<ColumnName> updates,
             Map<Long, LogicalColumn> targetColumns, List<PhysicalTable> physicalTables ) {
         Map<Long, RelColumnMappingRule> previousRules = mapping.rules().stream()
                 .filter( RelColumnMappingRule.class::isInstance ).map( RelColumnMappingRule.class::cast )
@@ -274,11 +294,7 @@ public final class SchemaMappingManager {
             rules.add( restoredColumnRule( targetColumns.get( update.logicalColumnId() ), physicalTables, ruleType ) );
         }
 
-        Long allocationId = mapping.sourceAllocationId();
-        if ( allocationId == null && requiresExplicitSourceAllocation( rules, targetColumns, physicalTables.stream().flatMap( table -> table.columns.stream() ) ) ) {
-            allocationId = sourceAllocations( catalog, mapping ).get( 0 ).id;
-        }
-        return withRules( mapping, rules, allocationId, excluded );
+        return withRules( mapping, rules, mapping.sourceAllocationId(), excluded );
     }
 
 

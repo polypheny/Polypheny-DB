@@ -108,6 +108,254 @@ class DocumentMappingIntegrationTest {
 
 
     @Test
+    void previewsUnsavedDocumentRulesWithBoundedResultsAndExecutionErrors( @TempDir Path directory ) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        String adapter = "previewjson" + suffix;
+        Path file = directory.resolve( "customers.json" );
+        String contents = java.util.stream.IntStream.rangeClosed( 1, 105 )
+                .mapToObj( i -> "{\"name\":\"Ada" + i + "\",\"amount\":\"" + i + "\",\"items\":[{\"v\":1},{\"v\":2}]}" )
+                .collect( java.util.stream.Collectors.joining( ",", "[", "]" ) );
+        Files.writeString( file, contents );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", file.toString(), "url", file.toUri().toString() ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'JSON' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            var namespace = Catalog.snapshot().getNamespace( adapter ).orElseThrow();
+            var source = Catalog.snapshot().doc().getCollection( namespace.id, "customers" ).orElseThrow();
+            long adapterId = Catalog.snapshot().getAdapter( adapter ).orElseThrow().id;
+            var draft = post( "/getDocumentMappingDraft", Map.of( "adapterId", adapterId, "sourceEntityId", source.id ) );
+            var rules = Map.of( "mode", "SELECTED_FIELDS", "fields", List.of(
+                    Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "name" ), "targetPath", List.of( "buyer" ) ),
+                    Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "amount" ), "targetPath", List.of( "total" ), "targetType", "INTEGER" ),
+                    Map.of( "type", "DOCUMENT_CONSTANT", "targetPath", List.of( "origin" ), "value", "CRM" ),
+                    Map.of( "type", "DOCUMENT_UNWIND_FIELD", "sourcePath", List.of( "items" ), "targetPath", List.of( "product" ) ) ) );
+            int mappingsBefore = Catalog.snapshot().mappings().getMappings().size();
+            var body = new java.util.LinkedHashMap<String, Object>();
+            body.put( "adapterId", adapterId );
+            body.put( "sourceEntityId", source.id );
+            body.put( "sourceAllocationId", draft.path( "sourceAllocationId" ).asLong() );
+            body.put( "expectedRevision", draft.path( "revision" ).asText() );
+            body.put( "mappingName", "Preview " + suffix );
+            body.put( "logicalCollectionName", "preview_customers" );
+            body.put( "targetNamespaceId", namespace.id );
+            body.put( "documentRules", rules );
+            var preview = post( "/previewCreateDocumentMapping", body );
+            assertEquals( 100, preview.path( "data" ).size() );
+            var first = HttpServer.mapper.readTree( preview.path( "data" ).get( 0 ).asText() );
+            assertEquals( "Ada1", first.path( "buyer" ).asText() );
+            assertEquals( 1, first.path( "total" ).asInt() );
+            assertEquals( "CRM", first.path( "origin" ).asText() );
+            assertEquals( 1, first.path( "product" ).path( "v" ).asInt() );
+            assertEquals( mappingsBefore, Catalog.snapshot().mappings().getMappings().size() );
+            assertTrue( Catalog.snapshot().doc().getCollection( namespace.id, "preview_customers" ).isEmpty() );
+
+            var savedMapping = Catalog.snapshot().mappings().getMappingsForLogicalEntity( source.id ).get( 0 );
+            var saved = post( "/getMapping", Map.of( "mappingId", savedMapping.id() ) );
+            body.remove( "sourceEntityId" );
+            body.remove( "sourceAllocationId" );
+            body.put( "mappingId", savedMapping.id() );
+            body.put( "expectedRevision", saved.path( "revision" ).asText() );
+            assertEquals( preview.path( "data" ), post( "/previewDocumentMapping", body ).path( "data" ) );
+            assertEquals( saved, post( "/getMapping", Map.of( "mappingId", savedMapping.id() ) ) );
+
+            body.put( "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", List.of(
+                    Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "name" ), "targetPath", List.of( "total" ), "targetType", "INTEGER" ) ) ) );
+            var failure = request( "/previewDocumentMapping", body );
+            assertTrue( failure.getStatus() >= 400, failure.getBody() );
+            assertTrue( failure.getBody().contains( "column 'name'" ), failure.getBody() );
+            assertEquals( saved, post( "/getMapping", Map.of( "mappingId", savedMapping.id() ) ) );
+            assertEquals( contents, Files.readString( file ) );
+
+            String otherAdapter = "previewjsonother" + suffix;
+            Path otherFile = directory.resolve( "other.json" );
+            Files.writeString( otherFile, "[{\"name\":\"Only this source\"}]" );
+            try {
+                String otherSettings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", otherFile.toString(), "url", otherFile.toUri().toString() ) );
+                execute( "ALTER ADAPTERS ADD \"" + otherAdapter + "\" USING 'JSON' AS 'Source' WITH '" + otherSettings.replace( "'", "''" ) + "'" );
+                long otherAdapterId = Catalog.snapshot().getAdapter( otherAdapter ).orElseThrow().id;
+                var otherSource = Catalog.snapshot().doc().getCollection( Catalog.snapshot().getNamespace( otherAdapter ).orElseThrow().id, "other" ).orElseThrow();
+                var sharedDraft = post( "/getDocumentMappingDraft", Map.of( "adapterId", otherAdapterId,
+                        "sourceEntityId", otherSource.id, "existingTargetEntityId", source.id ) );
+                var sharedBody = Map.of( "adapterId", otherAdapterId, "sourceEntityId", otherSource.id, "existingTargetEntityId", source.id,
+                        "expectedRevision", sharedDraft.path( "revision" ).asText(), "mappingName", "Shared preview " + suffix,
+                        "logicalCollectionName", source.name, "targetNamespaceId", namespace.id );
+                var onlyCurrent = post( "/previewCreateDocumentMapping", sharedBody );
+                assertEquals( 1, onlyCurrent.path( "data" ).size() );
+                assertEquals( "Only this source", HttpServer.mapper.readTree( onlyCurrent.at( "/data/0" ).asText() ).path( "name" ).asText() );
+                var shared = post( "/createDocumentMapping", sharedBody );
+                var savedPreview = post( "/previewDocumentMapping", Map.of( "adapterId", otherAdapterId, "mappingId", shared.path( "mappingId" ).asLong(),
+                        "expectedRevision", shared.path( "revision" ).asText(), "mappingName", shared.path( "mappingName" ).asText(),
+                        "logicalCollectionName", source.name, "targetNamespaceId", namespace.id ) );
+                assertEquals( onlyCurrent.path( "data" ), savedPreview.path( "data" ) );
+            } finally {
+                if ( Catalog.snapshot().getAdapter( otherAdapter ).isPresent() ) {
+                    execute( "ALTER ADAPTERS DROP \"" + otherAdapter + "\"" );
+                }
+            }
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
+    void previewsRelationalDraftsAndOnlyTheCurrentMappingOfASharedTarget( @TempDir Path directory ) throws Exception {
+        String suffix = UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        String adapter = "previewcsv" + suffix;
+        String sourceName = "previewfile" + suffix;
+        String secondName = "previewother" + suffix;
+        String contents = "id:long,amount:string\n" + java.util.stream.IntStream.rangeClosed( 1, 105 )
+                .mapToObj( i -> i + "," + i + "\n" ).collect( java.util.stream.Collectors.joining() );
+        Files.writeString( directory.resolve( sourceName + ".csv" ), contents );
+        Files.writeString( directory.resolve( secondName + ".csv" ), "id:long,amount:string\n9001,invalid\n9002,2\n" );
+        try {
+            String settings = HttpServer.mapper.writeValueAsString( Map.of( "method", "link", "directoryName", directory.toString(),
+                    "directory", directory.toString(), "maxStringLength", "40" ) );
+            execute( "ALTER ADAPTERS ADD \"" + adapter + "\" USING 'CSV' AS 'Source' WITH '" + settings.replace( "'", "''" ) + "'" );
+            var snapshot = Catalog.snapshot();
+            long adapterId = snapshot.getAdapter( adapter ).orElseThrow().id;
+            var source = snapshot.rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, sourceName ).orElseThrow();
+            var second = snapshot.rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, secondName ).orElseThrow();
+            var draft = post( "/getRelMappingDraft", Map.of( "adapterId", adapterId, "targetEntityId", source.id ) );
+            var columns = new java.util.ArrayList<Map<String, Object>>();
+            for ( var column : draft.path( "columns" ) ) {
+                var field = new java.util.LinkedHashMap<String, Object>();
+                field.put( "logicalColumnId", column.path( "logicalColumnId" ).asLong() );
+                boolean amount = column.path( "logicalName" ).asText().equals( "amount" );
+                field.put( "logicalName", amount ? "total" : "id" );
+                field.put( "included", amount );
+                if ( amount ) {
+                    field.put( "targetType", "INTEGER" );
+                    field.put( "ruleType", "REL_CONVERT_COLUMN" );
+                }
+                columns.add( field );
+            }
+            var body = new java.util.LinkedHashMap<String, Object>();
+            body.put( "adapterId", adapterId );
+            body.put( "targetEntityId", source.id );
+            body.put( "expectedRevision", draft.path( "revision" ).asText() );
+            body.put( "mappingName", "Preview " + suffix );
+            body.put( "logicalTableName", "preview_" + suffix );
+            body.put( "targetNamespaceId", draft.path( "namespaceId" ).asLong() );
+            body.put( "columns", columns );
+            body.put( "constants", List.of( Map.of( "logicalName", "origin", "value", "CRM" ) ) );
+            int mappingsBefore = Catalog.snapshot().mappings().getMappings().size();
+            var preview = post( "/previewCreateRelMapping", body );
+            assertEquals( 100, preview.path( "data" ).size() );
+            assertEquals( "total", preview.at( "/header/0/name" ).asText() );
+            assertEquals( "INTEGER", preview.at( "/header/0/dataType" ).asText() );
+            assertEquals( "1", preview.at( "/data/0/0" ).asText() );
+            assertEquals( "CRM", preview.at( "/data/0/1" ).asText() );
+            assertEquals( mappingsBefore, Catalog.snapshot().mappings().getMappings().size() );
+            assertTrue( Catalog.snapshot().rel().getTable( source.namespaceId, "preview_" + suffix ).isEmpty() );
+
+            var created = post( "/createRelMapping", body );
+            var savedColumns = new java.util.ArrayList<Map<String, Object>>();
+            for ( var column : created.path( "columns" ) ) {
+                savedColumns.add( Map.of( "logicalColumnId", column.path( "logicalColumnId" ).asLong(),
+                        "logicalName", column.path( "logicalName" ).asText(), "included", column.path( "included" ).asBoolean() ) );
+            }
+            var savedBody = new java.util.LinkedHashMap<String, Object>();
+            savedBody.put( "adapterId", adapterId );
+            savedBody.put( "mappingId", created.path( "mappingId" ).asLong() );
+            savedBody.put( "expectedRevision", created.path( "revision" ).asText() );
+            savedBody.put( "mappingName", created.path( "mappingName" ).asText() );
+            savedBody.put( "logicalTableName", created.path( "logicalTableName" ).asText() );
+            savedBody.put( "targetNamespaceId", created.path( "namespaceId" ).asLong() );
+            savedBody.put( "columns", savedColumns );
+            assertEquals( preview.path( "data" ), post( "/previewRelMapping", savedBody ).path( "data" ) );
+
+            var copyColumns = new java.util.ArrayList<Map<String, Object>>();
+            for ( var column : created.path( "columns" ) ) {
+                var field = new java.util.LinkedHashMap<String, Object>();
+                field.put( "logicalColumnId", column.path( "logicalColumnId" ).asLong() );
+                field.put( "logicalName", column.path( "included" ).asBoolean() ? "copied_amount" : column.path( "logicalName" ).asText() );
+                field.put( "included", column.path( "included" ).asBoolean() );
+                if ( column.path( "included" ).asBoolean() ) {
+                    field.put( "targetType", "VARCHAR" );
+                    field.put( "targetPrecision", 40 );
+                    field.put( "ruleType", "REL_COPY_COLUMN" );
+                }
+                copyColumns.add( field );
+            }
+            savedBody.put( "columns", copyColumns );
+            savedBody.put( "logicalTableName", "edited_" + suffix );
+            savedBody.put( "mappingName", "Edited preview " + suffix );
+            savedBody.put( "constants", List.of( Map.of( "logicalColumnId", created.at( "/constants/0/logicalColumnId" ).asLong(),
+                    "logicalName", "source_origin", "value", false ), Map.of( "logicalName", "batch", "value", 42 ) ) );
+            var copyPreview = post( "/previewRelMapping", savedBody );
+            assertEquals( "copied_amount", copyPreview.at( "/header/0/name" ).asText() );
+            assertEquals( "VARCHAR", copyPreview.at( "/header/0/dataType" ).asText() );
+            assertEquals( "false", copyPreview.at( "/data/0/1" ).asText() );
+            assertEquals( "42", copyPreview.at( "/data/0/2" ).asText() );
+            assertEquals( created, post( "/getMapping", Map.of( "mappingId", created.path( "mappingId" ).asLong() ) ) );
+            assertTrue( Catalog.snapshot().rel().getTable( source.namespaceId, "edited_" + suffix ).isEmpty() );
+            var updated = post( "/updateRelMapping", savedBody );
+            savedBody.put( "expectedRevision", updated.path( "revision" ).asText() );
+            savedBody.put( "constants", updated.path( "constants" ) );
+            assertEquals( copyPreview.path( "data" ), post( "/previewRelMapping", savedBody ).path( "data" ) );
+            try ( Connection connection = DriverManager.getConnection( "jdbc:polypheny://localhost:" + jdbcPort + "/?strict=false", "pa", "" );
+                    var statement = connection.createStatement(); var result = statement.executeQuery( "SELECT * FROM public.edited_" + suffix + " LIMIT 100" ) ) {
+                int rows = 0;
+                while ( result.next() ) {
+                    assertEquals( copyPreview.at( "/data/" + rows + "/0" ).asText(), result.getString( 1 ) );
+                    assertFalse( result.getBoolean( 2 ) );
+                    assertEquals( 42, result.getInt( 3 ) );
+                    rows++;
+                }
+                assertEquals( 100, rows );
+            }
+
+            var defaultMapping = Catalog.snapshot().mappings().getMappingsForLogicalEntity( second.id ).get( 0 );
+            var saved = post( "/getMapping", Map.of( "mappingId", defaultMapping.id() ) );
+            body.remove( "targetEntityId" );
+            body.put( "mappingId", defaultMapping.id() );
+            body.put( "expectedRevision", saved.path( "revision" ).asText() );
+            var failingColumns = new java.util.ArrayList<Map<String, Object>>();
+            for ( var column : saved.path( "columns" ) ) {
+                failingColumns.add( Map.of( "logicalColumnId", column.path( "logicalColumnId" ).asLong(),
+                        "logicalName", column.path( "logicalName" ).asText(), "included", true,
+                        "ruleType", "REL_CONVERT_COLUMN", "targetType", column.path( "logicalName" ).asText().equals( "amount" ) ? "INTEGER" : "BIGINT" ) );
+            }
+            body.put( "columns", failingColumns );
+            var failure = request( "/previewRelMapping", body );
+            assertTrue( failure.getStatus() >= 400, failure.getBody() );
+            assertTrue( failure.getBody().contains( "amount" ), failure.getBody() );
+            var message = HttpServer.mapper.readTree( failure.getBody() ).path( "message" ).asText();
+            assertTrue( message.contains( "target '" + Catalog.DEFAULT_NAMESPACE_NAME + "." + secondName + "'" ), message );
+            assertFalse( message.contains( "preview_" + suffix ), message );
+            assertEquals( saved, post( "/getMapping", Map.of( "mappingId", defaultMapping.id() ) ) );
+
+            var sharedDraft = post( "/getRelMappingDraft", Map.of( "adapterId", adapterId, "targetEntityId", second.id, "existingTargetEntityId", source.id ) );
+            var sharedColumns = new java.util.ArrayList<Map<String, Object>>();
+            for ( var column : sharedDraft.path( "columns" ) ) {
+                sharedColumns.add( Map.of( "logicalColumnId", column.path( "logicalColumnId" ).asLong(),
+                        "logicalName", column.path( "logicalName" ).asText(), "included", true ) );
+            }
+            var shared = post( "/createRelMapping", Map.of( "adapterId", adapterId, "targetEntityId", second.id, "existingTargetEntityId", source.id,
+                    "expectedRevision", sharedDraft.path( "revision" ).asText(), "mappingName", "Shared " + suffix,
+                    "logicalTableName", source.name, "targetNamespaceId", source.namespaceId, "columns", sharedColumns ) );
+            var existingColumns = new java.util.ArrayList<Map<String, Object>>();
+            for ( var column : shared.path( "columns" ) ) {
+                existingColumns.add( Map.of( "logicalColumnId", column.path( "logicalColumnId" ).asLong(),
+                        "logicalName", column.path( "logicalName" ).asText(), "included", column.path( "included" ).asBoolean() ) );
+            }
+            var onlyCurrent = post( "/previewRelMapping", Map.of( "adapterId", adapterId, "mappingId", shared.path( "mappingId" ).asLong(),
+                    "expectedRevision", shared.path( "revision" ).asText(), "mappingName", shared.path( "mappingName" ).asText(),
+                    "logicalTableName", source.name, "targetNamespaceId", source.namespaceId, "columns", existingColumns ) );
+            assertEquals( 2, onlyCurrent.path( "data" ).size() );
+            assertEquals( "9001", onlyCurrent.at( "/data/0/0" ).asText() );
+            assertEquals( contents, Files.readString( directory.resolve( sourceName + ".csv" ) ) );
+        } finally {
+            if ( Catalog.snapshot().getAdapter( adapter ).isPresent() ) {
+                execute( "ALTER ADAPTERS DROP \"" + adapter + "\"" );
+            }
+        }
+    }
+
+
+    @Test
     void managesAndQueriesAlternativeJsonCollectionsThroughTheApi( @TempDir Path directory ) throws Exception {
         String suffix = UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
         String adapter = "docjson" + suffix;
