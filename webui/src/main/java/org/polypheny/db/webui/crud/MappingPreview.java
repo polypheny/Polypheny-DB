@@ -25,8 +25,6 @@ import java.util.stream.Collectors;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.algebra.AlgCollations;
 import org.polypheny.db.algebra.AlgNode;
-import org.polypheny.db.algebra.AlgRoot;
-import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
@@ -47,21 +45,21 @@ import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.transaction.Statement;
-import org.polypheny.db.type.entity.PolyValue;
-import org.polypheny.db.webui.models.catalog.FieldDefinition;
+import org.polypheny.db.webui.MappingResultReader;
+import org.polypheny.db.webui.MappingResultReader.RelationalRow;
 import org.polypheny.db.webui.models.catalog.UiColumnDefinition;
 import org.polypheny.db.webui.models.results.DocResult;
 import org.polypheny.db.webui.models.results.RelationalResult;
 
 /**
  * Produces preview results from an unsaved mapping definition.
- * Both relational and document previews use the query planner and execution engine.
+ * Both relational and document previews build temporary mappings and use the shared Show Data readers.
  * The workflow:
  * 1. Builds a physical source scan with the sample limit.
  * 2. Creates a temporary SchemaMapping.
- * 3. Adds LogicalRelMappingTransform or LogicalDocumentMappingTransform to the query plan.
- * 4. Calls prepareQuery(...) to prepare the executable plan.
- * 5. Calls execute(...) and reads the results.
+ * 3. Builds a LogicalRelMappingTransform or LogicalDocumentMappingTransform.
+ * 4. Uses the same model-specific result readers as Show Data.
+ * 5. Reads results, preserving per-cell relational errors and configured document error/default behavior.
  */
 final class MappingPreview {
 
@@ -82,7 +80,7 @@ final class MappingPreview {
                 .orElseThrow( MappingError.Missing::targetNamespace );
         var targets = relationalColumns( state, update );
         var header = targets.stream().map( MappingPreview::header ).toList();
-        List<List<PolyValue>> output = new ArrayList<>();
+        List<RelationalRow> output = new ArrayList<>();
         for ( var physical : state.physicalTables() ) {
             int remaining = SAMPLE_SIZE - output.size();
             if ( remaining == 0 ) {
@@ -95,15 +93,17 @@ final class MappingPreview {
             var scan = adapter.getRelScan( physical.allocationId, builder );
             var sourceSample = builder.push( scan ).limit( 0, remaining ).build();
             var transform = relationalPlan( state, update, physical, sourceSample, targets );
-            var sample = builder.push( transform ).limit( 0, remaining ).build();
-            var implementation = statement.getQueryProcessor().prepareQuery( AlgRoot.of( sample, Kind.SELECT ), true, false );
-            try ( var iterator = implementation.execute( statement, remaining ) ) {
-                output.addAll( iterator.getNextBatch( remaining ) );
+            try ( var reader = MappingResultReader.readRelational( statement, transform, remaining ) ) {
+                for ( var row : reader.readSourceRows( remaining ) ) {
+                    output.add( reader.convert( row, output.size() ) );
+                }
             }
         }
+        var page = MappingResultReader.relationalPage( output, output.size() );
         return RelationalResult.builder().dataModel( DataModel.RELATIONAL )
                 .namespace( namespace.name ).table( update.logicalTableName() ).header( header.toArray( UiColumnDefinition[]::new ) )
-                .data( LanguageCrud.computeResultData( output, header, statement.getTransaction() ).toArray( String[][]::new ) )
+                .data( LanguageCrud.computeResultData( page.rows(), header, statement.getTransaction() ).toArray( String[][]::new ) )
+                .cellErrors( page.errors() )
                 .currentPage( 1 ).highestPage( 1 ).hasMore( false ).affectedTuples( output.size() ).build();
     }
 
@@ -196,15 +196,8 @@ final class MappingPreview {
         var transform = LogicalDocumentMappingTransform.create( sourceSample, mapping, binding );
         // Unwind may expand one input document into many output documents.
         var resultSample = LogicalDocumentSort.create( transform, AlgCollations.EMPTY, List.of(), null, limit );
-        var implementation = statement.getQueryProcessor().prepareQuery( AlgRoot.of( resultSample, Kind.SELECT ), true, false );
-        try ( var iterator = implementation.execute( statement, SAMPLE_SIZE ) ) {
-            var rows = iterator.getNextBatch( SAMPLE_SIZE );
-            return DocResult.builder().dataModel( DataModel.DOCUMENT )
-                    .namespace( namespace.name )
-                    .header( new FieldDefinition[]{ new FieldDefinition( "Document", "DOCUMENT" ) } )
-                    .data( rows.stream().map( row -> row.get( 0 ).toJson() ).toArray( String[]::new ) )
-                    .currentPage( 1 ).highestPage( 1 ).hasMore( false ).affectedTuples( rows.size() ).build();
-        }
+        return MappingResultReader.readDocument( statement, resultSample, SAMPLE_SIZE ).namespace( namespace.name )
+                .currentPage( 1 ).highestPage( 1 ).hasMore( false ).build();
     }
 
 }

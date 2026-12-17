@@ -20,31 +20,21 @@ package org.polypheny.db.webui;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
-import org.polypheny.db.adapter.DataContext;
-import org.polypheny.db.algebra.AlgRoot;
-import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
-import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
 import org.polypheny.db.algebra.mapping.MappingScanBuilder;
-import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.MappingError;
-import org.polypheny.db.catalog.exceptions.MappingExecutionException;
-import org.polypheny.db.rex.RexCall;
-import org.polypheny.db.rex.RexIndexRef;
-import org.polypheny.db.rex.RexLiteral;
-import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.runtime.Like;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.type.ScalarConversions;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.webui.MappingResultReader.RelationalPage;
+import org.polypheny.db.webui.MappingResultReader.RelationalRow;
 import org.polypheny.db.webui.models.SortDirection;
 import org.polypheny.db.webui.models.requests.UIRequest;
 
@@ -52,13 +42,13 @@ import org.polypheny.db.webui.models.requests.UIRequest;
 /**
  * Reads a mapped table for Show Data, evaluating conversions outside the strict query plan.
  */
-final class RelMappedTablePreview {
+final class RelMappedTableShowDataReader {
 
-    private RelMappedTablePreview() {
+    private RelMappedTableShowDataReader() {
     }
 
 
-    static Page read( Statement statement, LogicalTable table, UIRequest request, int pageSize ) {
+    static RelationalPage read( Statement statement, LogicalTable table, UIRequest request, int pageSize ) {
         var transaction = statement.getTransaction();
         statement.getQueryProcessor().lock( transaction );
         var snapshot = transaction.getSnapshot();
@@ -68,25 +58,22 @@ final class RelMappedTablePreview {
         var scans = new MappingScanBuilder( snapshot, () -> AlgBuilder.create( statement, builder.getCluster() ) );
         List<String> fields = allocation.getTupleType().getFieldNames();
         List<Predicate<List<PolyValue>>> filters = filters( fields, request );
-        Comparator<PreviewRow> order = order( fields, request );
+        Comparator<RelationalRow> order = order( fields, request );
         long offset = request.noLimit ? 0 : (long) (Math.max( request.currentPage, 1 ) - 1) * pageSize;
         long end = request.noLimit ? Long.MAX_VALUE : offset + pageSize;
-        List<PreviewRow> selected = new ArrayList<>();
-        PriorityQueue<PreviewRow> sorted = order == null ? null : new PriorityQueue<>( order.reversed() );
+        List<RelationalRow> selected = new ArrayList<>();
+        PriorityQueue<RelationalRow> sorted = order == null ? null : new PriorityQueue<>( order.reversed() );
         long matches = 0;
         for ( LogicalRelMappingTransform branch : scans.mappedRelBranches( allocation ) ) {
-            var projects = MappingTransformRule.REL_INSTANCE.projectFields( branch );
-            // Compile the physical scan alone. Each returned row is still in the input order of these expressions.
-            var scan = statement.getQueryProcessor().prepareQuery( AlgRoot.of( branch.getInput(), Kind.SELECT ), true, false );
-            try ( var iterator = scan.execute( statement, pageSize ) ) {
-                for ( var rows = iterator.getNextBatch(); !rows.isEmpty(); rows = iterator.getNextBatch() ) {
+            try ( var reader = MappingResultReader.readRelational( statement, branch, pageSize ) ) {
+                for ( var rows = reader.readSourceRows(); !rows.isEmpty(); rows = reader.readSourceRows() ) {
                     for ( var row : rows ) {
                         boolean onPage = matches >= offset && matches < end;
                         if ( !onPage && filters.isEmpty() && sorted == null ) {
                             matches++;
                             continue;
                         }
-                        var preview = convertRow( row, projects, statement.getDataContext(), matches );
+                        var preview = reader.convert( row, matches );
                         if ( !filters.stream().allMatch( filter -> filter.test( preview.values() ) ) ) {
                             continue;
                         }
@@ -106,41 +93,7 @@ final class RelMappedTablePreview {
         if ( sorted != null ) {
             selected = sorted.stream().sorted( order ).skip( offset ).toList();
         }
-        Map<Integer, Map<Integer, String>> errors = new HashMap<>();
-        for ( int row = 0; row < selected.size(); row++ ) {
-            if ( !selected.get( row ).errors().isEmpty() ) {
-                errors.put( row, selected.get( row ).errors() );
-            }
-        }
-        return new Page( selected.stream().map( PreviewRow::values ).toList(), errors, matches );
-    }
-
-
-    static PreviewRow convertRow( List<PolyValue> row, List<RexNode> projects, DataContext context, long ordinal ) {
-        List<PolyValue> values = new ArrayList<>( projects.size() );
-        Map<Integer, String> errors = new HashMap<>();
-        for ( var project : projects ) {
-            if ( project instanceof RexIndexRef direct ) {
-                values.add( row.get( direct.getIndex() ) );
-            } else if ( project instanceof RexLiteral literal ) {
-                values.add( literal.getValue( literal.getType() ) );
-            } else if ( project instanceof RexCall call && call.getKind() == Kind.REL_MAPPING_CONVERT ) {
-                var source = (RexIndexRef) call.getOperands().get( 0 );
-                var name = ((RexLiteral) call.getOperands().get( 1 )).getValue().asString();
-                var mappingName = ((RexLiteral) call.getOperands().get( 2 )).getValue().asString().value;
-                var targetTableName = ((RexLiteral) call.getOperands().get( 3 )).getValue().asString().value;
-                var value = row.get( source.getIndex() );
-                try {
-                    values.add( RelConvertColumnTransformer.convert( value, name, mappingName, targetTableName, source.getType(), call.getType(), context ) );
-                } catch ( MappingExecutionException e ) {
-                    errors.put( values.size(), e.getMessage() );
-                    values.add( null );
-                }
-            } else {
-                throw MappingError.Unsupported.previewExpression( project.toString() );
-            }
-        }
-        return new PreviewRow( values, errors, ordinal );
+        return MappingResultReader.relationalPage( selected, matches );
     }
 
 
@@ -175,15 +128,15 @@ final class RelMappedTablePreview {
     }
 
 
-    private static Comparator<PreviewRow> order( List<String> fields, UIRequest request ) {
-        Comparator<PreviewRow> order = null;
+    private static Comparator<RelationalRow> order( List<String> fields, UIRequest request ) {
+        Comparator<RelationalRow> order = null;
         if ( request.sortState != null ) {
             for ( var entry : request.sortState.entrySet() ) {
                 int index = fields.indexOf( entry.getKey() );
                 if ( index < 0 || entry.getValue() == null || !entry.getValue().sorting ) {
                     continue;
                 }
-                Comparator<PreviewRow> field = Comparator.comparing( row -> {
+                Comparator<RelationalRow> field = Comparator.comparing( row -> {
                             var value = row.values().get( index );
                             return ScalarConversions.isNull( value ) ? null : value;
                         },
@@ -194,17 +147,7 @@ final class RelMappedTablePreview {
                 order = order == null ? field : order.thenComparing( field );
             }
         }
-        return order == null ? null : order.thenComparingLong( PreviewRow::ordinal );
-    }
-
-
-    record PreviewRow( List<PolyValue> values, Map<Integer, String> errors, long ordinal ) {
-
-    }
-
-
-    record Page( List<List<PolyValue>> rows, Map<Integer, Map<Integer, String>> errors, long rowCount ) {
-
+        return order == null ? null : order.thenComparingLong( RelationalRow::ordinal );
     }
 
 }

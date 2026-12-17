@@ -108,6 +108,69 @@ class DocumentMappingIntegrationTest {
 
 
     @Test
+    void readsOrdinaryRelationalShowDataThroughTheSharedReader() throws Exception {
+        String tableName = "sharedreader" + UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
+        String qualifiedName = Catalog.DEFAULT_NAMESPACE_NAME + "." + tableName;
+        int previousPageSize = RuntimeConfig.UI_PAGE_SIZE.getInteger();
+        RuntimeConfig.UI_PAGE_SIZE.setInteger( 2 );
+        try {
+            execute( "CREATE TABLE " + qualifiedName + " (id INTEGER NOT NULL, label VARCHAR(30) DEFAULT 'fallback', active BOOLEAN, PRIMARY KEY (id))" );
+            execute( "INSERT INTO " + qualifiedName + " VALUES (1, 'Ada', TRUE), (2, NULL, FALSE), (3, 'Bob', NULL), (4, 'Ada2', TRUE), (5, 'Zoe', FALSE)" );
+            var table = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, tableName ).orElseThrow();
+            assertTrue( Catalog.snapshot().mappings().getMappingsForLogicalEntity( table.id ).isEmpty() );
+            var request = new java.util.LinkedHashMap<String, Object>();
+            request.put( "type", "EntityRequest" );
+            request.put( "namespace", Catalog.DEFAULT_NAMESPACE_NAME );
+            request.put( "entityId", table.id );
+            request.put( "currentPage", 1 );
+            request.put( "sortState", Map.of( "id", Map.of( "sorting", true, "direction", "ASC" ) ) );
+            var first = webSocketResult( request );
+            assertFalse( first.hasNonNull( "error" ), first.toString() );
+            assertEquals( HttpServer.mapper.readTree( "[[\"1\",\"Ada\",\"true\"],[\"2\",null,\"false\"]]" ), first.path( "data" ) );
+            assertEquals( "fallback", first.at( "/header/1/defaultValue" ).asText() );
+            assertTrue( first.at( "/header/0/sort/sorting" ).asBoolean() );
+            assertEquals( "RELATIONAL", first.path( "dataModel" ).asText() );
+            assertEquals( "DQL", first.path( "queryType" ).asText() );
+            assertEquals( Catalog.DEFAULT_NAMESPACE_NAME, first.path( "namespace" ).asText() );
+            assertEquals( tableName, first.path( "table" ).asText() );
+            assertEquals( 3, first.path( "highestPage" ).asInt() );
+            assertEquals( 2, first.path( "affectedTuples" ).asInt() );
+            assertTrue( first.path( "hasMore" ).asBoolean() );
+            assertFalse( first.hasNonNull( "cellErrors" ) );
+
+            request.put( "currentPage", 2 );
+            var second = webSocketResult( request );
+            assertEquals( HttpServer.mapper.readTree( "[[\"3\",\"Bob\",null],[\"4\",\"Ada2\",\"true\"]]" ), second.path( "data" ) );
+            assertEquals( 2, second.path( "currentPage" ).asInt() );
+            request.put( "currentPage", 3 );
+            var last = webSocketResult( request );
+            assertEquals( HttpServer.mapper.readTree( "[[\"5\",\"Zoe\",\"false\"]]" ), last.path( "data" ) );
+            assertFalse( last.path( "hasMore" ).asBoolean() );
+            request.put( "currentPage", 4 );
+            assertTrue( webSocketResult( request ).path( "data" ).isEmpty() );
+
+            request.put( "currentPage", 1 );
+            request.put( "noLimit", true );
+            assertEquals( 5, webSocketResult( request ).path( "data" ).size() );
+            request.put( "noLimit", false );
+            request.put( "filter", Map.of( "label", "Ada" ) );
+            var filtered = webSocketResult( request );
+            assertEquals( 2, filtered.path( "data" ).size() );
+            assertEquals( "Ada", filtered.at( "/header/1/filter" ).asText() );
+            assertEquals( "4", filtered.at( "/data/1/0" ).asText() );
+        } finally {
+            try {
+                if ( Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, tableName ).isPresent() ) {
+                    execute( "DROP TABLE " + qualifiedName );
+                }
+            } finally {
+                RuntimeConfig.UI_PAGE_SIZE.setInteger( previousPageSize );
+            }
+        }
+    }
+
+
+    @Test
     void previewsUnsavedDocumentRulesWithBoundedResultsAndExecutionErrors( @TempDir Path directory ) throws Exception {
         String suffix = UUID.randomUUID().toString().replace( "-", "" ).substring( 0, 8 );
         String adapter = "previewjson" + suffix;
@@ -165,6 +228,28 @@ class DocumentMappingIntegrationTest {
             assertEquals( saved, post( "/getMapping", Map.of( "mappingId", savedMapping.id() ) ) );
             assertEquals( contents, Files.readString( file ) );
 
+            body.put( "documentRules", Map.of( "mode", "SELECTED_FIELDS", "fields", List.of(
+                    Map.of( "type", "DOCUMENT_COPY_FIELD", "sourcePath", List.of( "name" ), "targetPath", List.of( "buyer" ) ),
+                    Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "name" ), "targetPath", List.of( "profile", "total" ),
+                            "targetType", "INTEGER", "errorAsDefault", true ),
+                    Map.of( "type", "DOCUMENT_CONVERT_FIELD", "sourcePath", List.of( "name" ), "targetPath", List.of( "fallback" ),
+                            "targetType", "INTEGER", "defaultValue", 0 ),
+                    Map.of( "type", "DOCUMENT_UNWIND_FIELD", "sourcePath", List.of( "items" ), "targetPath", List.of( "product" ) ) ) ) );
+            var errorPreview = post( "/previewDocumentMapping", body );
+            var errorDocument = HttpServer.mapper.readTree( errorPreview.at( "/data/0" ).asText() );
+            assertTrue( errorDocument.at( "/profile/total/$conversionError" ).asText().contains( "name" ) );
+            assertEquals( 0, errorDocument.path( "fallback" ).asInt() );
+            assertEquals( 100, errorPreview.path( "data" ).size() );
+            var configured = post( "/updateDocumentMapping", body );
+            var shown = showDocuments( namespace.name, configured.path( "targetEntityId" ).asLong(), 1, true );
+            assertNull( shown.error );
+            assertEquals( 210, shown.getData().length );
+            assertEquals( errorPreview.path( "data" ), HttpServer.mapper.valueToTree( java.util.Arrays.copyOf( shown.getData(), 100 ) ) );
+            post( "/updateDocumentMapping", Map.of( "adapterId", adapterId, "mappingId", savedMapping.id(),
+                    "expectedRevision", configured.path( "revision" ).asText(), "mappingName", saved.path( "mappingName" ).asText(),
+                    "logicalCollectionName", saved.path( "logicalCollectionName" ).asText(), "targetNamespaceId", namespace.id,
+                    "documentRules", Map.of( "mode", "ENTIRE_DOCUMENT", "fields", List.of() ) ) );
+
             String otherAdapter = "previewjsonother" + suffix;
             Path otherFile = directory.resolve( "other.json" );
             Files.writeString( otherFile, "[{\"name\":\"Only this source\"}]" );
@@ -206,7 +291,7 @@ class DocumentMappingIntegrationTest {
         String sourceName = "previewfile" + suffix;
         String secondName = "previewother" + suffix;
         String contents = "id:long,amount:string\n" + java.util.stream.IntStream.rangeClosed( 1, 105 )
-                .mapToObj( i -> i + "," + i + "\n" ).collect( java.util.stream.Collectors.joining() );
+                .mapToObj( i -> i + "," + (i == 105 ? "bad-outside-sample" : i) + "\n" ).collect( java.util.stream.Collectors.joining() );
         Files.writeString( directory.resolve( sourceName + ".csv" ), contents );
         Files.writeString( directory.resolve( secondName + ".csv" ), "id:long,amount:string\n9001,invalid\n9002,2\n" );
         try {
@@ -319,13 +404,39 @@ class DocumentMappingIntegrationTest {
                         "ruleType", "REL_CONVERT_COLUMN", "targetType", column.path( "logicalName" ).asText().equals( "amount" ) ? "INTEGER" : "BIGINT" ) );
             }
             body.put( "columns", failingColumns );
-            var failure = request( "/previewRelMapping", body );
-            assertTrue( failure.getStatus() >= 400, failure.getBody() );
-            assertTrue( failure.getBody().contains( "amount" ), failure.getBody() );
-            var message = HttpServer.mapper.readTree( failure.getBody() ).path( "message" ).asText();
+            var errorPreview = post( "/previewRelMapping", body );
+            assertEquals( 2, errorPreview.path( "data" ).size() );
+            assertEquals( "9001", errorPreview.at( "/data/0/0" ).asText() );
+            assertTrue( errorPreview.at( "/data/0/1" ).isNull() );
+            assertEquals( "CRM", errorPreview.at( "/data/0/2" ).asText() );
+            assertEquals( "2", errorPreview.at( "/data/1/1" ).asText() );
+            assertEquals( 1, errorPreview.path( "cellErrors" ).size() );
+            var message = errorPreview.at( "/cellErrors/0/1" ).asText();
+            assertTrue( message.contains( "amount" ), message );
             assertTrue( message.contains( "target '" + Catalog.DEFAULT_NAMESPACE_NAME + "." + secondName + "'" ), message );
             assertFalse( message.contains( "preview_" + suffix ), message );
             assertEquals( saved, post( "/getMapping", Map.of( "mappingId", defaultMapping.id() ) ) );
+
+            var configured = post( "/updateRelMapping", body );
+            body.put( "expectedRevision", configured.path( "revision" ).asText() );
+            body.put( "constants", List.of( Map.of( "logicalColumnId", configured.at( "/constants/0/logicalColumnId" ).asLong(),
+                    "logicalName", "origin", "value", "CRM" ) ) );
+            var savedErrorPreview = post( "/previewRelMapping", body );
+            var shown = webSocketResult( Map.of( "type", "EntityRequest", "namespace", Catalog.DEFAULT_NAMESPACE_NAME,
+                    "entityId", configured.path( "targetEntityId" ).asLong(), "currentPage", 1 ) );
+            assertFalse( shown.hasNonNull( "error" ), shown.toString() );
+            assertEquals( savedErrorPreview.path( "data" ), shown.path( "data" ) );
+            assertEquals( savedErrorPreview.path( "cellErrors" ), shown.path( "cellErrors" ) );
+            var sorted = webSocketResult( Map.of( "type", "EntityRequest", "namespace", Catalog.DEFAULT_NAMESPACE_NAME,
+                    "entityId", configured.path( "targetEntityId" ).asLong(), "currentPage", 1,
+                    "sortState", Map.of( "id", Map.of( "sorting", true, "direction", "DESC" ) ) ) );
+            assertEquals( "9002", sorted.at( "/data/0/0" ).asText() );
+            assertEquals( savedErrorPreview.at( "/cellErrors/0/1" ), sorted.at( "/cellErrors/1/1" ) );
+            var filtered = webSocketResult( Map.of( "type", "EntityRequest", "namespace", Catalog.DEFAULT_NAMESPACE_NAME,
+                    "entityId", configured.path( "targetEntityId" ).asLong(), "currentPage", 1, "filter", Map.of( "id", "9002" ) ) );
+            assertEquals( 1, filtered.path( "data" ).size() );
+            assertEquals( "2", filtered.at( "/data/0/1" ).asText() );
+            assertTrue( filtered.path( "cellErrors" ).isEmpty() );
 
             var sharedDraft = post( "/getRelMappingDraft", Map.of( "adapterId", adapterId, "targetEntityId", second.id, "existingTargetEntityId", source.id ) );
             var sharedColumns = new java.util.ArrayList<Map<String, Object>>();
@@ -871,7 +982,7 @@ class DocumentMappingIntegrationTest {
                     assertEquals( 3, two.path( "amount" ).asLong() );
                     assertEquals( "fallback", two.path( "present" ).asText() );
                     assertEquals( 4, two.path( "result" ).path( "score" ).asLong() );
-                    assertEquals( 5, two.path( "literal.error" ).asLong() );
+                    assertEquals( 5, two.path( "literalError" ).asLong() );
                     assertTrue( one.path( "convertedName" ).path( "$conversionError" ).asText().contains( "Alice" ) );
                     assertTrue( one.path( "result" ).path( "score" ).path( "$conversionError" ).asText().contains( "nested.score" ) );
                     assertTrue( one.path( "literalError" ).path( "$conversionError" ).asText().contains( "literal.name" ) );
@@ -897,11 +1008,16 @@ class DocumentMappingIntegrationTest {
                             "expectedRevision", updated.path( "revision" ).asText(), "mappingName", target + adapter,
                             "logicalCollectionName", target, "documentRules", rules ) );
                     var unwound = showDocuments( adapter, targetId, 1, true );
-                    assertEquals( 2, unwound.getData().length );
+                    // Entire-document output preserves documents with a missing unwind field.
+                    assertEquals( mode.equals( "ENTIRE_DOCUMENT" ) ? 4 : 2, unwound.getData().length );
                     for ( int i = 0; i < 2; i++ ) {
                         var expected = one.deepCopy();
                         ((com.fasterxml.jackson.databind.node.ObjectNode) expected).put( "item", i + 1 );
                         assertEquals( expected, HttpServer.mapper.readTree( unwound.getData()[i] ) );
+                    }
+                    if ( mode.equals( "ENTIRE_DOCUMENT" ) ) {
+                        assertEquals( HttpServer.mapper.readTree( second.getData()[0] ), HttpServer.mapper.readTree( unwound.getData()[2] ) );
+                        assertEquals( HttpServer.mapper.readTree( second.getData()[1] ), HttpServer.mapper.readTree( unwound.getData()[3] ) );
                     }
                     Files.writeString( file, "[]" );
                     var empty = showDocuments( adapter, targetId, 1, false );
@@ -1242,7 +1358,12 @@ class DocumentMappingIntegrationTest {
 
 
     private static DocResult webSocketRequest( Map<String, Object> request ) throws Exception {
-        var result = new CompletableFuture<DocResult>();
+        return HttpServer.mapper.treeToValue( webSocketResult( request ), DocResult.class );
+    }
+
+
+    private static JsonNode webSocketResult( Map<String, Object> request ) throws Exception {
+        var result = new CompletableFuture<JsonNode>();
         var listener = new WebSocket.Listener() {
             private final StringBuilder message = new StringBuilder();
 
@@ -1262,7 +1383,7 @@ class DocumentMappingIntegrationTest {
                             response = response.get( 0 );
                         }
                         if ( response.has( "data" ) || response.hasNonNull( "error" ) ) {
-                            result.complete( HttpServer.mapper.treeToValue( response, DocResult.class ) );
+                            result.complete( response );
                         }
                     } catch ( Exception e ) {
                         result.completeExceptionally( e );

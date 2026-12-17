@@ -55,7 +55,7 @@ import org.polypheny.db.webui.models.results.Result;
 
 
 @Tag("adapter")
-class RelMappedTablePreviewIntegrationTest {
+class RelMappedTableShowDataReaderIntegrationTest {
 
     @BeforeAll
     static void startDatabase() {

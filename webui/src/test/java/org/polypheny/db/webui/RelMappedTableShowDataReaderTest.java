@@ -48,7 +48,7 @@ import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
 
 
-class RelMappedTablePreviewTest {
+class RelMappedTableShowDataReaderTest {
 
     @BeforeAll
     static void initializeHome() {
@@ -74,7 +74,7 @@ class RelMappedTablePreviewTest {
         }
 
         for ( int id : List.of( 1, 2 ) ) {
-            var preview = RelMappedTablePreview.convertRow( List.of( PolyInteger.of( id ) ), projects, null, id );
+            var preview = MappingResultReader.convertRelationalRow( List.of( PolyInteger.of( id ) ), projects, null, id );
             List<PolyValue> expected = new ArrayList<>();
             expected.add( PolyInteger.of( id ) );
             expected.addAll( constants );
@@ -87,7 +87,7 @@ class RelMappedTablePreviewTest {
     @Test
     void showsNullConstantsWithoutCellErrorsOrSourceColumns() {
         for ( PolyValue value : Arrays.asList( null, PolyNull.NULL ) ) {
-            var preview = RelMappedTablePreview.convertRow( List.of(), List.of( constant( value ) ), null, 0 );
+            var preview = MappingResultReader.convertRelationalRow( List.of(), List.of( constant( value ) ), null, 0 );
             assertEquals( 1, preview.values().size() );
             assertTrue( ScalarConversions.isNull( preview.values().get( 0 ) ) );
             assertTrue( preview.errors().isEmpty() );

@@ -80,6 +80,7 @@ import org.polypheny.db.util.Pair;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
 import org.polypheny.db.webui.Crud;
+import org.polypheny.db.webui.MappingResultReader;
 import org.polypheny.db.webui.SourceQueryReferenceDetector;
 import org.polypheny.db.webui.TemporalFileManager;
 import org.polypheny.db.webui.models.IndexModel;
@@ -447,13 +448,9 @@ public class LanguageCrud {
 
         Catalog catalog = Catalog.getInstance();
         ResultIterator iterator = context.getIterator();
-        List<List<PolyValue>> rows = new ArrayList<>();
+        List<List<PolyValue>> rows;
         try {
-            for ( int i = 0; i < request.currentPage; i++ ) {
-                rows = iterator.getNextBatch();
-            }
-
-            iterator.close();
+            rows = MappingResultReader.readRelational( iterator, request.currentPage );
         } catch ( Exception e ) {
             return buildErrorResult( statement.getTransaction(), context, e );
         }
@@ -581,27 +578,13 @@ public class LanguageCrud {
 
     public static ResultBuilder<?, ?, ?, ?> getDocResult( ExecutedContext context, UIRequest request, Statement statement ) {
         ResultIterator iterator = context.getIterator();
-        List<List<PolyValue>> data = new ArrayList<>();
 
         try {
-            for ( int i = 0; i < request.currentPage; i++ ) {
-                data = iterator.getNextBatch();
-            }
-
-            iterator.close();
-
-            boolean hasMoreRows = context.getIterator().hasMoreRows();
-
-            String[] normalizedData = data.stream().map( d -> d.get( 0 ).toJson() ).toArray( String[]::new );
-
-            return DocResult.builder()
-                    .header( new FieldDefinition[]{ FieldDefinition.builder().name( "Document" ).dataType( DataModel.DOCUMENT.name() ).build() } )
-                    .data( normalizedData )
+            return MappingResultReader.readDocument( iterator, request.currentPage )
                     .query( context.getQuery().getQuery() )
                     .language( context.getQuery().getLanguage() )
                     .queryType( QueryType.from( context.getImplementation().getKind() ) )
-                    .hasMore( hasMoreRows )
-                    .affectedTuples( data.size() )
+                    .hasMore( iterator.hasMoreRows() )
                     .xid( statement.getTransaction().getXid().toString() )
                     .dataModel( context.getIterator().getImplementation().getDataModel() )
                     .namespace( request.namespace );
