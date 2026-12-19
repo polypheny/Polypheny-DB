@@ -224,7 +224,7 @@ class MappingScanBuilderTest {
 
     private static SchemaMapping mapping( long id, Long allocationId ) {
         return new SchemaMapping( id, "mapping_" + id, MappingKind.PHYSICAL_TO_LOGICAL, null, TARGET_ID,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( COLUMN_ID ) ), allocationId, Map.of(), true );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( COLUMN_ID, null, false ) ), allocationId, Map.of(), true );
     }
 
 

@@ -18,7 +18,6 @@ package org.polypheny.db.algebra.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -32,7 +31,6 @@ import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform
 import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
-import org.polypheny.db.algebra.logical.document.LogicalDocumentUnion;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
@@ -78,7 +76,7 @@ class DocumentFieldMappingTransformersTest {
                 new DocumentFieldMappingTransformers( List.of( new DocumentCopyFieldTransformer() ) ) );
         var conversion = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "amount" ), PolyType.INTEGER, null, null, null, false );
         assertThrows( MappingMissingException.class, () -> missing.projectDocument( mapping( List.of( conversion ) ), DocProjectionTestSupport.INPUT, DocProjectionTestSupport.REX ) );
-        assertThrows( MappingMissingException.class, () -> DocumentFieldMappingTransformers.DEFAULT.requireSupported( new RelCopyColumnMappingRule( 1 ) ) );
+        assertThrows( MappingMissingException.class, () -> DocumentFieldMappingTransformers.DEFAULT.requireSupported( new RelCopyColumnMappingRule( 1, null, false ) ) );
     }
 
 

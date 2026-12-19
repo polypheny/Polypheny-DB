@@ -182,7 +182,7 @@ class CsvAdapterUploadIntegrationTest {
             var target = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, sourceName ).orElseThrow();
             var firstMapping = Catalog.snapshot().mappings().getMappingsForLogicalEntity( target.id ).get( 0 );
             var state = RelMappingState.load( Catalog.getInstance(), firstMapping.id() );
-            var renamedColumns = state.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id,
+            var renamedColumns = state.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id,
                     column.name.equals( "id" ) ? "customer_id" : column.name, true ) ).toList();
             var transaction = TestHelper.getInstance().getTransaction();
             try {
@@ -196,7 +196,7 @@ class CsvAdapterUploadIntegrationTest {
             long secondId = Catalog.snapshot().getAdapter( secondAdapter ).orElseThrow().id;
             var incoming = Catalog.snapshot().rel().getTable( Catalog.snapshot().alloc().getEntitiesOnAdapter( secondId ).orElseThrow().get( 0 ).logicalId ).orElseThrow();
             var draft = RelMappingState.draft( Catalog.getInstance(), secondId, incoming.id, target.id, null );
-            var columns = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id,
+            var columns = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id,
                     column.name.equals( "id" ) ? "customer_id" : column.name, true ) ).toList();
             transaction = TestHelper.getInstance().getTransaction();
             try {

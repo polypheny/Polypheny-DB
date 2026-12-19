@@ -21,7 +21,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
-import java.time.LocalDate;
+import java.text.DateFormat;
+import java.text.SimpleDateFormat;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
@@ -31,6 +32,7 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.polypheny.db.adapter.DataContext;
@@ -60,6 +62,8 @@ import org.polypheny.db.util.temporal.DateTimeUtils;
 public final class ScalarConversions {
 
     private static final Map<PolyType, Set<PolyType>> SUPPORTED_CONVERSIONS = createSupportedConversions();
+    private static final ThreadLocal<DateFormat> DATE_FORMAT = ThreadLocal.withInitial(
+            () -> new SimpleDateFormat( DateTimeUtils.DATE_FORMAT_STRING, Locale.ROOT ) );
 
 
     private ScalarConversions() {
@@ -165,7 +169,7 @@ public final class ScalarConversions {
             case DATE -> switch ( source ) {
                 case DATE -> value;
                 case TIMESTAMP -> PolyDate.of( value.asTimestamp().getMillisSinceEpoch() );
-                default -> PolyDate.ofDays( Math.toIntExact( LocalDate.parse( value.asString().value.trim() ).toEpochDay() ) );
+                default -> date( value.asString() );
             };
             case TIME -> time( value, source, precision );
             case TIMESTAMP -> timestamp( value, source, precision, context );
@@ -273,6 +277,15 @@ public final class ScalarConversions {
         } catch ( JsonProcessingException e ) {
             throw new IllegalArgumentException( "Invalid JSON value", e );
         }
+    }
+
+
+    private static PolyDate date( PolyString value ) {
+        var calendar = DateTimeUtils.parseDateFormat( value.value.trim(), DATE_FORMAT.get(), DateTimeUtils.UTC_ZONE );
+        if ( calendar == null ) {
+            throw new IllegalArgumentException( "Invalid DATE value '" + value.value + "'. Expected " + DateTimeUtils.DATE_FORMAT_STRING + "." );
+        }
+        return PolyDate.of( calendar.getTimeInMillis() );
     }
 
 

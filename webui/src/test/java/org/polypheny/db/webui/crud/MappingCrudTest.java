@@ -403,7 +403,7 @@ class MappingCrudTest {
 
     @Test
     void rejectsNonFieldIdentifiersPassedDirectlyToTheCommandDto() {
-        for ( var rule : List.<org.polypheny.db.catalog.entity.mapping.rules.MappingRule>of( new DocumentCopyEntireMappingRule(), new RelCopyColumnMappingRule( 1 ) ) ) {
+        for ( var rule : List.<org.polypheny.db.catalog.entity.mapping.rules.MappingRule>of( new DocumentCopyEntireMappingRule(), new RelCopyColumnMappingRule( 1, null, false ) ) ) {
             var type = org.polypheny.db.algebra.mapping.RuleRepository.definitionFor( rule.getClass() ).orElseThrow().id();
             var field = new DocumentMappingUpdate.Field( type, List.of( "a" ), List.of( "b" ), null, null, null );
             var rules = new DocumentMappingUpdate.Rules( DocumentMappingUpdate.Mode.SELECTED_FIELDS, List.of( field ), true );
@@ -620,6 +620,42 @@ class MappingCrudTest {
     }
 
     @Test
+    void parsesAndReturnsTheRelationalErrorOption() throws Exception {
+        var request = MappingCrud.parseRequest( """
+                {"adapterId":7,"mappingId":31,"expectedRevision":"original","mappingName":"Customers",
+                 "logicalTableName":"customers","columns":[{"logicalColumnId":101,"logicalName":"id","errorAsDefault":true}]}
+                """, RelUpdateRequest.class );
+        assertTrue( request.toCommand().columns().get( 0 ).errorAsDefault() );
+        assertEquals( null, request.toCommand().columns().get( 0 ).defaultValue() );
+        var rule = new org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule( 101, null, true );
+        var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( MappingModel.Rule.from( rule ) ) );
+        assertTrue( json.get( "errorAsDefault" ).asBoolean() );
+        assertFalse( json.has( "defaultValue" ) );
+    }
+
+
+    @Test
+    void parsesRelationalDefaultsAndDistinguishesMissingFromExplicitNull() throws Exception {
+        for ( String json : List.of( "0", "false", "\"\"", "null" ) ) {
+            var request = MappingCrud.parseRequest( """
+                    {"adapterId":7,"mappingId":31,"expectedRevision":"original","mappingName":"Customers",
+                     "logicalTableName":"customers","columns":[{"logicalColumnId":101,"logicalName":"id","defaultValue":%s}]}
+                    """.formatted( json ), RelUpdateRequest.class );
+            var value = request.toCommand().columns().get( 0 ).defaultValue();
+            assertEquals( org.polypheny.db.type.entity.PolyValue.fromJson( json ), value );
+            var rule = new org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule( 101, value, false );
+            var serialized = org.polypheny.db.webui.models.mapping.MappingModel.Rule.from( rule );
+            assertEquals( HttpServer.mapper.readTree( json ), serialized.defaultValue() );
+        }
+        var missing = MappingCrud.parseRequest( """
+                {"adapterId":7,"mappingId":31,"expectedRevision":"original","mappingName":"Customers",
+                 "logicalTableName":"customers","columns":[{"logicalColumnId":101,"logicalName":"id"}]}
+                """, RelUpdateRequest.class );
+        assertEquals( null, missing.toCommand().columns().get( 0 ).defaultValue() );
+    }
+
+
+    @Test
     void parsesTheCompleteNamesOnlyCommand() {
         RelUpdateRequest request = MappingCrud.parseRequest( """
                 {"adapterId":7,"mappingId":31,"expectedRevision":"original","mappingName":"Customers",
@@ -713,8 +749,8 @@ class MappingCrudTest {
                 new LogicalColumn( 104, "open_scores", 50, 1, 4, PolyType.INTEGER, PolyType.ARRAY, null, null, null, null, true, true, null, null ) );
         var physicalColumns = columns.stream().map( c -> new PhysicalColumn( "source_" + c.name, 50, 60, 7, c.position - 1, c ) ).toList();
         var mapping = new SchemaMapping( 31, "Customer import", MappingKind.PHYSICAL_TO_LOGICAL, null, 50,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 102 ), new RelCopyColumnMappingRule( 101 ),
-                new RelCopyColumnMappingRule( 104 ), new RelCopyColumnMappingRule( 103 ) ), null, Map.of(), true );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 102, null, false ), new RelCopyColumnMappingRule( 101, null, false ),
+                new RelCopyColumnMappingRule( 104, null, false ), new RelCopyColumnMappingRule( 103, null, false ) ), null, Map.of(), true );
         var state = new RelMappingState(
                 new LogicalAdapter( 7, "csv_source", "CSV", AdapterType.SOURCE, DeployMode.EMBEDDED, Map.of() ), mapping,
                 new LogicalNamespace( 1, "analytics", DataModel.RELATIONAL, true, false ),
@@ -774,7 +810,7 @@ class MappingCrudTest {
         assertTrue( json.at( "/columns/0/targetTypeOptions" ).isEmpty() );
 
         var selectedMapping = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), mapping.sourceEntityId(), mapping.targetEntityId(),
-                mapping.sourceModel(), mapping.targetModel(), List.of( new RelCopyColumnMappingRule( 102 ) ), null, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
+                mapping.sourceModel(), mapping.targetModel(), List.of( new RelCopyColumnMappingRule( 102, null, false ) ), null, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         var selectedState = new RelMappingState( state.adapter(), selectedMapping, state.namespace(), state.table(), state.columns(), state.physicalTables(), state.revision(), null, state.removalBlockedReason() );
         var selectedJson = HttpServer.mapper.valueToTree( MappingModel.RelDetail.from( selectedState, catalog ) );
         assertEquals( 4, selectedJson.path( "columns" ).size() );
@@ -792,7 +828,7 @@ class MappingCrudTest {
 
     @Test
     void describesTheConversionRuleWithItsRegisteredId() {
-        var rule = new RelConvertColumnMappingRule( 103 );
+        var rule = new RelConvertColumnMappingRule( 103, null, false );
         assertEquals( "REL_CONVERT_COLUMN", MappingModel.Rule.from( rule ).type() );
     }
 

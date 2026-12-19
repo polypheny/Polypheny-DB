@@ -76,8 +76,8 @@ class MappingOperatorsTest {
     @Test
     void validatesBothConversionFormsAndDocumentAssemblyOperands() {
         for ( int count = 0; count <= 8; count++ ) {
-            assertEquals( count == 3, DocumentMappingCopyOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
-            assertEquals( count == 4, RelMappingConvertOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 3 || count == 4, DocumentMappingCopyOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 5, RelMappingConvertOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 8, DocumentMappingConvertOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count >= 5, DocumentMappingProjectOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
         }
@@ -92,7 +92,7 @@ class MappingOperatorsTest {
         var factory = DocProjectionTestSupport.TYPE_FACTORY;
         var integer = factory.createPolyType( PolyType.INTEGER );
         var scalar = (RexCall) rex.makeCall( integer, RelMappingConvertOperator.INSTANCE, rex.makeLiteral( "42" ), rex.makeLiteral( "amount" ),
-                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ) );
+                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ), rex.makeArray( rex.getTypeFactory().createArrayType( rex.getTypeFactory().createPolyType( PolyType.ANY ), -1 ), List.of() ) );
         var document = documentConversion( List.of( PolyString.of( "42" ) ) );
         assertNotSame( scalar.getOperator(), document.getOperator() );
         assertEquals( OperatorName.REL_MAPPING_CONVERT, scalar.getOperator().getOperatorName() );
@@ -106,10 +106,32 @@ class MappingOperatorsTest {
         var nullable = factory.createTypeWithNullability( integer, true );
         var nullValue = rex.makeNullLiteral( factory.createPolyType( PolyType.VARCHAR ) );
         assertNull( evaluate( rex.makeCall( nullable, RelMappingConvertOperator.INSTANCE, nullValue, rex.makeLiteral( "amount" ),
-                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ) ) ) );
+                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ), rex.makeArray( rex.getTypeFactory().createArrayType( rex.getTypeFactory().createPolyType( PolyType.ANY ), -1 ), List.of() ) ) ) );
         var required = rex.makeCall( integer, RelMappingConvertOperator.INSTANCE, nullValue, rex.makeLiteral( "amount" ),
-                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ) );
+                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ), rex.makeArray( rex.getTypeFactory().createArrayType( rex.getTypeFactory().createPolyType( PolyType.ANY ), -1 ), List.of() ) );
         assertThrows( MappingExecutionException.class, () -> evaluate( required ) );
+    }
+
+
+    @Test
+    void usesRelationalDefaultsForFailedConversionsAndRejectedNulls() {
+        var rex = DocProjectionTestSupport.REX;
+        var factory = DocProjectionTestSupport.TYPE_FACTORY;
+        var integer = factory.createPolyType( PolyType.INTEGER );
+        var defaultsType = factory.createArrayType( factory.createTypeWithNullability( factory.createPolyType( PolyType.ANY ), true ), -1 );
+        for ( RexNode input : List.of( rex.makeLiteral( "bad" ), rex.makeNullLiteral( factory.createPolyType( PolyType.VARCHAR ) ) ) ) {
+            var expression = rex.makeCall( integer, RelMappingConvertOperator.INSTANCE, input, rex.makeLiteral( "amount" ),
+                    rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ), rex.makeArray( defaultsType, List.of( PolyInteger.of( 0 ) ) ) );
+            assertEquals( PolyInteger.of( 0 ), evaluate( expression ) );
+        }
+        var nullable = factory.createTypeWithNullability( integer, true );
+        var expression = rex.makeCall( nullable, RelMappingConvertOperator.INSTANCE, rex.makeNullLiteral( integer ), rex.makeLiteral( "amount" ),
+                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ), rex.makeArray( defaultsType, List.of( PolyInteger.of( 7 ) ) ) );
+        assertNull( evaluate( expression ) );
+        var explicitNull = rex.makeCall( nullable, RelMappingConvertOperator.INSTANCE, rex.makeLiteral( "bad" ), rex.makeLiteral( "amount" ),
+                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ),
+                rex.makeArray( defaultsType, List.of( org.polypheny.db.type.entity.PolyNull.NULL ) ) );
+        assertNull( evaluate( explicitNull ) );
     }
 
 
@@ -159,7 +181,7 @@ class MappingOperatorsTest {
         var cluster = AlgCluster.create( planner, rex, planner.emptyTraitSet().replace( ModelTrait.RELATIONAL ), null );
         var targetType = DocProjectionTestSupport.TYPE_FACTORY.createPolyType( PolyType.DECIMAL, 12, 3 );
         var original = rex.makeCall( targetType, RelMappingConvertOperator.INSTANCE, rex.makeLiteral( "42" ), rex.makeLiteral( "amount" ),
-                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ) );
+                rex.makeLiteral( "Payments" ), rex.makeLiteral( "public.payments" ), rex.makeArray( rex.getTypeFactory().createArrayType( rex.getTypeFactory().createPolyType( PolyType.ANY ), -1 ), List.of() ) );
         var plan = LogicalRelProject.create( LogicalRelValues.createOneRow( cluster ), List.of( original ), List.of( "converted" ) );
         var parsed = new PolyAlgToAlgConverter( PlanType.LOGICAL, null, cluster ).convert(
                 (PolyAlgNode) PolyAlgParser.create( plan.buildPolyAlgebra( "" ) ).parseQuery() );

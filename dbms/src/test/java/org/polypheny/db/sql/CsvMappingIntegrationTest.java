@@ -92,7 +92,7 @@ class CsvMappingIntegrationTest {
             var table = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, sourceName ).orElseThrow();
             var mapping = Catalog.snapshot().mappings().getMappingsForLogicalEntity( table.id ).get( 0 );
             var state = RelMappingState.load( Catalog.getInstance(), mapping.id() );
-            var columns = state.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, false ) ).toList();
+            var columns = state.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, false ) ).toList();
             var constants = List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ),
                     new RelMappingUpdate.ConstantColumn( null, "amount", PolyBigDecimal.of( "42.5" ) ),
                     new RelMappingUpdate.ConstantColumn( null, "active", PolyBoolean.of( false ) ),
@@ -147,7 +147,7 @@ class CsvMappingIntegrationTest {
             var state = RelMappingState.load( Catalog.getInstance(), adapterId, mapping.id() );
             assertEquals( 2, Catalog.snapshot().mappings().getMappings().stream().filter( m ->
                     Catalog.snapshot().alloc().getFromLogical( m.targetEntityId() ).stream().anyMatch( a -> a.adapterId == adapterId ) ).count() );
-            var names = state.columns().stream().map( c -> new RelMappingUpdate.ColumnName( c.id, c.name.equals( "id" ) ? "customer_id" : "full_name" ) ).toList();
+            var names = state.columns().stream().map( c -> new RelMappingUpdate.ColumnUpdate( c.id, c.name.equals( "id" ) ? "customer_id" : "full_name" ) ).toList();
             var request = new RelMappingUpdate( adapterId, mapping.id(), state.revision(), "Customer import", tableName, names );
             var saved = update( request );
             assertEquals( table.id, saved.table().id );
@@ -256,13 +256,13 @@ class CsvMappingIntegrationTest {
             var table = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, tableName ).orElseThrow();
             var mapping = Catalog.snapshot().mappings().getMappingsForLogicalEntity( table.id ).get( 0 );
             var state = RelMappingState.load( Catalog.getInstance(), adapterId, mapping.id() );
-            var selected = state.columns().stream().map( c -> new RelMappingUpdate.ColumnName( c.id, c.name, !c.name.equals( "id" ) ) ).toList();
+            var selected = state.columns().stream().map( c -> new RelMappingUpdate.ColumnUpdate( c.id, c.name, !c.name.equals( "id" ) ) ).toList();
             state = update( new RelMappingUpdate( adapterId, mapping.id(), state.revision(), mapping.name(), tableName, selected ) );
             assertEquals( 2, state.columns().size() );
             TestHelper.refreshSelectedSourcesWithDetails( List.of( adapterId ) );
             assertEquals( List.of( "Ada", "Bob" ), query( "SELECT * FROM " + tableName + " ORDER BY name" ) );
             assertThrows( java.sql.SQLException.class, () -> query( "SELECT id FROM " + tableName ) );
-            var all = state.columns().stream().map( c -> new RelMappingUpdate.ColumnName( c.id, c.name, true ) ).toList();
+            var all = state.columns().stream().map( c -> new RelMappingUpdate.ColumnUpdate( c.id, c.name, true ) ).toList();
             state = update( new RelMappingUpdate( adapterId, mapping.id(), state.revision(), mapping.name(), tableName, all ) );
             assertEquals( List.of( "1:Ada", "2:Bob" ), query( "SELECT * FROM " + tableName + " ORDER BY id" ) );
             update( new RelMappingUpdate( adapterId, mapping.id(), state.revision(), mapping.name(), tableName, selected ) );
@@ -293,7 +293,7 @@ class CsvMappingIntegrationTest {
             var target = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, targetName ).orElseThrow();
             var incoming = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, incomingName ).orElseThrow();
             var draft = RelMappingState.draft( Catalog.getInstance(), adapterId, incoming.id, target.id, null );
-            var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+            var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
             var request = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), target.name,
                     names, target.namespaceId, target.id, draft.mapping().sourceAllocationId() );
             var transaction = TestHelper.getInstance().getTransaction();
@@ -342,8 +342,8 @@ class CsvMappingIntegrationTest {
             var source = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, sourceName ).orElseThrow();
             var draft = RelMappingState.draft( Catalog.getInstance(), adapterId, source.id );
             var columns = draft.columns().stream().map( column -> column.name.equals( "amount" )
-                    ? new RelMappingUpdate.ColumnName( column.id, column.name, true, PolyType.INTEGER, true )
-                    : new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+                    ? new RelMappingUpdate.ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, true )
+                    : new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
             var request = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), draft.table().name, columns, draft.namespace().id );
             var transaction = TestHelper.getInstance().getTransaction();
             RelMappingState created;
@@ -357,7 +357,7 @@ class CsvMappingIntegrationTest {
             var amount = created.columns().stream().filter( column -> column.name.equals( "amount" ) ).findFirst().orElseThrow();
             assertEquals( PolyType.INTEGER, amount.type );
             assertTrue( amount.nullable );
-            assertTrue( created.mapping().rules().contains( new RelConvertColumnMappingRule( amount.id ) ) );
+            assertTrue( created.mapping().rules().contains( new RelConvertColumnMappingRule( amount.id, null, false ) ) );
             assertEquals( PolyType.VARCHAR, created.physicalTables().get( 0 ).columns.stream()
                     .filter( column -> column.id == amount.id ).findFirst().orElseThrow().type );
             String sql = "SELECT amount + 1 FROM " + created.table().name;
@@ -382,8 +382,8 @@ class CsvMappingIntegrationTest {
 
             Files.writeString( file, header + "1,42.125\n" );
             var decimalColumns = created.columns().stream().map( column -> column.id == amount.id
-                    ? new RelMappingUpdate.ColumnName( column.id, column.name, true, PolyType.DECIMAL, false, 8, 2 )
-                    : new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+                    ? new RelMappingUpdate.ColumnUpdate( column.id, column.name, true, PolyType.DECIMAL, false, 8, 2 )
+                    : new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
             var edit = new RelMappingUpdate( adapterId, created.mapping().id(), created.revision(), created.mapping().name(),
                     created.table().name, decimalColumns );
             transaction = TestHelper.getInstance().getTransaction();
@@ -410,7 +410,7 @@ class CsvMappingIntegrationTest {
         var column = new PhysicalColumn( 1, "amount", "amount", 2, 3, 4, 0,
                 PolyType.VARCHAR, null, 40, null, null, null, true, true, null, null );
         var input = factory.builder().add( column.id, column.logicalName, column.name, column.getAlgDataType( factory ) ).build();
-        var rule = new RelConvertColumnMappingRule( column.id );
+        var rule = new RelConvertColumnMappingRule( column.id, null, false );
         var mapping = new SchemaMapping( 5, "Amount conversion", MappingKind.PHYSICAL_TO_LOGICAL, null, 3,
                 DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( rule ), 2L, Map.of(), true );
         var binding = new RelMappingBinding( 2, 3, 4, 6, Map.of( column.id, column ) );

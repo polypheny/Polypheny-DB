@@ -16,6 +16,7 @@
 
 package org.polypheny.db.algebra.mapping;
 
+import java.util.List;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
@@ -28,6 +29,8 @@ import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.PolyTypeUtil;
 import org.polypheny.db.type.ScalarConversions;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.PolyList;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyValue;
 
 /**
@@ -48,23 +51,30 @@ public final class RelConvertColumnTransformer implements RelColumnMappingTransf
         if ( !RelConvertColumnMappingRule.supports( source.getType(), targetType ) ) {
             throw MappingError.Unsupported.conversion( expressionBuilder.getMapping().id(), targetField.getName(), source.getType(), targetType );
         }
-        return project( source, targetField, expressionBuilder );
+        return project( source, targetField, rule.defaultValue(), expressionBuilder );
     }
 
 
-    static RexNode project( AlgDataTypeField source, AlgDataTypeField target, RelMappingExpressionBuilder expressionBuilder ) {
+    static RexNode project( AlgDataTypeField source, AlgDataTypeField target, PolyValue defaultValue, RelMappingExpressionBuilder expressionBuilder ) {
         var rex = expressionBuilder.getRexBuilder();
         RexNode input = rex.makeInputRef( source.getType(), source.getIndex() );
         // build REL_MAPPING_CONVERT expression, that planner adds to projection
+        var factory = rex.getTypeFactory();
+        var defaultType = factory.createArrayType( factory.createTypeWithNullability( factory.createPolyType( PolyType.ANY ), true ), -1 );
+        PolyValue converted = defaultValue == null ? null : MappingValueValidator.convertRelationalDefault( defaultValue, target.getType() );
         return rex.makeCall( target.getType(), OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), input, rex.makeLiteral( target.getName() ),
-                rex.makeLiteral( expressionBuilder.getMapping().name() ), rex.makeLiteral( expressionBuilder.getTargetTableName() ) );
+                rex.makeLiteral( expressionBuilder.getMapping().name() ), rex.makeLiteral( expressionBuilder.getTargetTableName() ),
+                rex.makeArray( defaultType, defaultValue == null ? List.of() : List.of( converted == null ? PolyNull.NULL : converted ) ) );
     }
 
 
     public static PolyValue convert( PolyValue value, PolyString column, String mappingName, String targetTableName, String sourceType, String targetType,
-            PolyType source, PolyType target, int precision, int scale, boolean sameType, boolean nullable, DataContext context ) {
+            PolyType source, PolyType target, int precision, int scale, boolean sameType, boolean nullable, PolyList<PolyValue> defaultValue, DataContext context ) {
         if ( ScalarConversions.isNull( value ) ) {
             if ( !nullable ) {
+                if ( !defaultValue.isEmpty() ) {
+                    return defaultValue.get( 0 );
+                }
                 throw MappingError.Execution.nullNotAllowed( mappingName, targetTableName, column.value, sourceType, targetType );
             }
             return null;
@@ -75,15 +85,19 @@ public final class RelConvertColumnTransformer implements RelColumnMappingTransf
         try {
             return ScalarConversions.convert( value, source, target, precision, scale, context );
         } catch ( RuntimeException e ) {
+            if ( !defaultValue.isEmpty() ) {
+                return ScalarConversions.isNull( defaultValue.get( 0 ) ) ? null : defaultValue.get( 0 );
+            }
             throw MappingError.Execution.conversionFailed( mappingName, targetTableName, column.value, value, sourceType, targetType, e );
         }
     }
 
 
-    public static PolyValue convert( PolyValue value, PolyString column, String mappingName, String targetTableName, AlgDataType source, AlgDataType target, DataContext context ) {
+    public static PolyValue convert( PolyValue value, PolyString column, String mappingName, String targetTableName, AlgDataType source, AlgDataType target,
+            PolyList<PolyValue> defaultValue, DataContext context ) {
         return convert( value, column, mappingName, targetTableName, source.toString(), target.toString(),
                 source.getPolyType(), target.getPolyType(), target.getPrecision(), target.getScale(),
-                PolyTypeUtil.equalSansNullability( context.getTypeFactory(), source, target ), target.isNullable(), context );
+                PolyTypeUtil.equalSansNullability( context.getTypeFactory(), source, target ), target.isNullable(), defaultValue, context );
     }
 
 }

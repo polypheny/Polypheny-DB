@@ -39,12 +39,15 @@ import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyBoolean;
+import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
+import org.polypheny.db.webui.crud.LanguageCrud;
+import org.polypheny.db.webui.models.catalog.UiColumnDefinition;
 
 class MappingResultReaderTest {
 
@@ -66,7 +69,7 @@ class MappingResultReaderTest {
         var string = factory.createPolyType( PolyType.VARCHAR, 40 );
         List<RexNode> projects = List.of( rex.makeInputRef( integer, 0 ),
                 rex.makeCall( integer, RelMappingConvertOperator.INSTANCE, rex.makeInputRef( string, 1 ),
-                        rex.makeLiteral( "amount" ), rex.makeLiteral( "Draft" ), rex.makeLiteral( "public.source" ) ),
+                        rex.makeLiteral( "amount" ), rex.makeLiteral( "Draft" ), rex.makeLiteral( "public.source" ), rex.makeArray( rex.getTypeFactory().createArrayType( rex.getTypeFactory().createPolyType( PolyType.ANY ), -1 ), List.of() ) ),
                 rex.makeLiteral( PolyBoolean.of( false ), factory.createPolyType( PolyType.BOOLEAN ) ) );
         var bad = MappingResultReader.convertRelationalRow( List.of( PolyInteger.of( 1 ), PolyString.of( "bad" ) ), projects, context, 20 );
         var good = MappingResultReader.convertRelationalRow( List.of( PolyInteger.of( 2 ), PolyString.of( "42" ) ), projects, context, 21 );
@@ -81,6 +84,26 @@ class MappingResultReaderTest {
         assertTrue( page.errors().get( 2 ).get( 1 ).contains( "NULL" ) );
         assertEquals( 2, page.errors().size() );
         assertTrue( good.errors().isEmpty() );
+    }
+
+
+    @Test
+    void displaysHistoricalDateDefaultsWithoutChangingCalendar() {
+        var factory = new JavaTypeFactoryImpl();
+        var rex = new RexBuilder( factory );
+        var context = (DataContext) Proxy.newProxyInstance( DataContext.class.getClassLoader(), new Class[]{ DataContext.class },
+                ( proxy, method, args ) -> method.getName().equals( "getTypeFactory" ) ? factory : null );
+        var date = factory.createTypeWithNullability( factory.createPolyType( PolyType.DATE ), false );
+        var nullableDate = factory.createTypeWithNullability( date, true );
+        var defaults = factory.createArrayType( factory.createPolyType( PolyType.ANY ), -1 );
+        var project = rex.makeCall( date, RelMappingConvertOperator.INSTANCE, rex.makeInputRef( nullableDate, 0 ),
+                rex.makeLiteral( "date_of_birth" ), rex.makeLiteral( "Customers" ), rex.makeLiteral( "public.customers" ),
+                rex.makeArray( defaults, List.of( PolyString.of( "1000-10-10" ) ) ) );
+        var row = MappingResultReader.convertRelationalRow( List.of( PolyNull.NULL ), List.of( project ), context, 2 );
+        assertTrue( row.errors().isEmpty() );
+        var header = List.of( UiColumnDefinition.builder().name( "date_of_birth" ).dataType( "DATE" ).build() );
+        var data = LanguageCrud.computeResultData( List.of( row.values() ), header, null );
+        assertEquals( "1000-10-10", data.get( 0 )[0] );
     }
 
 

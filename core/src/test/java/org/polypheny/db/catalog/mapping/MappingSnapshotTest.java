@@ -42,8 +42,8 @@ import org.polypheny.db.catalog.snapshot.impl.MappingSnapshotImpl;
 
 class MappingSnapshotTest {
 
-    private static final RelConvertColumnMappingRule SECOND_RULE = new RelConvertColumnMappingRule( 304 );
-    private static final RelCopyColumnMappingRule FIRST_RULE = new RelCopyColumnMappingRule( 302 );
+    private static final RelConvertColumnMappingRule SECOND_RULE = new RelConvertColumnMappingRule( 304, null, false );
+    private static final RelCopyColumnMappingRule FIRST_RULE = new RelCopyColumnMappingRule( 302, null, false );
     private static final SchemaMapping MAPPING_A = mapping( 101, 201 );
     private static final SchemaMapping MAPPING_B = mapping( 102, 202 );
     private static final SchemaMapping MAPPING_C = mapping( 103, 203 );
@@ -129,7 +129,7 @@ class MappingSnapshotTest {
     @Test
     void rejectsDifferentRuleTypesForTheSameLogicalColumn() {
         SchemaMapping mapping = new SchemaMapping( 101, "mapping_101", MappingKind.PHYSICAL_TO_LOGICAL, null, 201,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( FIRST_RULE, new RelConvertColumnMappingRule( FIRST_RULE.targetLogicalColumnId() ) ), null, Map.of(), true );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( FIRST_RULE, new RelConvertColumnMappingRule( FIRST_RULE.targetLogicalColumnId(), null, false ) ), null, Map.of(), true );
 
         assertInvalid( () -> new MappingSnapshotImpl( List.of( mapping ) ),
                 "duplicate logical column ID", Long.toString( FIRST_RULE.targetLogicalColumnId() ) );

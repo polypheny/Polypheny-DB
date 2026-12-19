@@ -129,6 +129,57 @@ class MappingRuleTypesTest {
 
 
     @Test
+    void relationalDefaultsMustFitDecimalPrecisionAndScaleWithoutRounding() {
+        var factory = AlgDataTypeFactory.DEFAULT;
+        var value = PolyValue.fromJson( "123.45" );
+        var valid = factory.createPolyType( PolyType.DECIMAL, 6, 2 );
+        assertEquals( value.asNumber().bigDecimalValue(), MappingValueValidator.convertRelationalDefault( value, valid ).asNumber().bigDecimalValue() );
+        assertEquals( value.asNumber().bigDecimalValue(), MappingValueValidator.convertRelationalDefault( PolyString.of( "123.4500" ), valid ).asNumber().bigDecimalValue() );
+        for ( var target : List.of( factory.createPolyType( PolyType.DECIMAL, 4, 2 ), factory.createPolyType( PolyType.DECIMAL, 6, 1 ),
+                factory.createPolyType( PolyType.DECIMAL, 6, 4 ) ) ) {
+            var errors = new LinkedHashMap<String, String>();
+            MappingValueValidator.validateRelationalDefault( value, target, RelConvertColumnMappingRule.DEFINITION.supportedDefaultTypes(), "Convert", "defaultValue", errors );
+            assertTrue( errors.get( "defaultValue" ).contains( target.toString() ) );
+        }
+    }
+
+
+    @Test
+    void relationalDefaultsMustFitTextAndBinaryLengthsWithoutTruncation() {
+        var factory = AlgDataTypeFactory.DEFAULT;
+        assertEquals( PolyString.of( "hello" ), MappingValueValidator.convertRelationalDefault( PolyString.of( "hello" ), factory.createPolyType( PolyType.VARCHAR, 5 ) ) );
+        assertThrows( IllegalArgumentException.class, () -> MappingValueValidator.convertRelationalDefault( PolyString.of( "hello" ), factory.createPolyType( PolyType.VARCHAR, 4 ) ) );
+        for ( PolyType type : List.of( PolyType.BINARY, PolyType.VARBINARY ) ) {
+            assertEquals( 3, MappingValueValidator.convertRelationalDefault( PolyString.of( "010203" ), factory.createPolyType( type, 3 ) ).asBinary().value.length );
+            assertThrows( IllegalArgumentException.class, () -> MappingValueValidator.convertRelationalDefault( PolyString.of( "010203" ), factory.createPolyType( type, 2 ) ) );
+        }
+    }
+
+
+    @Test
+    void relationalDateDefaultsUseTheSqlCalendarAndReportInvalidDates() {
+        var target = AlgDataTypeFactory.DEFAULT.createPolyType( PolyType.DATE );
+        assertEquals( "1000-10-10", MappingValueValidator.convertRelationalDefault( PolyString.of( "1000-10-10" ), target ).toJson() );
+        var errors = new LinkedHashMap<String, String>();
+        MappingValueValidator.validateRelationalDefault( PolyString.of( "1582-10-10" ), target,
+                RelConvertColumnMappingRule.DEFINITION.supportedDefaultTypes(), "Convert", "columns.101.defaultValue", errors );
+        assertTrue( errors.get( "columns.101.defaultValue" ).contains( "Invalid DATE value" ) );
+    }
+
+
+    @Test
+    void relationalDefaultsMustFitTemporalPrecisionWithoutTruncation() {
+        var factory = AlgDataTypeFactory.DEFAULT;
+        for ( PolyType type : List.of( PolyType.TIME, PolyType.TIMESTAMP ) ) {
+            String prefix = type == PolyType.TIME ? "" : "2026-12-18 ";
+            assertThrows( IllegalArgumentException.class, () -> MappingValueValidator.convertRelationalDefault( PolyString.of( prefix + "12:34:56.123" ), factory.createPolyType( type, 2 ) ) );
+            assertEquals( MappingValueValidator.convertRelationalDefault( PolyString.of( prefix + "12:34:56.120" ), factory.createPolyType( type, 3 ) ),
+                    MappingValueValidator.convertRelationalDefault( PolyString.of( prefix + "12:34:56.120" ), factory.createPolyType( type, 2 ) ) );
+        }
+    }
+
+
+    @Test
     void errorFallbackIsACapabilityOfTheDefaultTypeDeclaration() {
         assertTrue( DocumentConvertFieldMappingRule.DEFINITION.supportedDefaultTypes().contains( MappingValueType.ERROR ) );
         assertFalse( DocumentCopyFieldMappingRule.DEFINITION.supportedDefaultTypes().contains( MappingValueType.ERROR ) );

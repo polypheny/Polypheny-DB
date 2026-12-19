@@ -18,6 +18,7 @@ package org.polypheny.db.webui.crud;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,7 +54,7 @@ import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.ddl.RelMappingUpdate;
-import org.polypheny.db.ddl.RelMappingUpdate.ColumnName;
+import org.polypheny.db.ddl.RelMappingUpdate.ColumnUpdate;
 import org.polypheny.db.languages.OperatorRegistry;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.ConventionTraitDef;
@@ -85,16 +86,60 @@ class MappingPreviewTest {
     }
 
 
-    private RelMappingUpdate update( ColumnName requested ) {
+    private RelMappingUpdate update( ColumnUpdate requested ) {
         return new RelMappingUpdate( 7, -1, "original", "Draft", "totals", List.of( requested ), 1L, null, null,
                 List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ) ) );
     }
 
 
     @Test
+    void errorOptionShowsPreviewErrorsAndPreservesQueryFailures() {
+        var requested = new ColumnUpdate( column.id, "total", true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN", null, true );
+        var transform = plan( state(), update( requested ) );
+        assertTrue( ((RelConvertColumnMappingRule) transform.getMapping().rules().get( 0 )).errorAsDefault() );
+        var project = assertInstanceOf( LogicalRelProject.class, MappingTransformRule.REL_INSTANCE.apply( transform ) );
+        var factory = new org.polypheny.db.prepare.JavaTypeFactoryImpl();
+        var context = (org.polypheny.db.adapter.DataContext) java.lang.reflect.Proxy.newProxyInstance(
+                org.polypheny.db.adapter.DataContext.class.getClassLoader(), new Class[]{ org.polypheny.db.adapter.DataContext.class },
+                ( proxy, method, args ) -> method.getName().equals( "getTypeFactory" ) ? factory : null );
+        var row = org.polypheny.db.webui.MappingResultReader.convertRelationalRow( List.of( PolyString.of( "bad" ) ), project.getProjects(), context, 1 );
+        assertTrue( row.errors().get( 0 ).contains( "cannot convert value" ) );
+        assertEquals( null, row.values().get( 0 ) );
+        assertEquals( PolyType.INTEGER, project.getTupleType().getFields().get( 0 ).getType().getPolyType() );
+        org.polypheny.db.algebra.mapping.DocProjectionTestSupport.ensureCodegenLanguages();
+        var rex = project.getCluster().getRexBuilder();
+        var expression = project.getProjects().get( 0 ).accept( new org.polypheny.db.rex.RexShuttle() {
+            @Override
+            public org.polypheny.db.rex.RexNode visitIndexRef( org.polypheny.db.rex.RexIndexRef ref ) {
+                return rex.makeLiteral( "bad" );
+            }
+        } );
+        var executable = new org.polypheny.db.rex.RexExecutorImpl( context ).getExecutable( rex, List.of( expression ), factory.builder().build() );
+        assertThrows( org.polypheny.db.catalog.exceptions.MappingExecutionException.class, () -> executable.getFunction().apply( context ) );
+    }
+
+
+    @Test
+    void previewsDefaultsForConvertAndCopyNullabilityChanges() {
+        for ( String rule : List.of( "REL_CONVERT_COLUMN", "REL_COPY_COLUMN" ) ) {
+            var requested = new ColumnUpdate( column.id, "total", true, rule.equals( "REL_CONVERT_COLUMN" ) ? PolyType.INTEGER : null,
+                    false, null, null, rule, rule.equals( "REL_CONVERT_COLUMN" ) ? org.polypheny.db.type.entity.numerical.PolyInteger.of( 0 ) : PolyString.of( "unknown" ), false );
+            var transform = plan( state(), update( requested ) );
+            var project = assertInstanceOf( LogicalRelProject.class, MappingTransformRule.REL_INSTANCE.apply( transform ) );
+            var context = (org.polypheny.db.adapter.DataContext) java.lang.reflect.Proxy.newProxyInstance(
+                    org.polypheny.db.adapter.DataContext.class.getClassLoader(), new Class[]{ org.polypheny.db.adapter.DataContext.class },
+                    ( proxy, method, args ) -> method.getName().equals( "getTypeFactory" ) ? new org.polypheny.db.prepare.JavaTypeFactoryImpl() : null );
+            var row = org.polypheny.db.webui.MappingResultReader.convertRelationalRow( java.util.Collections.singletonList( null ), project.getProjects(), context, 1 );
+            assertEquals( requested.defaultValue(), row.values().get( 0 ) );
+            assertTrue( row.errors().isEmpty() );
+        }
+    }
+
+
+    @Test
     void buildsDraftConversionExpressionsUsingTheExistingCatalogTableName() {
         var state = state();
-        var update = update( new ColumnName( column.id, "total", true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN" ) );
+        var update = update( new ColumnUpdate( column.id, "total", true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN", null, false ) );
         var transform = plan( state, update );
         assertEquals( -1, transform.getMapping().id() );
         assertInstanceOf( RelConvertColumnMappingRule.class, transform.getMapping().rules().get( 0 ) );
@@ -115,7 +160,7 @@ class MappingPreviewTest {
     @Test
     void executesCopyRulesWithRenamedFieldsWithoutChangingTheSourceBinding() {
         var state = state();
-        var transform = plan( state, update( new ColumnName( column.id, "renamed_amount", true, null, null, null, null, "REL_COPY_COLUMN" ) ) );
+        var transform = plan( state, update( new ColumnUpdate( column.id, "renamed_amount", true, null, null, null, null, "REL_COPY_COLUMN", null, false ) ) );
         assertInstanceOf( RelCopyColumnMappingRule.class, transform.getMapping().rules().get( 0 ) );
         assertEquals( "renamed_amount", transform.getBinding().columns().get( column.id ).logicalName );
         assertEquals( "amount", state.physicalTables().get( 0 ).columns.get( 0 ).logicalName );
@@ -126,7 +171,7 @@ class MappingPreviewTest {
     @Test
     void supportsConstantsOnlyMappingsWithUniqueTransientIdsAndNullValues() {
         var state = state();
-        var update = new RelMappingUpdate( 7, -1, "original", "Draft", "totals", List.of( new ColumnName( column.id, column.name, false ) ),
+        var update = new RelMappingUpdate( 7, -1, "original", "Draft", "totals", List.of( new ColumnUpdate( column.id, column.name, false ) ),
                 1L, null, null, List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ),
                 new RelMappingUpdate.ConstantColumn( null, "empty", PolyNull.NULL ) ) );
         var transform = plan( state, update );
@@ -166,7 +211,7 @@ class MappingPreviewTest {
         var physical = new PhysicalColumn( "source_amount", 50, 60, 7, 0, column );
         return new RelMappingState( new LogicalAdapter( 7, "csv_source", "CSV", AdapterType.SOURCE, DeployMode.EMBEDDED, Map.of() ),
                 new SchemaMapping( -1, "Import", MappingKind.PHYSICAL_TO_LOGICAL, null, 50, DataModel.RELATIONAL, DataModel.RELATIONAL,
-                        List.of( new RelCopyColumnMappingRule( column.id ) ), 60L, Map.of(), true ),
+                        List.of( new RelCopyColumnMappingRule( column.id, null, false ) ), 60L, Map.of(), true ),
                 new LogicalNamespace( 1, "public", DataModel.RELATIONAL, false, false ),
                 new LogicalTable( 50, "amounts", 1, EntityType.SOURCE, null, false ), List.of( column ),
                 List.of( new PhysicalTable( 70, 60, 50, "amounts.csv", List.of( physical ), 1, "files", List.of(), 7 ) ), "original", null, null );

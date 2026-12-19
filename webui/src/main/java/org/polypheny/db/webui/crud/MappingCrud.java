@@ -393,7 +393,7 @@ public class MappingCrud {
             }
             Transaction transaction = crud.getTransaction();
             try {
-                return RelMappingConversionValidator.validate( state, request.columns(), transaction.createStatement() );
+                return RelMappingConversionValidator.validate( state, request.toColumns(), transaction.createStatement() );
             } finally {
                 if ( transaction.isActive() ) {
                     transaction.rollback( "Mapping conversion validation finished" );

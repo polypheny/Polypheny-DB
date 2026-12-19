@@ -29,6 +29,10 @@ public final class MappingRequest {
     private MappingRequest() {
     }
 
+    private static List<RelMappingUpdate.ColumnUpdate> toColumns( List<MappingModel.RelColumn> columns ) {
+        return columns == null ? null : columns.stream().map( column -> column == null ? null : column.toColumnUpdate() ).toList();
+    }
+
     // converts the API constant-column DTOs into core RelMappingUpdate.ConstantColumn objects
     private static List<RelMappingUpdate.ConstantColumn> toConstants( List<MappingModel.ConstantColumn> constants ) {
         // creates a new list of backend objects from the already-parsed request objects
@@ -64,12 +68,12 @@ public final class MappingRequest {
                                  @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
                                  @JsonProperty(value = "mappingName", required = true) String mappingName,
                                  @JsonProperty(value = "logicalTableName", required = true) String logicalTableName,
-                                 @JsonProperty(value = "columns", required = true) List<RelMappingUpdate.ColumnName> columns,
+                                 @JsonProperty(value = "columns", required = true) List<MappingModel.RelColumn> columns,
                                  Long targetNamespaceId, Long existingTargetEntityId, Long sourceAllocationId, List<MappingModel.ConstantColumn> constants ) {
 
         // Create object containing UI changes for backend
         public RelMappingUpdate toCommand() {
-            return new RelMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, existingTargetEntityId, sourceAllocationId, toConstants( constants ) );
+            return new RelMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalTableName, toColumns( columns ), targetNamespaceId, existingTargetEntityId, sourceAllocationId, toConstants( constants ) );
         }
 
     }
@@ -82,8 +86,12 @@ public final class MappingRequest {
 
     public record RelValidationRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
                                      @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
-                                     @JsonProperty(value = "columns", required = true) List<RelMappingUpdate.ColumnName> columns,
+                                     @JsonProperty(value = "columns", required = true) List<MappingModel.RelColumn> columns,
                                      Long mappingId, Long targetEntityId, Long existingTargetEntityId, Long sourceAllocationId ) {
+
+        public List<RelMappingUpdate.ColumnUpdate> toColumns() {
+            return MappingRequest.toColumns( columns );
+        }
     }
 
 
@@ -92,12 +100,12 @@ public final class MappingRequest {
                                  @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
                                  @JsonProperty(value = "mappingName", required = true) String mappingName,
                                  @JsonProperty(value = "logicalTableName", required = true) String logicalTableName,
-                                 @JsonProperty(value = "columns", required = true) List<RelMappingUpdate.ColumnName> columns,
+                                 @JsonProperty(value = "columns", required = true) List<MappingModel.RelColumn> columns,
                                  Long targetNamespaceId, List<MappingModel.ConstantColumn> constants ) {
 
         // Create object containing UI changes for backend
         public RelMappingUpdate toCommand() {
-            return new RelMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, null, null, toConstants( constants ) );
+            return new RelMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, toColumns( columns ), targetNamespaceId, null, null, toConstants( constants ) );
         }
 
     }

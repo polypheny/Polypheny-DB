@@ -116,8 +116,9 @@ public class RexBuilderTest {
         var nullableInteger = typeFactory.createTypeWithNullability( integer, true );
         var mappingName = builder.makeLiteral( "Amount conversion" );
         var targetTableName = builder.makeLiteral( "public.amounts" );
-        var conversion = builder.makeCall( integer, operator, input, fieldName, mappingName, targetTableName );
-        var nullableConversion = builder.makeCall( nullableInteger, operator, input, fieldName, mappingName, targetTableName );
+        var defaultValue = builder.makeArray( typeFactory.createArrayType( typeFactory.createPolyType( PolyType.ANY ), -1 ), List.of() );
+        var conversion = builder.makeCall( integer, operator, input, fieldName, mappingName, targetTableName, defaultValue );
+        var nullableConversion = builder.makeCall( nullableInteger, operator, input, fieldName, mappingName, targetTableName, defaultValue );
 
         assertEquals( Kind.REL_MAPPING_CONVERT, conversion.getKind() );
         assertTrue( conversion.toString().endsWith( ":" + integer.getFullTypeString() ) );
@@ -131,7 +132,7 @@ public class RexBuilderTest {
         var builder = new RexBuilder( typeFactory );
         var conversion = builder.makeCall( typeFactory.createPolyType( PolyType.INTEGER ),
                 OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), builder.makeLiteral( "42" ), builder.makeLiteral( "amount" ),
-                builder.makeLiteral( "Amount conversion" ), builder.makeLiteral( "public.amounts" ) );
+                builder.makeLiteral( "Amount conversion" ), builder.makeLiteral( "public.amounts" ), builder.makeArray( typeFactory.createArrayType( typeFactory.createPolyType( PolyType.ANY ), -1 ), List.of() ) );
         var executable = new RexExecutorImpl( null ).getExecutable( builder, List.of( conversion ), typeFactory.builder().build() );
 
         assertEquals( PolyInteger.of( 42 ), executable.getFunction().apply( null )[0] );
@@ -147,7 +148,7 @@ public class RexBuilderTest {
             var input = builder.makeLiteral( "Male", inputType, true );
             var targetType = typeFactory.createPolyType( type );
             var conversion = builder.makeCall( targetType, OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ),
-                    input, builder.makeLiteral( "date1" ), builder.makeLiteral( "customers mapping" ), builder.makeLiteral( "public.customers_mapped" ) );
+                    input, builder.makeLiteral( "date1" ), builder.makeLiteral( "customers mapping" ), builder.makeLiteral( "public.customers_mapped" ), builder.makeArray( typeFactory.createArrayType( typeFactory.createPolyType( PolyType.ANY ), -1 ), List.of() ) );
             var executable = new RexExecutorImpl( null ).getExecutable( builder, List.of( conversion ), typeFactory.builder().build() );
             var error = assertThrows( MappingExecutionException.class, () -> executable.getFunction().apply( null ) );
             assertEquals( "Mapping 'customers mapping', target 'public.customers_mapped', column 'date1': cannot convert value \"Male\" from VARCHAR(255) to " + targetType + ".", error.getMessage() );

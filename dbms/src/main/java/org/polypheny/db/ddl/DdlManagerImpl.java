@@ -109,7 +109,6 @@ import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.catalog.logistic.ConstraintType;
@@ -127,7 +126,6 @@ import org.polypheny.db.catalog.snapshot.AllocSnapshot;
 import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.config.RuntimeConfig;
-import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.monitoring.events.DdlEvent;
 import org.polypheny.db.monitoring.events.MonitoringType;
@@ -4316,7 +4314,7 @@ public class DdlManagerImpl extends DdlManager {
         var placement = allocations.addPlacement( target.id, target.namespaceId, source.adapter().id );
         // link the new logical table to allocation
         var allocation = allocations.addAllocation( source.adapter().id, placement.id, partition.id, target.id );
-        Map<Long, RelMappingUpdate.ColumnName> requested = update.columns().stream().collect( Collectors.toMap( RelMappingUpdate.ColumnName::logicalColumnId, c -> c ) );
+        Map<Long, RelMappingUpdate.ColumnUpdate> requested = update.columns().stream().collect( Collectors.toMap( RelMappingUpdate.ColumnUpdate::logicalColumnId, c -> c ) );
         Map<Long, LogicalColumn> targetColumns = new HashMap<>();
         for ( LogicalColumn column : source.columns() ) {
             // create one logical column in the new mapping target
@@ -4350,10 +4348,10 @@ public class DdlManagerImpl extends DdlManager {
 
         Map<Long, PhysicalColumn> physicalColumnsById = indexPhysicalColumnsById( physicalColumns );
         // build one mapping rule for each included column
-        var rules = update.columns().stream().filter( RelMappingUpdate.ColumnName::included ) // keep fields selected in editor
+        var rules = update.columns().stream().filter( RelMappingUpdate.ColumnUpdate::included ) // keep fields selected in editor
                 .map( column -> {
                     LogicalColumn targetColumn = targetColumns.get( column.logicalColumnId() );
-                    return SchemaMappingManager.chooseColumnRule( targetColumn, Stream.of( physicalColumnsById.get( targetColumn.id ) ), column.ruleType() );
+                    return SchemaMappingManager.chooseColumnRule( targetColumn, Stream.of( physicalColumnsById.get( targetColumn.id ) ), column.ruleType(), column.defaultValue(), column.errorAsDefault() );
                 } ).collect( Collectors.toCollection( ArrayList::new ) );
         // append constant rules
         rules.addAll( applyRelMappingConstants( target.id, target.namespaceId, List.of(), update.constants() ) );

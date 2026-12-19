@@ -55,7 +55,7 @@ public final class RelCopyColumnTransformer implements RelColumnMappingTransform
         // read this column from the input row
         // this builds part of the query plan
         if ( sourceField.getType().isNullable() != targetField.getType().isNullable() ) {
-            return RelConvertColumnTransformer.project( sourceField, targetField, expressionBuilder );
+            return RelConvertColumnTransformer.project( sourceField, targetField, rule.defaultValue(), expressionBuilder );
         }
         return expressionBuilder.getRexBuilder().makeInputRef( sourceField.getType(), sourceField.getIndex() );
     }

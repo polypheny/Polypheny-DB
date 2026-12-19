@@ -45,8 +45,8 @@ import org.polypheny.db.util.RunMode;
 
 class MappingMetadataTest {
 
-    private static final RelCopyColumnMappingRule NAME_RULE = new RelCopyColumnMappingRule( 304 );
-    private static final RelCopyColumnMappingRule ID_RULE = new RelCopyColumnMappingRule( 302 );
+    private static final RelCopyColumnMappingRule NAME_RULE = new RelCopyColumnMappingRule( 304, null, false );
+    private static final RelCopyColumnMappingRule ID_RULE = new RelCopyColumnMappingRule( 302, null, false );
 
 
     @BeforeAll

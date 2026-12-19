@@ -177,7 +177,7 @@ class MappingSourceRefreshTest {
         catalog.commit();
         assertEquals( List.of( "id", "name", "age" ), catalog.getSnapshot().rel().getColumns( table.id ).stream().map( c -> c.name ).toList() );
         assertEquals( "Customer import", mapping().name() );
-        assertEquals( catalog.getSnapshot().rel().getColumns( table.id ).stream().map( c -> new RelCopyColumnMappingRule( c.id ) ).toList(), mapping().rules() );
+        assertEquals( catalog.getSnapshot().rel().getColumns( table.id ).stream().map( c -> new RelCopyColumnMappingRule( c.id, null, false ) ).toList(), mapping().rules() );
     }
 
     @Test

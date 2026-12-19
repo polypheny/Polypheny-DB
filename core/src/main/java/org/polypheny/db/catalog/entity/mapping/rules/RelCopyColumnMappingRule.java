@@ -17,19 +17,23 @@
 package org.polypheny.db.catalog.entity.mapping.rules;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.activej.serializer.annotations.SerializeClass;
+import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
+import org.polypheny.db.type.entity.PolyValue;
 
 /**
  * Maps a physical column to logical column.
  */
 @SerializeRecord
-public record RelCopyColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements RelColumnMappingRule {
+public record RelCopyColumnMappingRule( @JsonProperty long targetLogicalColumnId,
+        @JsonProperty @SerializeNullable @SerializeClass(MappingValueSerializerDef.class) PolyValue defaultValue, @JsonProperty boolean errorAsDefault ) implements RelColumnMappingRule {
 
     public static final RuleDefinition<RelCopyColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_COPY_COLUMN", "Copy", RelCopyColumnMappingRule.class,
                     List.of(),
-                    List.of(),
+                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
                     List.of() );
 
 }

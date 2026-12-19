@@ -125,7 +125,7 @@ class DocumentMappingCatalogTest {
         var before = catalog.getSnapshot();
         for ( var rules : List.<List<MappingRule>>of( List.of( new DocumentCopyFieldMappingRule( List.of(), List.of(), null ) ),
                 List.of( new DocumentCopyEntireMappingRule(), new DocumentCopyEntireMappingRule() ),
-                List.of( new RelCopyColumnMappingRule( 99 ) ) ) ) {
+                List.of( new RelCopyColumnMappingRule( 99, null, false ) ) ) ) {
             var invalid = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
                     DataModel.DOCUMENT, DataModel.DOCUMENT, List.copyOf( rules ), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
             assertThrows( MappingException.class, () -> catalog.addSchemaMapping( invalid ) );
@@ -141,7 +141,7 @@ class DocumentMappingCatalogTest {
     @Test
     void documentTargetCannotUseColumnTransformations() {
         var invalid = new SchemaMapping( mapping.id(), mapping.name(), mapping.kind(), null, collection.id,
-                DataModel.RELATIONAL, DataModel.DOCUMENT, List.of( new RelConvertColumnMappingRule( 99 ) ), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
+                DataModel.RELATIONAL, DataModel.DOCUMENT, List.of( new RelConvertColumnMappingRule( 99, null, false ) ), allocation.id, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
 
         assertFalse( SchemaMappingManager.usesColumnTransformations( catalog.getSnapshot(), invalid ) );
     }

@@ -61,8 +61,8 @@ import org.polypheny.db.util.RunMode;
 class CsvSourceRegistrationTest {
 
     @Test
-    void exportsCsvRegistrationMetadata( @TempDir Path directory ) throws IOException {
-        Files.writeString( directory.resolve( "employees.csv" ), "id:long,Employee Name:string,active:boolean\n1,Ada,true\n" );
+    void exportsCsvRegistrationMetadataFromHeaderOnly( @TempDir Path directory ) throws IOException {
+        Files.writeString( directory.resolve( "employees.csv" ), "id:long,Employee Name:string,active:boolean\n1,Ada,true\n2,\"unterminated" );
 
         newCatalog();
 
@@ -80,6 +80,8 @@ class CsvSourceRegistrationTest {
             assertEquals( List.of( "id", "employeename", "active" ),
                     columns.stream().map( ExportedColumn::name ).toList() );
             assertEquals( List.of( 1, 2, 3 ), columns.stream().map( ExportedColumn::physicalPosition ).toList() );
+            assertEquals( List.of( false, true, true ), columns.stream().map( ExportedColumn::nullable ).toList() );
+            assertEquals( List.of( true, false, false ), columns.stream().map( ExportedColumn::primary ).toList() );
             assertEquals( PolyType.BIGINT, columns.get( 0 ).type() );
             assertEquals( PolyType.VARCHAR, columns.get( 1 ).type() );
             assertEquals( 42, columns.get( 1 ).length() );
@@ -135,7 +137,8 @@ class CsvSourceRegistrationTest {
             assertEquals( "employees", source.adapterCatalog.fromAllocation( allocationId ).name );
             var logicalColumns = catalog.getSnapshot().rel().getColumns( mapping.targetEntityId() );
             assertEquals( 2, logicalColumns.size() );
-            assertEquals( logicalColumns.stream().map( column -> new RelCopyColumnMappingRule( column.id ) ).toList(), mapping.rules() );
+            assertEquals( List.of( false, true ), logicalColumns.stream().map( column -> column.nullable ).toList() );
+            assertEquals( logicalColumns.stream().map( column -> new RelCopyColumnMappingRule( column.id, null, false ) ).toList(), mapping.rules() );
 
             catalog.commit();
             assertEquals( mapping, catalog.getSnapshot().mappings().getMappingsForLogicalEntity( mapping.targetEntityId() ).get( 0 ) );
@@ -169,7 +172,7 @@ class CsvSourceRegistrationTest {
                     } );
             var ddl = new DdlManagerImpl( catalog );
             var draft = RelMappingState.draft( catalog, adapterId, mapping.targetEntityId() );
-            var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id,
+            var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id,
                     "target_" + column.name, column.name.equals( "name" ) ) ).toList();
             var initialTarget = ddl.createRelMapping( mapping.targetEntityId(), new RelMappingUpdate( adapterId, -1, draft.revision(),
                     "Employee names", "employee_names", names ), statement );
@@ -185,7 +188,7 @@ class CsvSourceRegistrationTest {
 
             long reportingNamespace = catalog.createNamespace( "csv_reporting", DataModel.RELATIONAL, false, false );
             catalog.commit();
-            var movedColumns = initialTarget.columns().stream().map( column -> new RelMappingUpdate.ColumnName(
+            var movedColumns = initialTarget.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate(
                     column.id, column.name, initialTarget.isIncluded( column.id ) ) ).toList();
             var created = ddl.updateRelMapping( new RelMappingUpdate( adapterId, initialTarget.mapping().id(), initialTarget.revision(),
                     initialTarget.mapping().name(), initialTarget.table().name, movedColumns, reportingNamespace ), statement );
@@ -210,7 +213,7 @@ class CsvSourceRegistrationTest {
             assertEquals( contents, Files.readString( csvFile ) );
             assertThrows( MappingDuplicateException.class, () -> RelMappingState.draft( catalog, adapterId, created.table().id, created.table().id, targetAllocation.id ) );
             var incoming = RelMappingState.draft( catalog, adapterId, extraMapping.targetEntityId(), created.table().id, extraAllocationId );
-            var incomingNames = incoming.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id,
+            var incomingNames = incoming.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id,
                     column.name.equals( "name" ) ? "target_name" : column.name, column.name.equals( "name" ) ) ).toList();
             var attached = ddl.createRelMapping( extraMapping.targetEntityId(), new RelMappingUpdate( adapterId, -1, incoming.revision(),
                     incoming.mapping().name(), created.table().name, incomingNames, created.namespace().id, created.table().id, extraAllocationId ), statement );

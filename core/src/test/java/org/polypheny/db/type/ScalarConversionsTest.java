@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -103,6 +104,28 @@ class ScalarConversionsTest {
                 PolyValue converted = ScalarConversions.convert( input, source, target, type.getPrecision(), type.getScale(), null );
                 assertInstanceOf( samples.get( target ).getClass(), converted, source + " to " + target );
             }
+        }
+    }
+
+
+    @Test
+    void datesPreserveTheirSqlCalendarRepresentation() {
+        for ( String text : List.of( "0001-01-01", "1000-10-10", "1500-02-28", "1500-02-29", "1582-10-04",
+                "1582-10-15", "1965-05-18", "1969-12-31", "1970-01-01", "2024-02-29" ) ) {
+            var date = ScalarConversions.convert( PolyString.of( text ), PolyType.VARCHAR, PolyType.DATE, -1, -1, null );
+            assertEquals( text, date.toJson() );
+            assertEquals( text, date.toString() );
+        }
+        assertEquals( "null", PolyDate.of( (Long) null ).toJson() );
+    }
+
+
+    @Test
+    void rejectsInvalidDatesAndDatesMissingFromTheSqlCalendar() {
+        for ( String text : List.of( "", "bad", "0000-01-01", "1582-10-10", "1700-02-29", "2023-02-29",
+                "2024-02-30", "2024-13-01", "2024-01-00", "2024-02-29junk", "2024-02-29 00:00:00" ) ) {
+            assertThrows( IllegalArgumentException.class,
+                    () -> ScalarConversions.convert( PolyString.of( text ), PolyType.VARCHAR, PolyType.DATE, -1, -1, null ), text );
         }
     }
 

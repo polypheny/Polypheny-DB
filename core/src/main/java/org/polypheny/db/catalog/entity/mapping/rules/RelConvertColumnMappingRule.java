@@ -17,14 +17,18 @@
 package org.polypheny.db.catalog.entity.mapping.rules;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.activej.serializer.annotations.SerializeClass;
+import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.ScalarConversions;
+import org.polypheny.db.type.entity.PolyValue;
 
 @SerializeRecord
-public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColumnId ) implements RelColumnMappingRule {
+public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColumnId,
+        @JsonProperty @SerializeNullable @SerializeClass(MappingValueSerializerDef.class) PolyValue defaultValue, @JsonProperty boolean errorAsDefault ) implements RelColumnMappingRule {
 
     public static final RuleDefinition<RelConvertColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_CONVERT_COLUMN", "Convert", RelConvertColumnMappingRule.class,
@@ -33,7 +37,7 @@ public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColum
                             PolyType.DATE, PolyType.TIME, PolyType.TIMESTAMP, PolyType.INTERVAL,
                             PolyType.CHAR, PolyType.VARCHAR, PolyType.TEXT, PolyType.BINARY, PolyType.VARBINARY,
                             PolyType.JSON, PolyType.GEOMETRY, PolyType.FILE, PolyType.IMAGE, PolyType.VIDEO, PolyType.AUDIO ),
-                    List.of(),
+                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
                     List.of() );
 
 

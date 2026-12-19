@@ -33,6 +33,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.polypheny.db.algebra.mapping.MappingValueValidator;
 import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -47,11 +48,11 @@ import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
+import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.exceptions.MappingError;
@@ -61,7 +62,7 @@ import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.logistic.Pattern;
 import org.polypheny.db.catalog.snapshot.Snapshot;
-import org.polypheny.db.ddl.RelMappingUpdate.ColumnName;
+import org.polypheny.db.ddl.RelMappingUpdate.ColumnUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.ScalarConversions;
@@ -178,7 +179,7 @@ public record RelMappingState(
         var snapshot = catalog.getSnapshot();
         var table = snapshot.rel().getTable( targetEntityId ).orElseThrow( MappingError.Missing::resource );
         var rules = catalog.getLogicalRel( table.namespaceId ).getColumns().values().stream().filter( c -> c.tableId == table.id )
-                .sorted( Comparator.comparingInt( c -> c.position ) ).<MappingRule>map( column -> new RelCopyColumnMappingRule( column.id ) ).toList();
+                .sorted( Comparator.comparingInt( c -> c.position ) ).<MappingRule>map( column -> new RelCopyColumnMappingRule( column.id, null, false ) ).toList();
         var mapping = new SchemaMapping( -1, "New mapping", MappingKind.PHYSICAL_TO_LOGICAL, null, table.id,
                 DataModel.RELATIONAL, DataModel.RELATIONAL, rules, null, Map.of(), true );
         long allocationId = snapshot.alloc().getFromLogical( table.id ).stream().filter( allocation -> allocation.adapterId == adapterId
@@ -202,7 +203,7 @@ public record RelMappingState(
         List<LogicalColumn> draftColumns = source.physicalTables().get( 0 ).columns.stream().map( column -> new LogicalColumn(
                 column.id, column.name, table.id, table.namespaceId, column.position + 1, column.type, column.collectionsType,
                 column.length, column.scale, column.dimension, column.cardinality, column.nullable, column.elementsNullable, column.collation, column.defaultValue ) ).toList();
-        rules = draftColumns.stream().<MappingRule>map( column -> new RelCopyColumnMappingRule( column.id ) ).toList();
+        rules = draftColumns.stream().<MappingRule>map( column -> new RelCopyColumnMappingRule( column.id, null, false ) ).toList();
         mapping = new SchemaMapping( -1, mapping.name(), mapping.kind(), null, table.id, mapping.sourceModel(), mapping.targetModel(), rules, allocationId, mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
         if ( existingTargetEntityId != null ) {
             var target = snapshot.rel().getTable( existingTargetEntityId ).orElseThrow( MappingError.Missing::resource );
@@ -319,11 +320,11 @@ public record RelMappingState(
                 .anyMatch( t -> (mapping.id() < 0 || t.id != table.id) && key( t.name, targetNamespace ).equals( key( tableName, targetNamespace ) ) ) ) {
             errors.put( "logicalTableName", "An entity with this name already exists in the namespace." );
         }
-        Map<Long, ColumnName> requested = new HashMap<>();
+        Map<Long, ColumnUpdate> requested = new HashMap<>();
         if ( update.columns() == null ) {
             errors.put( "columns", "Supply the complete existing column set." );
         } else {
-            for ( ColumnName column : update.columns() ) {
+            for ( ColumnUpdate column : update.columns() ) {
                 if ( column == null || requested.containsKey( column.logicalColumnId() ) ) {
                     errors.put( "columns", "Column IDs must be present and unique." );
                 } else {
@@ -334,12 +335,12 @@ public record RelMappingState(
         if ( !requested.keySet().equals( sourceColumns().stream().map( c -> c.id ).collect( java.util.stream.Collectors.toSet() ) ) ) {
             errors.put( "columns", "The request must contain exactly the existing logical column IDs." );
         }
-        List<ColumnName> names = new ArrayList<>();
+        List<ColumnUpdate> names = new ArrayList<>();
         boolean namespaceChanged = targetNamespace.id != namespace.id;
         boolean logicalChanged = namespaceChanged || !tableName.equals( table.name );
         for ( LogicalColumn column : sourceColumns() ) {
             String field = "columns." + column.id;
-            ColumnName requestedColumn = requested.get( column.id );
+            ColumnUpdate requestedColumn = requested.get( column.id );
             boolean included = requestedColumn == null || requestedColumn.included() == null ? isIncluded( column.id ) : requestedColumn.included();
             String name = included && requestedColumn != null ? validateName( requestedColumn.logicalName(), column.name, field, errors, targetNamespace ) : column.name;
             if ( fixedTargetEntityId == null && mapping.id() >= 0 && columns.stream().anyMatch( other -> other.id != column.id && key( other.name, targetNamespace ).equals( key( name, targetNamespace ) ) ) ) {
@@ -351,7 +352,7 @@ public record RelMappingState(
             if ( included && physicalTables.stream().flatMap( physical -> physical.columns.stream() ).noneMatch( physical -> physical.id == column.id ) ) {
                 errors.put( field, "The selected source does not contain this field." );
             }
-            ColumnName normalized = normalizeColumnUpdate( column, requestedColumn, name, included, errors );
+            ColumnUpdate normalized = normalizeColumnUpdate( column, requestedColumn, name, included, errors );
             logicalChanged |= !name.equals( column.name ) || included != isIncluded( column.id ) || normalized.changesTypeOrNullability();
             names.add( normalized );
         }
@@ -359,7 +360,7 @@ public record RelMappingState(
         var constants = validateConstants( update.constants() == null ? constants() : update.constants(), names, targetNamespace, errors );
         boolean constantsChanged = !constants.equals( constants() );
         logicalChanged |= constantsChanged;
-        if ( names.stream().noneMatch( ColumnName::included ) && constants.isEmpty() ) {
+        if ( names.stream().noneMatch( ColumnUpdate::included ) && constants.isEmpty() ) {
             errors.put( "columns", "Include at least one field in the target entity." );
         }
         if ( fixedTargetEntityId != null ) {
@@ -375,7 +376,7 @@ public record RelMappingState(
             }
             if ( mapping.id() < 0 ) {
                 var targetColumns = snapshot.rel().getColumns( table.id );
-                var included = names.stream().filter( ColumnName::included ).toList();
+                var included = names.stream().filter( ColumnUpdate::included ).toList();
                 if ( included.size() != targetColumns.size() || targetColumns.stream().anyMatch( targetColumn -> included.stream().noneMatch( requestedColumn ->
                         key( requestedColumn.logicalName(), namespace ).equals( key( targetColumn.name, namespace ) )
                                 && compatible( columns.stream().filter( sourceColumn -> sourceColumn.id == requestedColumn.logicalColumnId() ).findFirst()
@@ -389,8 +390,8 @@ public record RelMappingState(
         }
         if ( logicalChanged && mapping.id() >= 0 ) {
             List<String> dependencies = new ArrayList<>( snapshot.rel().getConnectedViews( table.id ).stream().map( v -> v.name ).toList() );
-            Set<Long> excluded = names.stream().filter( c -> !c.included() ).map( ColumnName::logicalColumnId ).collect( Collectors.toSet() );
-            Set<Long> changedTypes = names.stream().filter( ColumnName::changesTypeOrNullability ).map( ColumnName::logicalColumnId ).collect( Collectors.toSet() );
+            Set<Long> excluded = names.stream().filter( c -> !c.included() ).map( ColumnUpdate::logicalColumnId ).collect( Collectors.toSet() );
+            Set<Long> changedTypes = names.stream().filter( ColumnUpdate::changesTypeOrNullability ).map( ColumnUpdate::logicalColumnId ).collect( Collectors.toSet() );
             snapshot.rel().getExportedKeys( table.id ).stream()
                     .filter( key -> key.referencedKeyFieldIds.stream().anyMatch( id -> excluded.contains( id ) || changedTypes.contains( id ) ) )
                     .map( key -> key.name ).forEach( dependencies::add );
@@ -425,9 +426,9 @@ public record RelMappingState(
     /**
      * Add validation and normalization for the requested constants
      */
-    private List<RelMappingUpdate.ConstantColumn> validateConstants( List<RelMappingUpdate.ConstantColumn> requested, List<ColumnName> sources,
+    private List<RelMappingUpdate.ConstantColumn> validateConstants( List<RelMappingUpdate.ConstantColumn> requested, List<ColumnUpdate> sources,
             LogicalNamespace targetNamespace, Map<String, String> errors ) {
-        if ( requested.size() + sources.stream().filter( ColumnName::included ).count() > 1000 ) {
+        if ( requested.size() + sources.stream().filter( ColumnUpdate::included ).count() > 1000 ) {
             errors.put( "constants", "Specify at most 1000 mapping rules." );
         }
         List<RelMappingUpdate.ConstantColumn> result = new ArrayList<>();
@@ -471,14 +472,14 @@ public record RelMappingState(
     /**
      * Resolves a proposed field using the same type and rule validation as a mapping update, without changing the catalog.
      */
-    public LogicalColumn previewColumn( ColumnName requested ) {
+    public LogicalColumn previewColumn( ColumnUpdate requested ) {
         if ( requested == null || Boolean.FALSE.equals( requested.included() ) ) {
             throw MappingError.Validation.fields( Map.of( "columns", "Supply an included field to check." ) );
         }
         LogicalColumn column = columns.stream().filter( field -> field.id == requested.logicalColumnId() ).findFirst()
                 .orElseThrow( () -> MappingError.Missing.logicalColumn( mapping.id(), requested.logicalColumnId() ) );
         Map<String, String> errors = new LinkedHashMap<>();
-        ColumnName normalized = normalizeColumnUpdate( column, requested, column.name, true, errors );
+        ColumnUpdate normalized = normalizeColumnUpdate( column, requested, column.name, true, errors );
         if ( !errors.isEmpty() ) {
             throw MappingError.Validation.fields( errors );
         }
@@ -492,11 +493,11 @@ public record RelMappingState(
 
 
     /**
-     * Returns a ColumnName ready for the mapping update.
+     * Returns a ColumnUpdate ready for the mapping update.
      */
-    private ColumnName normalizeColumnUpdate( LogicalColumn column, ColumnName requestedColumn, String name, boolean included, Map<String, String> errors ) {
+    private ColumnUpdate normalizeColumnUpdate( LogicalColumn column, ColumnUpdate requestedColumn, String name, boolean included, Map<String, String> errors ) {
         if ( requestedColumn == null ) {
-            return new ColumnName( column.id, name, included );
+            return new ColumnUpdate( column.id, name, included );
         }
         PolyType type = Objects.requireNonNullElse( requestedColumn.targetType(), column.type );
         Boolean nullable = requestedColumn.targetNullable();
@@ -529,11 +530,30 @@ public record RelMappingState(
         if ( ruleType == null && included && !isIncluded( column.id ) ) {
             ruleType = mapping.excludedColumnRules().get( column.id );
         }
-        ColumnName normalized = typeChanged
-                ? new ColumnName( column.id, name, included, type, nullable, precision, scale, ruleType )
-                : new ColumnName( column.id, name, included, null, nullable, null, null, ruleType );
+        ColumnUpdate normalized = typeChanged
+                ? new ColumnUpdate( column.id, name, included, type, nullable, precision, scale, ruleType, requestedColumn.defaultValue(), requestedColumn.errorAsDefault() )
+                : new ColumnUpdate( column.id, name, included, null, nullable, null, null, ruleType, requestedColumn.defaultValue(), requestedColumn.errorAsDefault() );
         if ( normalized.changesTypeOrNullability() || normalized.ruleType() != null ) {
             validateColumnConversion( column, normalized, errors );
+        }
+        if ( requestedColumn.defaultValue() != null || requestedColumn.errorAsDefault() ) {
+            String field = "columns." + column.id + ".defaultValue";
+            var target = column.toBuilder().type( type ).length( precision ).scale( scale )
+                    .nullable( requestedColumn.targetNullable() == null ? column.nullable : requestedColumn.targetNullable() ).build();
+            var previous = mapping.rules().stream().filter( rule -> rule instanceof RelColumnMappingRule rel && rel.targetLogicalColumnId() == column.id )
+                    .findFirst().orElse( null );
+            boolean convert = RelConvertColumnMappingRule.DEFINITION.id().equals( ruleType )
+                    || ruleType == null && (typeChanged || previous instanceof RelConvertColumnMappingRule);
+            if ( !included || target.collectionsType != null || !convert && (target.nullable || physicalColumns( column.id ).noneMatch( source -> source.nullable )) ) {
+                errors.put( field, "A default requires Convert or a nullable source mapped to a non-nullable target." );
+            } else {
+                var definition = convert ? RelConvertColumnMappingRule.DEFINITION : RelCopyColumnMappingRule.DEFINITION;
+                if ( requestedColumn.errorAsDefault() && requestedColumn.defaultValue() != null ) {
+                    errors.put( field, "Choose either a default value or the conversion error." );
+                }
+                MappingValueValidator.validateRelationalDefault( requestedColumn.defaultValue(), target.getAlgDataType( AlgDataTypeFactory.DEFAULT ),
+                        definition.supportedDefaultTypes(), definition.label(), field, errors );
+            }
         }
         return normalized;
     }
@@ -545,7 +565,7 @@ public record RelMappingState(
      * - checks supported conversions
      * If validation fails, it adds a field-specific error under columns.<id>
      */
-    private void validateColumnConversion( LogicalColumn column, ColumnName update, Map<String, String> errors ) {
+    private void validateColumnConversion( LogicalColumn column, ColumnUpdate update, Map<String, String> errors ) {
         String field = "columns." + column.id;
         PolyType type = update.targetType();
         // shared or fixed target || column excluded || collection valued column
@@ -624,7 +644,7 @@ public record RelMappingState(
     /**
      * Checks whether changing a column’s type or nullability in a saved mapping would affect objects that depend on the logical table
      */
-    private void addColumnConversionDependencies( Snapshot snapshot, List<ColumnName> updates, Set<Long> changedColumns, List<String> dependencies ) {
+    private void addColumnConversionDependencies( Snapshot snapshot, List<ColumnUpdate> updates, Set<Long> changedColumns, List<String> dependencies ) {
         snapshot.rel().getForeignKeys( table.id ).stream().filter( key -> key.fieldIds.stream().anyMatch( changedColumns::contains ) )
                 .map( key -> key.name ).forEach( dependencies::add );
         snapshot.rel().getConstraints( table.id ).stream().filter( constraint -> constraint.key.fieldIds.stream().anyMatch( changedColumns::contains ) )

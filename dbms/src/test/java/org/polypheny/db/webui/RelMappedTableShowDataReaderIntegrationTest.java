@@ -90,16 +90,16 @@ class RelMappedTableShowDataReaderIntegrationTest {
             var source = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, table ).orElseThrow();
             var draft = RelMappingState.draft( Catalog.getInstance(), adapterId, source.id );
             var columns = draft.columns().stream().map( column -> switch ( column.name ) {
-                case "amount" -> new RelMappingUpdate.ColumnName( column.id, column.name, true, PolyType.INTEGER, true );
-                case "optional" -> new RelMappingUpdate.ColumnName( column.id, column.name, true, null, true, null, null, RelCopyColumnMappingRule.DEFINITION.id() );
-                default -> new RelMappingUpdate.ColumnName( column.id, column.name, true );
+                case "amount" -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, true );
+                case "optional" -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true, null, true, null, null, RelCopyColumnMappingRule.DEFINITION.id(), null, false );
+                default -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true );
             } ).toList();
             var update = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), draft.table().name, columns, draft.namespace().id );
             var transaction = TestHelper.getInstance().getTransaction();
             var mapped = DdlManager.getInstance().createRelMapping( source.id, update, transaction.createStatement() );
             var optional = mapped.columns().stream().filter( column -> column.name.equals( "optional" ) ).findFirst().orElseThrow();
             assertTrue( optional.nullable );
-            assertTrue( mapped.mapping().rules().contains( new RelCopyColumnMappingRule( optional.id ) ) );
+            assertTrue( mapped.mapping().rules().contains( new RelCopyColumnMappingRule( optional.id, null, false ) ) );
 
             var request = UIRequest.builder().entityId( mapped.table().id ).namespace( Catalog.DEFAULT_NAMESPACE_NAME ).currentPage( 1 ).build();
             var first = crud.getTable( request );
@@ -153,8 +153,8 @@ class RelMappedTableShowDataReaderIntegrationTest {
             var source = Catalog.snapshot().rel().getTable( Catalog.DEFAULT_NAMESPACE_NAME, table ).orElseThrow();
             var draft = RelMappingState.draft( Catalog.getInstance(), adapterId, source.id );
             var columns = draft.columns().stream().map( column -> column.name.equals( "gender" )
-                    ? new RelMappingUpdate.ColumnName( column.id, "date1", true, PolyType.TIMESTAMP, null )
-                    : new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+                    ? new RelMappingUpdate.ColumnUpdate( column.id, "date1", true, PolyType.TIMESTAMP, null )
+                    : new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
             var update = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), draft.table().name, columns, draft.namespace().id );
             var mapped = DdlManager.getInstance().createRelMapping( source.id, update, TestHelper.getInstance().getTransaction().createStatement() );
 
@@ -184,8 +184,8 @@ class RelMappedTableShowDataReaderIntegrationTest {
     private static void verifyAnalyzedMappingPlans( Crud crud, long adapterId, long sourceId, String target ) throws Exception {
         var draft = RelMappingState.draft( Catalog.getInstance(), adapterId, sourceId );
         var columns = draft.columns().stream().map( column -> column.name.equals( "id" )
-                ? new RelMappingUpdate.ColumnName( column.id, column.name, true, PolyType.DOUBLE, false )
-                : new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+                ? new RelMappingUpdate.ColumnUpdate( column.id, column.name, true, PolyType.DOUBLE, false )
+                : new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         var update = new RelMappingUpdate( adapterId, -1, draft.revision(), target, target, columns, draft.namespace().id );
         var manager = crud.getTransactionManager();
         DdlManager.getInstance().createRelMapping( sourceId, update, TestHelper.getInstance().getTransaction().createStatement() );

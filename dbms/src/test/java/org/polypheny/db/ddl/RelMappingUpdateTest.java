@@ -145,7 +145,7 @@ class RelMappingUpdateTest {
                 "source_file", physicalColumns, namespaceId, "files", List.of(), adapterId ) );
         catalog.updateSnapshot();
         var mapping = new SchemaMapping( catalog.idBuilder.getNewMappingId(), "Source import", MappingKind.PHYSICAL_TO_LOGICAL, null, table.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, columns.stream().<MappingRule>map( c -> new RelCopyColumnMappingRule( c.id ) ).toList(), null, Map.of(), true );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, columns.stream().<MappingRule>map( c -> new RelCopyColumnMappingRule( c.id, null, false ) ).toList(), null, Map.of(), true );
         catalog.addSchemaMapping( mapping );
         catalog.commit();
         original = RelMappingState.load( catalog, adapterId, mapping.id() );
@@ -205,7 +205,7 @@ class RelMappingUpdateTest {
         assertEquals( physical, physicalCatalog.fromAllocation( allocationId ) );
         assertTrue( SchemaMappingManager.usesColumnTransformations( catalog.getSnapshot(), saved.mapping() ) );
         var labelOnly = new RelMappingUpdate( adapterId, saved.mapping().id(), saved.revision(), "Constant import", saved.table().name,
-                saved.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList() );
+                saved.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList() );
         saved = ddl.updateRelMapping( labelOnly, statement );
         assertEquals( 4, saved.constants().size() );
         var origin = saved.constants().get( 0 );
@@ -225,7 +225,7 @@ class RelMappingUpdateTest {
     @Test
     void createsConstantsOnlyTargetsAndProjectsTypedLiterals() throws Exception {
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var selected = draft.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, false ) ).toList();
+        var selected = draft.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, false ) ).toList();
         var constants = List.of( new RelMappingUpdate.ConstantColumn( null, "origin", PolyString.of( "CRM" ) ) );
         var created = new DdlManagerImpl( catalog ).createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(), "Constants only", "constants_only",
                 selected, draft.namespace().id, null, draft.mapping().sourceAllocationId(), constants ), statement );
@@ -271,6 +271,55 @@ class RelMappingUpdateTest {
 
 
     @Test
+    void savesAndClearsTheErrorOptionForCopyAndConvert() throws Exception {
+        var ddl = new DdlManagerImpl( catalog );
+        var state = original;
+        for ( String ruleType : List.of( "REL_COPY_COLUMN", "REL_CONVERT_COLUMN" ) ) {
+            for ( boolean errorAsDefault : List.of( true, false ) ) {
+                var requested = List.of( new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, "id", true ),
+                        new RelMappingUpdate.ColumnUpdate( columns.get( 1 ).id, "name", true, null, false, null, null, ruleType, null, errorAsDefault ) );
+                state = ddl.updateRelMapping( new RelMappingUpdate( adapterId, state.mapping().id(), state.revision(), state.mapping().name(), state.table().name, requested ), statement );
+                var rule = state.mapping().rules().stream().filter( candidate -> candidate instanceof org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule column
+                        && column.targetLogicalColumnId() == columns.get( 1 ).id ).findFirst().orElseThrow();
+                assertEquals( errorAsDefault, rule instanceof RelCopyColumnMappingRule copy ? copy.errorAsDefault() : ((RelConvertColumnMappingRule) rule).errorAsDefault() );
+            }
+        }
+    }
+
+
+    @Test
+    void savesChangesAndRemovesConversionDefaultsWithoutChangingTheTargetSchema() throws Exception {
+        var ddl = new DdlManagerImpl( catalog );
+        var state = original;
+        for ( var value : java.util.Arrays.asList( PolyInteger.of( 0 ), PolyInteger.of( 7 ), null ) ) {
+            var command = new RelMappingUpdate( adapterId, state.mapping().id(), state.revision(), state.mapping().name(), state.table().name,
+                    List.of( new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, "id", true ),
+                            new RelMappingUpdate.ColumnUpdate( columns.get( 1 ).id, "name", true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN", value, false ) ) );
+            state = ddl.updateRelMapping( command, statement );
+            var rule = (RelConvertColumnMappingRule) state.mapping().rules().stream().filter( RelConvertColumnMappingRule.class::isInstance ).findFirst().orElseThrow();
+            assertEquals( value, rule.defaultValue() );
+            assertEquals( PolyType.INTEGER, state.columns().get( 1 ).type );
+            assertFalse( state.columns().get( 1 ).nullable );
+            assertEquals( value, ((RelConvertColumnMappingRule) RelMappingState.load( catalog, adapterId, state.mapping().id() ).mapping().rules().stream()
+                    .filter( RelConvertColumnMappingRule.class::isInstance ).findFirst().orElseThrow()).defaultValue() );
+        }
+    }
+
+
+    @Test
+    void savesCopyDefaultsForNullableSourcesWithNonNullableTargets() throws Exception {
+        var command = new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(), original.mapping().name(), original.table().name,
+                List.of( new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, "id", true ),
+                        new RelMappingUpdate.ColumnUpdate( columns.get( 1 ).id, "name", true, null, false, null, null, "REL_COPY_COLUMN", PolyString.of( "unknown" ), false ) ) );
+        var saved = new DdlManagerImpl( catalog ).updateRelMapping( command, statement );
+        var rule = saved.mapping().rules().stream().filter( candidate -> candidate instanceof RelCopyColumnMappingRule copy && copy.targetLogicalColumnId() == columns.get( 1 ).id )
+                .map( RelCopyColumnMappingRule.class::cast ).findFirst().orElseThrow();
+        assertEquals( PolyString.of( "unknown" ), rule.defaultValue() );
+        assertFalse( saved.columns().get( 1 ).nullable );
+    }
+
+
+    @Test
     void preservesConstantsAcrossNamespaceMovesAndBlocksChangesWithViews() throws Exception {
         var ddl = new DdlManagerImpl( catalog );
         var saved = ddl.updateRelMapping( withConstants( original, List.of(
@@ -296,7 +345,7 @@ class RelMappingUpdateTest {
 
     private RelMappingUpdate withConstants( RelMappingState state, List<RelMappingUpdate.ConstantColumn> constants ) {
         return new RelMappingUpdate( adapterId, state.mapping().id(), state.revision(), state.mapping().name(), state.table().name,
-                state.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, state.isIncluded( column.id ) ) ).toList(),
+                state.sourceColumns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, state.isIncluded( column.id ) ) ).toList(),
                 state.namespace().id, null, state.mapping().sourceAllocationId(), constants );
     }
 
@@ -369,8 +418,8 @@ class RelMappingUpdateTest {
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
         doThrow( new RuntimeException( "Injected commit failure" ) ).when( transaction ).commit();
         var command = new RelMappingUpdate( adapterId, -1, draft.revision(), "Failed", "renamed_source",
-                List.of( new RelMappingUpdate.ColumnName( columns.get( 0 ).id, "customer_id", true ),
-                        new RelMappingUpdate.ColumnName( columns.get( 1 ).id, "name", true ) ) );
+                List.of( new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, "customer_id", true ),
+                        new RelMappingUpdate.ColumnUpdate( columns.get( 1 ).id, "name", true ) ) );
         assertThrows( RuntimeException.class, () -> ddl.createRelMapping( table.id, command, statement ) );
         assertEquals( original.mapping(), catalog.getSnapshot().mappings().getMappingsForLogicalEntity( table.id ).get( 0 ) );
         assertTrue( catalog.getSnapshot().rel().getTable( table.namespaceId, "renamed_source" ).isEmpty() );
@@ -428,7 +477,7 @@ class RelMappingUpdateTest {
     void rejectsDuplicateMappingNamesOnCreationAndAllowsAUniqueName() {
         addOtherMapping( "New mapping" );
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var columnNames = columns.stream().map( c -> new RelMappingUpdate.ColumnName( c.id, c.name, true ) ).toList();
+        var columnNames = columns.stream().map( c -> new RelMappingUpdate.ColumnUpdate( c.id, c.name, true ) ).toList();
         var ddl = new DdlManagerImpl( catalog );
         for ( String name : List.of( "New mapping", " new MAPPING " ) ) {
             var duplicate = new RelMappingUpdate( adapterId, -1, draft.revision(), name, draft.table().name, columnNames );
@@ -448,10 +497,10 @@ class RelMappingUpdateTest {
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
         var id = draft.columns().get( 0 );
         var name = draft.columns().get( 1 );
-        var conversion = new RelMappingUpdate.ColumnName( name.id, name.name, true, PolyType.INTEGER, false );
-        var requested = List.of( new RelMappingUpdate.ColumnName( id.id, id.name, true, id.type, id.nullable ), conversion );
+        var conversion = new RelMappingUpdate.ColumnUpdate( name.id, name.name, true, PolyType.INTEGER, false );
+        var requested = List.of( new RelMappingUpdate.ColumnUpdate( id.id, id.name, true, id.type, id.nullable ), conversion );
         var create = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), draft.table().name, requested );
-        assertEquals( List.of( new RelMappingUpdate.ColumnName( id.id, id.name, true ), conversion ),
+        assertEquals( List.of( new RelMappingUpdate.ColumnUpdate( id.id, id.name, true ), conversion ),
                 draft.validate( create, catalog.getSnapshot() ).columns() );
 
         var edit = new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(), original.mapping().name(), table.name, requested );
@@ -464,7 +513,7 @@ class RelMappingUpdateTest {
         assertTrue( saved.mapping().rules().stream().anyMatch( RelConvertColumnMappingRule.class::isInstance ) );
 
         var reverted = new RelMappingUpdate( adapterId, saved.mapping().id(), saved.revision(), saved.mapping().name(), table.name,
-                List.of( requested.get( 0 ), new RelMappingUpdate.ColumnName( name.id, name.name, true, PolyType.VARCHAR, true ) ) );
+                List.of( requested.get( 0 ), new RelMappingUpdate.ColumnUpdate( name.id, name.name, true, PolyType.VARCHAR, true ) ) );
         var restored = ddl.updateRelMapping( reverted, statement );
         assertEquals( PolyType.VARCHAR, restored.columns().get( 1 ).type );
         assertEquals( 40, restored.columns().get( 1 ).length );
@@ -477,24 +526,24 @@ class RelMappingUpdateTest {
     void restoresAnExplicitSameTypeConversionAfterExcludingTheColumn() {
         var ddl = new DdlManagerImpl( catalog );
         var target = original.columns().get( 1 );
-        var keepId = new RelMappingUpdate.ColumnName( columns.get( 0 ).id, columns.get( 0 ).name, true );
-        var convert = new RelMappingUpdate.ColumnName( target.id, target.name, true, null, null, null, null, RelConvertColumnMappingRule.DEFINITION.id() );
+        var keepId = new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, columns.get( 0 ).name, true );
+        var convert = new RelMappingUpdate.ColumnUpdate( target.id, target.name, true, null, null, null, null, RelConvertColumnMappingRule.DEFINITION.id(), null, false );
         var saved = ddl.updateRelMapping( new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(),
                 original.mapping().name(), table.name, List.of( keepId, convert ) ), statement );
-        assertTrue( saved.mapping().rules().contains( new RelConvertColumnMappingRule( target.id ) ) );
+        assertTrue( saved.mapping().rules().contains( new RelConvertColumnMappingRule( target.id, null, false ) ) );
         assertEquals( target.type, saved.columns().get( 1 ).type );
 
         var excluded = ddl.updateRelMapping( selection( saved, true, false ), statement );
         assertFalse( excluded.isIncluded( target.id ) );
         assertEquals( convert.ruleType(), excluded.mapping().excludedColumnRules().get( target.id ) );
         var restored = ddl.updateRelMapping( selection( excluded, true, true ), statement );
-        assertTrue( restored.mapping().rules().contains( new RelConvertColumnMappingRule( target.id ) ) );
+        assertTrue( restored.mapping().rules().contains( new RelConvertColumnMappingRule( target.id, null, false ) ) );
         assertTrue( restored.mapping().excludedColumnRules().isEmpty() );
 
-        var copy = new RelMappingUpdate.ColumnName( target.id, target.name, true, null, false, null, null, RelCopyColumnMappingRule.DEFINITION.id() );
+        var copy = new RelMappingUpdate.ColumnUpdate( target.id, target.name, true, null, false, null, null, RelCopyColumnMappingRule.DEFINITION.id(), null, false );
         var copied = ddl.updateRelMapping( new RelMappingUpdate( adapterId, restored.mapping().id(), restored.revision(),
                 restored.mapping().name(), table.name, List.of( keepId, copy ) ), statement );
-        assertTrue( copied.mapping().rules().contains( new RelCopyColumnMappingRule( target.id ) ) );
+        assertTrue( copied.mapping().rules().contains( new RelCopyColumnMappingRule( target.id, null, false ) ) );
         assertFalse( copied.columns().get( 1 ).nullable );
         assertTrue( SchemaMappingManager.usesColumnTransformations( catalog.getSnapshot(), copied.mapping() ) );
     }
@@ -505,14 +554,14 @@ class RelMappingUpdateTest {
         var ddl = new DdlManagerImpl( catalog );
         var id = original.columns().get( 0 );
         var name = original.columns().get( 1 );
-        var keepId = new RelMappingUpdate.ColumnName( id.id, id.name, true );
+        var keepId = new RelMappingUpdate.ColumnUpdate( id.id, id.name, true );
         var convert = new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(), original.mapping().name(), table.name,
-                List.of( keepId, new RelMappingUpdate.ColumnName( name.id, name.name, true, PolyType.DECIMAL, false, 10, 2 ) ) );
+                List.of( keepId, new RelMappingUpdate.ColumnUpdate( name.id, name.name, true, PolyType.DECIMAL, false, 10, 2 ) ) );
         var saved = ddl.updateRelMapping( convert, statement );
         assertEquals( 2, saved.columns().get( 1 ).scale );
 
         var restore = new RelMappingUpdate( adapterId, saved.mapping().id(), saved.revision(), saved.mapping().name(), table.name,
-                List.of( keepId, new RelMappingUpdate.ColumnName( name.id, name.name, true, PolyType.DECIMAL, null, 8, AlgDataType.SCALE_NOT_SPECIFIED ) ) );
+                List.of( keepId, new RelMappingUpdate.ColumnUpdate( name.id, name.name, true, PolyType.DECIMAL, null, 8, AlgDataType.SCALE_NOT_SPECIFIED ) ) );
         var restored = ddl.updateRelMapping( restore, statement ).columns().get( 1 );
         assertEquals( 8, restored.length );
         assertNull( restored.scale );
@@ -527,7 +576,7 @@ class RelMappingUpdateTest {
         catalog.commit();
 
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var requested = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, "target_" + column.name, true ) ).toList();
+        var requested = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, "target_" + column.name, true ) ).toList();
         var created = new DdlManagerImpl( catalog ).createRelMapping( table.id,
                 new RelMappingUpdate( adapterId, -1, draft.revision(), "Renamed columns", "renamed_columns", requested ), statement );
         assertNotEquals( draft.columns().get( 0 ).id, created.columns().get( 0 ).id );
@@ -556,7 +605,7 @@ class RelMappingUpdateTest {
 
         var ddl = new DdlManagerImpl( catalog );
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         var created = ddl.createRelMapping( table.id,
                 new RelMappingUpdate( adapterId, -1, draft.revision(), "Direct copy", "direct_copy", names ), statement );
         assertNull( created.table().primaryKey );
@@ -572,8 +621,8 @@ class RelMappingUpdateTest {
             assertTrue( sourceId.physicalReferences().get( 0 ).primary() );
 
             var conversions = refreshed.columns().stream().map( column -> column.name.equals( "id" )
-                    ? new RelMappingUpdate.ColumnName( column.id, column.name, true, PolyType.DOUBLE, false )
-                    : new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+                    ? new RelMappingUpdate.ColumnUpdate( column.id, column.name, true, PolyType.DOUBLE, false )
+                    : new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
             var updated = ddl.updateRelMapping( new RelMappingUpdate( adapterId, mappingId, refreshed.revision(),
                     refreshed.mapping().name(), refreshed.table().name, conversions ), statement );
             assertEquals( PolyType.DOUBLE, catalog.getSnapshot().rel().getColumn( updated.table().id, "id" ).orElseThrow().type );
@@ -620,7 +669,7 @@ class RelMappingUpdateTest {
         assertEquals( base + "_1", RelMappingState.draft( catalog, adapterId, table.id ).mapping().name() );
         assertEquals( 1, catalog.getSchemaMappings().size() );
         var request = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), draft.table().name,
-                columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList() );
+                columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList() );
         new DdlManagerImpl( catalog ).createRelMapping( table.id, request, statement );
         assertEquals( base + "_2", RelMappingState.draft( catalog, adapterId, table.id ).mapping().name() );
     }
@@ -630,7 +679,7 @@ class RelMappingUpdateTest {
     void createsIndependentTargetsAndOnlyProtectsTheLastMappingOfThePhysicalSource() {
         var ddl = new DdlManagerImpl( catalog );
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var requested = columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, "target_" + column.name, column.name.equals( "name" ) ) ).toList();
+        var requested = columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, "target_" + column.name, column.name.equals( "name" ) ) ).toList();
         var created = ddl.createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(), "Names only", "names_only", requested ), statement );
         assertNotEquals( table.id, created.table().id );
         assertTrue( created.removable() );
@@ -639,7 +688,7 @@ class RelMappingUpdateTest {
         assertEquals( List.of( "target_name" ), catalog.getSnapshot().rel().getColumns( created.table().id ).stream().map( column -> column.name ).toList() );
         assertEquals( original.mapping(), catalog.getSnapshot().mappings().getMappingsForLogicalEntity( table.id ).get( 0 ) );
         assertTrue( created.columns().stream().noneMatch( column -> columns.stream().anyMatch( source -> source.id == column.id ) ) );
-        var changedNames = created.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id,
+        var changedNames = created.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id,
                 created.isIncluded( column.id ) ? "display_name" : column.name, created.isIncluded( column.id ) ) ).toList();
         var changed = ddl.updateRelMapping( new RelMappingUpdate( adapterId, created.mapping().id(), created.revision(), "Display names", "display_names", changedNames ), statement );
         assertEquals( List.of( "display_name" ), catalog.getSnapshot().rel().getColumns( changed.table().id ).stream().map( column -> column.name ).toList() );
@@ -665,7 +714,7 @@ class RelMappingUpdateTest {
     void rejectsCreationWithAnExistingTargetTableName() {
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
         var request = new RelMappingUpdate( adapterId, -1, draft.revision(), "Another mapping", table.name,
-                columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList() );
+                columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList() );
         var error = assertThrows( MappingValidationException.class, () -> new DdlManagerImpl( catalog ).createRelMapping( table.id, request, statement ) );
         assertTrue( error.fieldErrors.containsKey( "logicalTableName" ) );
         verify( transaction, never() ).commit();
@@ -677,7 +726,7 @@ class RelMappingUpdateTest {
         var ddl = new DdlManagerImpl( catalog );
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
         var created = ddl.createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(), "Another mapping", draft.table().name,
-                columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList() ), statement );
+                columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList() ), statement );
         var before = catalog.getSnapshot();
         doThrow( new RuntimeException( "Injected commit failure" ) ).when( transaction ).commit();
         assertThrows( RuntimeException.class, () -> ddl.removeMapping( created.mapping().id(), created.revision(), statement ) );
@@ -751,12 +800,12 @@ class RelMappingUpdateTest {
     void rejectsIncompleteForeignDuplicateAndSwappedColumnsBeforeChangingAnything() {
         var first = columns.get( 0 );
         var second = columns.get( 1 );
-        List<List<RelMappingUpdate.ColumnName>> invalidColumns = List.of(
-                List.of( new RelMappingUpdate.ColumnName( first.id, "new_id" ) ),
-                List.of( new RelMappingUpdate.ColumnName( -1, "new_id" ), new RelMappingUpdate.ColumnName( second.id, "name" ) ),
-                List.of( new RelMappingUpdate.ColumnName( first.id, "new_id" ), new RelMappingUpdate.ColumnName( first.id, "name" ) ),
-                List.of( new RelMappingUpdate.ColumnName( first.id, "duplicate" ), new RelMappingUpdate.ColumnName( second.id, "DUPLICATE" ) ),
-                List.of( new RelMappingUpdate.ColumnName( first.id, "name" ), new RelMappingUpdate.ColumnName( second.id, "id" ) ) );
+        List<List<RelMappingUpdate.ColumnUpdate>> invalidColumns = List.of(
+                List.of( new RelMappingUpdate.ColumnUpdate( first.id, "new_id" ) ),
+                List.of( new RelMappingUpdate.ColumnUpdate( -1, "new_id" ), new RelMappingUpdate.ColumnUpdate( second.id, "name" ) ),
+                List.of( new RelMappingUpdate.ColumnUpdate( first.id, "new_id" ), new RelMappingUpdate.ColumnUpdate( first.id, "name" ) ),
+                List.of( new RelMappingUpdate.ColumnUpdate( first.id, "duplicate" ), new RelMappingUpdate.ColumnUpdate( second.id, "DUPLICATE" ) ),
+                List.of( new RelMappingUpdate.ColumnUpdate( first.id, "name" ), new RelMappingUpdate.ColumnUpdate( second.id, "id" ) ) );
         for ( var invalid : invalidColumns ) {
             var request = new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(), "Changed", "customers", invalid );
             assertEquals( "VALIDATION", assertThrows( MappingValidationException.class,
@@ -781,7 +830,7 @@ class RelMappingUpdateTest {
         assertEquals( "CONFLICT", error.getCode() );
         assertEquals( List.of( "customer_view" ), error.blockingEntities );
         var labelOnly = new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(), "Label only", table.name,
-                columns.stream().map( c -> new RelMappingUpdate.ColumnName( c.id, c.name ) ).toList() );
+                columns.stream().map( c -> new RelMappingUpdate.ColumnUpdate( c.id, c.name ) ).toList() );
         assertEquals( "Label only", original.validate( labelOnly, snapshot ).mappingName() );
     }
 
@@ -804,8 +853,8 @@ class RelMappingUpdateTest {
 
     private RelMappingUpdate request() {
         return new RelMappingUpdate( adapterId, original.mapping().id(), original.revision(), " Customer import ", "Customers",
-                List.of( new RelMappingUpdate.ColumnName( columns.get( 0 ).id, "Customer_ID" ),
-                        new RelMappingUpdate.ColumnName( columns.get( 1 ).id, "Full_Name" ) ) );
+                List.of( new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, "Customer_ID" ),
+                        new RelMappingUpdate.ColumnUpdate( columns.get( 1 ).id, "Full_Name" ) ) );
     }
 
 
@@ -845,7 +894,7 @@ class RelMappingUpdateTest {
 
         // An older names-only client must preserve the saved selection.
         var legacy = new RelMappingUpdate( adapterId, saved.mapping().id(), saved.revision(), "Legacy label", table.name,
-                saved.columns().stream().map( c -> new RelMappingUpdate.ColumnName( c.id, c.name ) ).toList() );
+                saved.columns().stream().map( c -> new RelMappingUpdate.ColumnUpdate( c.id, c.name ) ).toList() );
         saved = new DdlManagerImpl( catalog ).updateRelMapping( legacy, statement );
         assertFalse( saved.isIncluded( columns.get( 0 ).id ) );
         catalog.updateSnapshot();
@@ -916,7 +965,7 @@ class RelMappingUpdateTest {
         long targetNamespace = catalog.createNamespace( "reporting", DataModel.RELATIONAL, true, false );
         catalog.commit();
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         var created = new DdlManagerImpl( catalog ).createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(),
                 "Reporting", table.name, names, targetNamespace ), statement );
         assertEquals( targetNamespace, created.namespace().id );
@@ -928,7 +977,7 @@ class RelMappingUpdateTest {
         assertTrue( created.removable() );
         var moved = new DdlManagerImpl( catalog ).updateRelMapping( new RelMappingUpdate( adapterId, created.mapping().id(), created.revision(),
                 created.mapping().name(), "moved_source", created.columns().stream()
-                        .map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList(), table.namespaceId ), statement );
+                        .map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList(), table.namespaceId ), statement );
         assertEquals( created.table().id, moved.table().id );
         assertEquals( table.namespaceId, moved.namespace().id );
         assertTrue( catalog.getAllocRel( targetNamespace ).getProperties().isEmpty() );
@@ -949,7 +998,7 @@ class RelMappingUpdateTest {
         var state = RelMappingState.load( catalog, original.mapping().id() );
         var previousTable = state.table();
         var physical = state.physicalTables().get( 0 );
-        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         var moved = new DdlManagerImpl( catalog ).updateRelMapping( new RelMappingUpdate( adapterId, state.mapping().id(), state.revision(),
                 state.mapping().name(), "reporting_source", names, targetNamespace ), statement );
         assertEquals( state.mapping(), moved.mapping() );
@@ -981,7 +1030,7 @@ class RelMappingUpdateTest {
         long targetNamespace = catalog.createNamespace( "reporting", DataModel.RELATIONAL, false, false );
         catalog.commit();
         var physical = physicalCatalog.fromAllocation( allocationId );
-        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         doThrow( new IllegalStateException( "Injected commit failure" ) ).when( transaction ).commit();
         assertThrows( GenericRuntimeException.class, () -> new DdlManagerImpl( catalog ).updateRelMapping( new RelMappingUpdate( adapterId,
                 original.mapping().id(), original.revision(), original.mapping().name(), table.name, names, targetNamespace ), statement ) );
@@ -997,7 +1046,7 @@ class RelMappingUpdateTest {
         long documentNamespace = catalog.createNamespace( "documents", DataModel.DOCUMENT, false, false );
         catalog.getLogicalRel( targetNamespace ).addTable( "SOURCE_FILE", EntityType.ENTITY, true );
         catalog.commit();
-        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = columns.stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         for ( long namespaceId : List.of( -1L, documentNamespace, targetNamespace ) ) {
             var error = assertThrows( MappingException.class, () -> original.validate( new RelMappingUpdate( adapterId,
                     original.mapping().id(), original.revision(), original.mapping().name(), table.name, names, namespaceId ), catalog.getSnapshot() ) );
@@ -1012,7 +1061,7 @@ class RelMappingUpdateTest {
         var incoming = addIncomingSource();
         long incomingAllocationId = incoming.physicalTables().get( 0 ).allocationId;
         var draft = RelMappingState.draft( catalog, adapterId, incoming.table().id, table.id, incomingAllocationId );
-        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         var created = new DdlManagerImpl( catalog ).createRelMapping( incoming.table().id, new RelMappingUpdate( adapterId, -1, draft.revision(),
                 draft.mapping().name(), table.name, names, table.namespaceId, table.id, incomingAllocationId ), statement );
         assertEquals( table.id, created.table().id );
@@ -1044,7 +1093,7 @@ class RelMappingUpdateTest {
         long targetId = remaining.table().id;
         var ddl = new DdlManagerImpl( catalog );
         var draft = RelMappingState.draft( catalog, adapterId, table.id, targetId, allocationId );
-        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         ddl.createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(),
                 remaining.table().name, names, table.namespaceId, targetId, allocationId ), statement );
 
@@ -1082,8 +1131,8 @@ class RelMappingUpdateTest {
         long incomingAllocationId = incoming.physicalTables().get( 0 ).allocationId;
         var draft = RelMappingState.draft( catalog, adapterId, incoming.table().id, table.id, incomingAllocationId );
         var request = new RelMappingUpdate( adapterId, -1, draft.revision(), draft.mapping().name(), table.name,
-                List.of( new RelMappingUpdate.ColumnName( draft.columns().get( 0 ).id, draft.columns().get( 0 ).name, true ),
-                        new RelMappingUpdate.ColumnName( draft.columns().get( 1 ).id, draft.columns().get( 1 ).name, false ) ), table.namespaceId, table.id, incomingAllocationId );
+                List.of( new RelMappingUpdate.ColumnUpdate( draft.columns().get( 0 ).id, draft.columns().get( 0 ).name, true ),
+                        new RelMappingUpdate.ColumnUpdate( draft.columns().get( 1 ).id, draft.columns().get( 1 ).name, false ) ), table.namespaceId, table.id, incomingAllocationId );
         var error = assertThrows( MappingValidationException.class, () -> new DdlManagerImpl( catalog ).createRelMapping( incoming.table().id, request, statement ) );
         assertTrue( error.fieldErrors.containsKey( "columns" ) );
         assertEquals( 2, catalog.getSnapshot().mappings().getMappings().size() );
@@ -1093,7 +1142,7 @@ class RelMappingUpdateTest {
     @Test
     void rejectsDuplicateSourceTargetPairsEvenThroughAnotherLogicalTable() {
         var draft = RelMappingState.draft( catalog, adapterId, table.id );
-        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnName( column.id, column.name, true ) ).toList();
+        var names = draft.columns().stream().map( column -> new RelMappingUpdate.ColumnUpdate( column.id, column.name, true ) ).toList();
         var alias = new DdlManagerImpl( catalog ).createRelMapping( table.id, new RelMappingUpdate( adapterId, -1, draft.revision(),
                 draft.mapping().name(), draft.table().name, names ), statement );
         String before = catalog.serialize();
@@ -1173,15 +1222,15 @@ class RelMappingUpdateTest {
         physicalCatalog.addPhysical( allocation, new PhysicalTable( catalog.idBuilder.getNewPhysicalId(), allocation.id, otherTable.id,
                 "other_source", List.of( physicalColumn ), namespaceId, "files", List.of(), adapterId ) );
         catalog.addSchemaMapping( new SchemaMapping( catalog.idBuilder.getNewMappingId(), name, MappingKind.PHYSICAL_TO_LOGICAL, null, otherTable.id,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id ) ), null, Map.of(), true ) );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id, null, false ) ), null, Map.of(), true ) );
         catalog.commit();
     }
 
 
     private RelMappingUpdate selection( RelMappingState state, boolean first, boolean second ) {
         return new RelMappingUpdate( adapterId, state.mapping().id(), state.revision(), state.mapping().name(), state.table().name,
-                List.of( new RelMappingUpdate.ColumnName( columns.get( 0 ).id, columns.get( 0 ).name, first ),
-                        new RelMappingUpdate.ColumnName( columns.get( 1 ).id, columns.get( 1 ).name, second ) ) );
+                List.of( new RelMappingUpdate.ColumnUpdate( columns.get( 0 ).id, columns.get( 0 ).name, first ),
+                        new RelMappingUpdate.ColumnUpdate( columns.get( 1 ).id, columns.get( 1 ).name, second ) ) );
     }
 
 

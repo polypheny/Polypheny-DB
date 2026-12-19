@@ -69,12 +69,26 @@ public final class MappingModel {
 
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record RelColumn( @JsonProperty(value = "logicalColumnId", required = true) long logicalColumnId,
+                             @JsonProperty(value = "logicalName", required = true) String logicalName, Boolean included, PolyType targetType, Boolean targetNullable,
+                             Integer targetPrecision, Integer targetScale, String ruleType, @JsonProperty JsonNode defaultValue, Boolean errorAsDefault ) {
+
+        // convert this API object into the object used by a backend operation
+        public RelMappingUpdate.ColumnUpdate toColumnUpdate() {
+            return new RelMappingUpdate.ColumnUpdate( logicalColumnId, logicalName, included, targetType, targetNullable,
+                    targetPrecision, targetScale, ruleType, MappingValueConverter.toPolyValue( defaultValue, "columns." + logicalColumnId + ".defaultValue" ), Boolean.TRUE.equals( errorAsDefault ) );
+        }
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
     public record RelConversionValidation( List<ColumnCheck> columns ) {
     }
 
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
-    public record ColumnCheck( long logicalColumnId, int checkedRecords, List<ConversionFailure> errors ) {
+    public record ColumnCheck( long logicalColumnId, int checkedRecords, int defaultedRecords, List<ConversionFailure> errors ) {
     }
 
 
@@ -303,12 +317,15 @@ public final class MappingModel {
 
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
-    public record Rule( String type, Long targetLogicalColumnId ) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Rule( String type, Long targetLogicalColumnId, JsonNode defaultValue, @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean errorAsDefault ) {
 
         public static Rule from( MappingRule rule ) {
             String type = RuleRepository.definitionFor( rule.getClass() ).map( RuleDefinition::id ).orElseGet( () -> rule.getClass().getSimpleName() );
             return new Rule( type,
-                    rule instanceof RelColumnMappingRule columnRule ? columnRule.targetLogicalColumnId() : null );
+                    rule instanceof RelColumnMappingRule columnRule ? columnRule.targetLogicalColumnId() : null,
+                    MappingValueConverter.toJsonValue( SchemaMappingManager.getDefaultValue( rule ) ),
+                    SchemaMappingManager.isErrorAsDefault( rule ) );
         }
 
     }

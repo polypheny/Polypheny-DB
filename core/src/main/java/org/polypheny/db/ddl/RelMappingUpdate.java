@@ -43,7 +43,7 @@ public record RelMappingUpdate(
         String expectedRevision,
         String mappingName,
         String logicalTableName,
-        List<ColumnName> columns,
+        List<ColumnUpdate> columns,
         Long targetNamespaceId,
         Long existingTargetEntityId,
         Long sourceAllocationId,
@@ -54,7 +54,7 @@ public record RelMappingUpdate(
     }
 
     public RelMappingUpdate( long adapterId, long mappingId, String expectedRevision, String mappingName, String logicalTableName,
-            List<ColumnName> columns, Long targetNamespaceId, Long existingTargetEntityId, Long sourceAllocationId ) {
+            List<ColumnUpdate> columns, Long targetNamespaceId, Long existingTargetEntityId, Long sourceAllocationId ) {
         this( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, existingTargetEntityId, sourceAllocationId, null );
     }
 
@@ -108,32 +108,32 @@ public record RelMappingUpdate(
     }
 
     public RelMappingUpdate( long adapterId, long mappingId, String expectedRevision, String mappingName, String logicalTableName,
-            List<ColumnName> columns, Long targetNamespaceId ) {
+            List<ColumnUpdate> columns, Long targetNamespaceId ) {
         this( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, columns, targetNamespaceId, null, null );
     }
 
-    public RelMappingUpdate( long adapterId, long mappingId, String expectedRevision, String mappingName, String logicalTableName, List<ColumnName> columns ) {
+    public RelMappingUpdate( long adapterId, long mappingId, String expectedRevision, String mappingName, String logicalTableName, List<ColumnUpdate> columns ) {
         this( adapterId, mappingId, expectedRevision, mappingName, logicalTableName, columns, null );
     }
 
-    public record ColumnName( @JsonProperty(value = "logicalColumnId", required = true) long logicalColumnId,
+    public record ColumnUpdate( @JsonProperty(value = "logicalColumnId", required = true) long logicalColumnId,
                               @JsonProperty(value = "logicalName", required = true) String logicalName,
-                              Boolean included, PolyType targetType, Boolean targetNullable, Integer targetPrecision, Integer targetScale, String ruleType ) {
+                              Boolean included, PolyType targetType, Boolean targetNullable, Integer targetPrecision, Integer targetScale, String ruleType, PolyValue defaultValue, boolean errorAsDefault ) {
 
-        public ColumnName( long logicalColumnId, String logicalName, Boolean included, PolyType targetType, Boolean targetNullable,
+        public ColumnUpdate( long logicalColumnId, String logicalName, Boolean included, PolyType targetType, Boolean targetNullable,
                 Integer targetPrecision, Integer targetScale ) {
-            this( logicalColumnId, logicalName, included, targetType, targetNullable, targetPrecision, targetScale, null );
+            this( logicalColumnId, logicalName, included, targetType, targetNullable, targetPrecision, targetScale, null, null, false );
         }
 
-        public ColumnName( long logicalColumnId, String logicalName, Boolean included, PolyType targetType, Boolean targetNullable ) {
+        public ColumnUpdate( long logicalColumnId, String logicalName, Boolean included, PolyType targetType, Boolean targetNullable ) {
             this( logicalColumnId, logicalName, included, targetType, targetNullable, null, null );
         }
 
-        public ColumnName( long logicalColumnId, String logicalName, Boolean included ) {
+        public ColumnUpdate( long logicalColumnId, String logicalName, Boolean included ) {
             this( logicalColumnId, logicalName, included, null, null );
         }
 
-        public ColumnName( long logicalColumnId, String logicalName ) {
+        public ColumnUpdate( long logicalColumnId, String logicalName ) {
             this( logicalColumnId, logicalName, null );
         }
 

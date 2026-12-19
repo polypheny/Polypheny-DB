@@ -21,7 +21,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +43,7 @@ import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.mapping.RelMappingState;
-import org.polypheny.db.ddl.RelMappingUpdate.ColumnName;
+import org.polypheny.db.ddl.RelMappingUpdate.ColumnUpdate;
 import org.polypheny.db.prepare.JavaTypeFactoryImpl;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyString;
@@ -76,7 +75,7 @@ class RelMappingConversionValidatorTest {
         var physical = new PhysicalColumn( "source_amount", 50, 60, 7, 0, column );
         return new RelMappingState( new LogicalAdapter( 7, "csv_source", "CSV", AdapterType.SOURCE, DeployMode.EMBEDDED, Map.of() ),
                 new SchemaMapping( 31, "Import", MappingKind.PHYSICAL_TO_LOGICAL, null, 50, DataModel.RELATIONAL, DataModel.RELATIONAL,
-                        List.of( new RelCopyColumnMappingRule( column.id ) ), 60L, Map.of(), true ),
+                        List.of( new RelCopyColumnMappingRule( column.id, null, false ) ), 60L, Map.of(), true ),
                 new LogicalNamespace( 1, "public", DataModel.RELATIONAL, false, false ),
                 new LogicalTable( 50, "amounts", 1, EntityType.SOURCE, null, false ), List.of( column ),
                 List.of( new PhysicalTable( 70, 60, 50, "amounts.csv", List.of( physical ), 1, "files", List.of(), 7 ) ), "original", null, null );
@@ -88,8 +87,8 @@ class RelMappingConversionValidatorTest {
         var failure = new MappingModel.ConversionFailure( 3,
                 new MappingModel.Error( "EXECUTION", "Cannot convert the source value to INTEGER.", Map.of(), List.of() ) );
         var response = new MappingModel.RelConversionValidation( List.of(
-                new MappingModel.ColumnCheck( column.id, 10, List.of( failure ) ),
-                new MappingModel.ColumnCheck( 102, 4, List.of() ) ) );
+                new MappingModel.ColumnCheck( column.id, 10, 0, List.of( failure ) ),
+                new MappingModel.ColumnCheck( 102, 4, 0, List.of() ) ) );
         var json = HttpServer.mapper.readTree( HttpServer.mapper.writeValueAsString( response ) );
         assertEquals( 2, json.path( "columns" ).size() );
         assertEquals( column.id, json.at( "/columns/0/logicalColumnId" ).asLong() );
@@ -103,12 +102,28 @@ class RelMappingConversionValidatorTest {
 
 
     @Test
+    void countsDefaultsUsedForConversionFailuresAndNonNullableTargets() {
+        var state = state();
+        var defaultValue = org.polypheny.db.type.entity.numerical.PolyInteger.of( 0 );
+        var target = state.previewColumn( new ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN", defaultValue, false ) );
+        var result = RelMappingConversionValidator.checkColumn( state, target, column.getAlgDataType( factory ), 0,
+                List.of( List.of( PolyString.of( "bad" ) ), Collections.singletonList( null ), List.of( PolyString.of( "42" ) ) ), defaultValue, context );
+        assertEquals( 2, result.defaultedRecords() );
+        assertTrue( result.errors().isEmpty() );
+        assertThrows( MappingValidationException.class, () -> state.previewColumn(
+                new ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN", PolyString.of( "bad" ), false ) ) );
+        assertThrows( MappingValidationException.class, () -> state.previewColumn(
+                new ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, false, null, null, "REL_CONVERT_COLUMN", org.polypheny.db.type.entity.PolyNull.NULL, false ) ) );
+    }
+
+
+    @Test
     void collectsAllFailuresAndChecksOnlyTenRecords() {
         var state = state();
-        var target = state.previewColumn( new ColumnName( column.id, column.name, true, PolyType.INTEGER, true, null, null, "REL_CONVERT_COLUMN" ) );
+        var target = state.previewColumn( new ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, true, null, null, "REL_CONVERT_COLUMN", null, false ) );
         List<List<PolyValue>> rows = IntStream.rangeClosed( 1, 11 ).mapToObj( i -> List.<PolyValue>of(
                 PolyString.of( i == 3 || i == 7 || i == 11 ? "bad" + i : String.valueOf( i ) ) ) ).toList();
-        var result = RelMappingConversionValidator.checkColumn( state, target, column.getAlgDataType( factory ), 0, rows, context );
+        var result = RelMappingConversionValidator.checkColumn( state, target, column.getAlgDataType( factory ), 0, rows, null, context );
         assertEquals( 10, result.checkedRecords() );
         assertEquals( List.of( 3, 7 ), result.errors().stream().map( ConversionFailure::recordNumber ).toList() );
         assertTrue( result.errors().get( 0 ).error().message().contains( "bad3" ) );
@@ -119,30 +134,30 @@ class RelMappingConversionValidatorTest {
 
 
     @Test
-    void checksPrecisionWithoutApplyingTargetNullability() {
+    void checksPrecisionAndTargetNullability() {
         var state = state();
-        var target = state.previewColumn( new ColumnName( column.id, column.name, true, PolyType.DECIMAL, false, 3, 1, "REL_CONVERT_COLUMN" ) );
+        var target = state.previewColumn( new ColumnUpdate( column.id, column.name, true, PolyType.DECIMAL, false, 3, 1, "REL_CONVERT_COLUMN", null, false ) );
         List<List<PolyValue>> rows = List.of( Collections.singletonList( null ), List.of( PolyString.of( "1234.5" ) ), List.of( PolyString.of( "1.2" ) ) );
-        var result = RelMappingConversionValidator.checkColumn( state, target, column.getAlgDataType( factory ), 0, rows, context );
+        var result = RelMappingConversionValidator.checkColumn( state, target, column.getAlgDataType( factory ), 0, rows, null, context );
         assertEquals( 3, result.checkedRecords() );
-        assertEquals( 1, result.errors().size() );
-        assertEquals( 2, result.errors().get( 0 ).recordNumber() );
-        assertTrue( result.errors().get( 0 ).error().message().contains( "DECIMAL(3, 1)" ) );
+        assertEquals( 2, result.errors().size() );
+        assertEquals( 1, result.errors().get( 0 ).recordNumber() );
+        assertTrue( result.errors().get( 1 ).error().message().contains( "DECIMAL(3, 1)" ) );
         assertThrows( MappingValidationException.class,
-                () -> state.previewColumn( new ColumnName( column.id, column.name, true, PolyType.DECIMAL, false, 2, 3, "REL_CONVERT_COLUMN" ) ) );
+                () -> state.previewColumn( new ColumnUpdate( column.id, column.name, true, PolyType.DECIMAL, false, 2, 3, "REL_CONVERT_COLUMN", null, false ) ) );
     }
 
 
     @Test
-    void acceptsNullSourceValuesRegardlessOfTargetNullability() {
+    void checksNullSourceValuesAgainstTargetNullability() {
         var state = state();
         var sourceType = column.getAlgDataType( factory );
         for ( boolean nullable : List.of( true, false ) ) {
-            var target = state.previewColumn( new ColumnName( column.id, column.name, true, PolyType.INTEGER, nullable, null, null, "REL_CONVERT_COLUMN" ) );
+            var target = state.previewColumn( new ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, nullable, null, null, "REL_CONVERT_COLUMN", null, false ) );
             var result = RelMappingConversionValidator.checkColumn( state, target, sourceType, 0,
-                    List.of( Collections.singletonList( null ), List.of( PolyString.of( "42" ) ) ), context );
+                    List.of( Collections.singletonList( null ), List.of( PolyString.of( "42" ) ) ), null, context );
             assertEquals( 2, result.checkedRecords() );
-            assertTrue( result.errors().isEmpty() );
+            assertEquals( nullable ? 0 : 1, result.errors().size() );
             assertEquals( nullable, target.nullable );
         }
     }
@@ -151,13 +166,13 @@ class RelMappingConversionValidatorTest {
     @Test
     void acceptsShortAndEmptySamplesAndNullableValues() {
         var state = state();
-        var target = state.previewColumn( new ColumnName( column.id, column.name, true, PolyType.INTEGER, true, null, null, "REL_CONVERT_COLUMN" ) );
+        var target = state.previewColumn( new ColumnUpdate( column.id, column.name, true, PolyType.INTEGER, true, null, null, "REL_CONVERT_COLUMN", null, false ) );
         var sourceType = column.getAlgDataType( factory );
         var shortSample = RelMappingConversionValidator.checkColumn( state, target, sourceType, 0,
-                List.of( List.of( PolyString.of( "42" ) ), Collections.singletonList( null ) ), context );
+                List.of( List.of( PolyString.of( "42" ) ), Collections.singletonList( null ) ), null, context );
         assertEquals( 2, shortSample.checkedRecords() );
         assertTrue( shortSample.errors().isEmpty() );
-        var emptySample = RelMappingConversionValidator.checkColumn( state, target, sourceType, 0, List.of(), context );
+        var emptySample = RelMappingConversionValidator.checkColumn( state, target, sourceType, 0, List.of(), null, context );
         assertEquals( 0, emptySample.checkedRecords() );
         assertTrue( emptySample.errors().isEmpty() );
     }

@@ -2451,13 +2451,14 @@ public class RexImpTable {
             AlgDataType target = call.getType();
             Expression mappingName = Expressions.field( translator.translate( call.getOperands().get( 2 ) ), "value" );
             Expression targetTableName = Expressions.field( translator.translate( call.getOperands().get( 3 ) ), "value" );
+            Expression defaultValue = translator.translate( call.getOperands().get( 4 ) );
             Expression converted = Expressions.call( RelConvertColumnTransformer.class, "convert", value, column,
                     mappingName, targetTableName,
                     Expressions.constant( input.getType().toString() ), Expressions.constant( target.toString() ),
                     Expressions.constant( input.getType().getPolyType() ), Expressions.constant( target.getPolyType() ),
                     Expressions.constant( target.getPrecision() ), Expressions.constant( target.getScale() ),
                     Expressions.constant( PolyTypeUtil.equalSansNullability( translator.typeFactory, input.getType(), target ) ),
-                    Expressions.constant( target.isNullable() ), translator.getRoot() );
+                    Expressions.constant( target.isNullable() ), defaultValue, translator.getRoot() );
             return nullAs.handle( Expressions.convert_( converted, translator.typeFactory.getJavaClass( target ) ) );
         }
 

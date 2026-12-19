@@ -25,12 +25,12 @@ import org.polypheny.db.util.Litmus;
 
 /**
  * Defines relational mapping conversion with an explicitly supplied result type.
- * Operands are the value, target column name, mapping name, and target table name.
+ * Operands are the value, target column name, mapping name, target table name, and optional default wrapped in an array.
  */
 public final class RelMappingConvertOperator extends LangFunctionOperator {
 
     public static final RelMappingConvertOperator INSTANCE = new RelMappingConvertOperator();
-    private static final int OPERAND_COUNT = 4;
+    private static final int OPERAND_COUNT = 5;
 
 
     public RelMappingConvertOperator() {
@@ -47,7 +47,7 @@ public final class RelMappingConvertOperator extends LangFunctionOperator {
     @Override
     public boolean validRexOperands( int count, Litmus litmus ) {
         return litmus.check( count == OPERAND_COUNT,
-                "$relMappingConvert requires a value, target column name, mapping name and target table name" );
+                "$relMappingConvert requires a value, target column name, mapping name, target table name and default value" );
     }
 
 }

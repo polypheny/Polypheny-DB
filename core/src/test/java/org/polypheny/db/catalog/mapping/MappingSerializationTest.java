@@ -61,6 +61,21 @@ class MappingSerializationTest {
 
 
     @Test
+    void roundTripsRelationalErrorOptions() {
+        if ( PolyphenyHomeDirManager.getMode() == null ) {
+            PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
+        }
+        var serializer = PolySerializable.buildSerializer( SchemaMapping.class );
+        var original = new SchemaMapping( 10, "Errors", MappingKind.PHYSICAL_TO_LOGICAL, null, 20,
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 30, null, true ),
+                        new RelConvertColumnMappingRule( 31, null, true ) ), 25L, Map.of(), true );
+        byte[] bytes = new byte[1024];
+        serializer.encode( new BinaryOutput( bytes ), original );
+        assertEquals( original, serializer.decode( new BinaryInput( bytes ) ) );
+    }
+
+
+    @Test
     void roundTripsSourceAllocationsAndExcludedColumnRules() {
         if ( PolyphenyHomeDirManager.getMode() == null ) {
             PolyphenyHomeDirManager.setModeAndGetInstance( RunMode.TEST );
@@ -69,7 +84,7 @@ class MappingSerializationTest {
         byte[] bytes = new byte[1024];
         var out = new BinaryOutput( bytes );
         var first = new SchemaMapping( 10, "Bound mapping", MappingKind.PHYSICAL_TO_LOGICAL, null, 20,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConvertColumnMappingRule( 30 ), new RelCopyColumnMappingRule( 31 ) ), 25L,
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConvertColumnMappingRule( 30, null, false ), new RelCopyColumnMappingRule( 31, null, false ) ), 25L,
                 Map.of( 32L, RelConvertColumnMappingRule.DEFINITION.id(), 33L, RelCopyColumnMappingRule.DEFINITION.id() ), true );
         var second = mapping( 11, "Unbound mapping" );
         serializer.encode( out, first );
@@ -82,7 +97,7 @@ class MappingSerializationTest {
 
     private static SchemaMapping mapping( long id, String name ) {
         return new SchemaMapping( id, name, MappingKind.PHYSICAL_TO_LOGICAL, null, 20,
-                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 30 ) ), null, Map.of(), true );
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( 30, null, false ) ), null, Map.of(), true );
     }
 
 
@@ -101,7 +116,7 @@ class MappingSerializationTest {
         values.add( null );
         for ( PolyValue value : values ) {
             var relational = new SchemaMapping( 3, "Relational constants", MappingKind.PHYSICAL_TO_LOGICAL, null, 4,
-                    DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConstantColumnMappingRule( 5, value ) ), 6L, Map.of(), true );
+                    DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelConstantColumnMappingRule( 5, value ), new RelConvertColumnMappingRule( 7, value, false ), new RelCopyColumnMappingRule( 8, value, false ) ), 6L, Map.of(), true );
             byte[] relBytes = new byte[4096];
             serializer.encode( new BinaryOutput( relBytes ), relational );
             assertEquals( relational, serializer.decode( new BinaryInput( relBytes ) ) );

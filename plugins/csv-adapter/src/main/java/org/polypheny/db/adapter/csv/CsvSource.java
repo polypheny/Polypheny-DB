@@ -287,7 +287,7 @@ public class CsvSource extends DataSource<RelAdapterCatalog> implements Relation
                             null,
                             null,
                             null,
-                            false,
+                            position != 1,
                             true,
                             fileName,
                             physicalTableName,

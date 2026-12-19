@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.polypheny.db.adapter.RelationalDataSource.ExportedColumn;
 import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
+import org.polypheny.db.algebra.mapping.MappingValueValidator;
 import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -41,16 +42,16 @@ import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
 import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;
 import org.polypheny.db.catalog.entity.allocation.AllocationColumn;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
-import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
+import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.logical.LogicalView;
-import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
@@ -65,8 +66,9 @@ import org.polypheny.db.catalog.snapshot.LogicalDocSnapshot;
 import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.catalog.snapshot.MappingSnapshot;
 import org.polypheny.db.catalog.snapshot.Snapshot;
-import org.polypheny.db.ddl.RelMappingUpdate.ColumnName;
+import org.polypheny.db.ddl.RelMappingUpdate.ColumnUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate.ConstantColumn;
+import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.util.Pair;
 
 /**
@@ -244,7 +246,7 @@ public final class SchemaMappingManager {
      * then resolves the source allocation if necessary.
      * Save calls this method.
      */
-    public static SchemaMapping updateColumnRules( Catalog catalog, SchemaMapping mapping, List<ColumnName> updates,
+    public static SchemaMapping updateColumnRules( Catalog catalog, SchemaMapping mapping, List<ColumnUpdate> updates,
             Map<Long, LogicalColumn> targetColumns, List<PhysicalTable> physicalTables ) {
         var updated = updateColumnRules( mapping, updates, targetColumns, physicalTables );
         if ( updated.sourceAllocationId() == null
@@ -259,7 +261,7 @@ public final class SchemaMappingManager {
      * Builds the updated mapping entirely from supplied metadata.
      * Preview calls this method.
      */
-    public static SchemaMapping updateColumnRules( SchemaMapping mapping, List<ColumnName> updates,
+    public static SchemaMapping updateColumnRules( SchemaMapping mapping, List<ColumnUpdate> updates,
             Map<Long, LogicalColumn> targetColumns, List<PhysicalTable> physicalTables ) {
         Map<Long, RelColumnMappingRule> previousRules = mapping.rules().stream()
                 .filter( RelColumnMappingRule.class::isInstance ).map( RelColumnMappingRule.class::cast )
@@ -269,8 +271,8 @@ public final class SchemaMappingManager {
         // This function processes source-column updates. Constants are handled separately and do not appear in that update list.
         Set<Long> retained = mapping.rules().stream().filter( RelConstantColumnMappingRule.class::isInstance )
                 .map( RelConstantColumnMappingRule.class::cast ).map( RelConstantColumnMappingRule::targetLogicalColumnId ).collect( Collectors.toCollection( HashSet::new ) );
-        List<ColumnName> toRebuild = new ArrayList<>();
-        for ( ColumnName update : updates ) {
+        List<ColumnUpdate> toRebuild = new ArrayList<>();
+        for ( ColumnUpdate update : updates ) {
             long columnId = update.logicalColumnId();
             RelColumnMappingRule previous = previousRules.get( columnId );
             if ( !update.included() ) {
@@ -280,7 +282,9 @@ public final class SchemaMappingManager {
                 continue;
             }
             if ( update.targetType() != null || previous == null
-                    || update.ruleType() != null && !hasRuleType( previous, update.ruleType() ) ) {
+                    || update.ruleType() != null && !hasRuleType( previous, update.ruleType() )
+                    || !Objects.equals( update.defaultValue(), getDefaultValue( previous ) )
+                    || update.errorAsDefault() != isErrorAsDefault( previous ) ) {
                 toRebuild.add( update );
             } else {
                 retained.add( columnId );
@@ -288,13 +292,37 @@ public final class SchemaMappingManager {
         }
 
         List<MappingRule> rules = new ArrayList<>( mapping.rules().stream().filter( rule -> retainRuleForColumns( rule, retained ) ).toList() );
-        for ( ColumnName update : toRebuild ) {
+        for ( ColumnUpdate update : toRebuild ) {
             String lastRule = excluded.remove( update.logicalColumnId() );
-            String ruleType = update.ruleType() != null ? update.ruleType() : lastRule;
-            rules.add( restoredColumnRule( targetColumns.get( update.logicalColumnId() ), physicalTables, ruleType ) );
+            String ruleType = update.ruleType() != null ? update.ruleType() : lastRule != null ? lastRule
+                    : update.targetType() == null && previousRules.containsKey( update.logicalColumnId() )
+                            ? RuleRepository.definitionFor( previousRules.get( update.logicalColumnId() ).getClass() ).orElseThrow().id() : null;
+            rules.add( restoredColumnRule( targetColumns.get( update.logicalColumnId() ), physicalTables, ruleType, update.defaultValue(), update.errorAsDefault() ) );
         }
 
         return withRules( mapping, rules, mapping.sourceAllocationId(), excluded );
+    }
+
+
+    public static PolyValue getDefaultValue( MappingRule rule ) {
+        if ( rule instanceof RelCopyColumnMappingRule copy ) {
+            return copy.defaultValue();
+        }
+        if ( rule instanceof RelConvertColumnMappingRule convert ) {
+            return convert.defaultValue();
+        }
+        return null;
+    }
+
+
+    public static boolean isErrorAsDefault( MappingRule rule ) {
+        if ( rule instanceof RelCopyColumnMappingRule copy ) {
+            return copy.errorAsDefault();
+        }
+        if ( rule instanceof RelConvertColumnMappingRule convert ) {
+            return convert.errorAsDefault();
+        }
+        return false;
     }
 
 
@@ -309,38 +337,38 @@ public final class SchemaMappingManager {
 
 
     public static MappingRule defaultColumnRule( long columnId ) {
-        return new RelCopyColumnMappingRule( columnId );
+        return new RelCopyColumnMappingRule( columnId, null, false );
     }
 
 
     /**
      * Rebuilds a rule when we re-include a previously excluded column or update its type or nullability.
      */
-    private static MappingRule restoredColumnRule( LogicalColumn target, List<PhysicalTable> physicalTables, String ruleType ) {
+    private static MappingRule restoredColumnRule( LogicalColumn target, List<PhysicalTable> physicalTables, String ruleType, PolyValue defaultValue, boolean errorAsDefault ) {
         // Excluding the column removes its rule, so updateRelMapping needs to reconstruct it when the column is included again
         Stream<PhysicalColumn> physicalColumns = physicalTables.stream().flatMap( table -> table.columns.stream() )
                 .filter( column -> column.id == target.id );
-        return chooseColumnRule( target, physicalColumns, ruleType );
+        return chooseColumnRule( target, physicalColumns, ruleType, defaultValue, errorAsDefault );
     }
 
 
     /**
      * Create appropriate mapping rule according to if conversion needed
      */
-    public static MappingRule chooseColumnRule( LogicalColumn target, Stream<PhysicalColumn> physicalColumns, String ruleType ) {
+    public static MappingRule chooseColumnRule( LogicalColumn target, Stream<PhysicalColumn> physicalColumns, String ruleType, PolyValue defaultValue, boolean errorAsDefault ) {
         if ( RelCopyColumnMappingRule.DEFINITION.id().equals( ruleType ) ) {
-            return defaultColumnRule( target.id );
+            return new RelCopyColumnMappingRule( target.id, defaultValue, errorAsDefault );
         }
         if ( RelConvertColumnMappingRule.DEFINITION.id().equals( ruleType ) ) {
-            return new RelConvertColumnMappingRule( target.id );
+            return new RelConvertColumnMappingRule( target.id, defaultValue, errorAsDefault );
         }
         if ( ruleType != null ) {
             throw MappingError.Unsupported.columnRule( ruleType );
         }
         boolean requiresConversion = physicalColumns.anyMatch( column -> !hasMatchingValueType( target, column ) );
         return requiresConversion
-                ? new RelConvertColumnMappingRule( target.id ) // when the validated request changes the type
-                : defaultColumnRule( target.id ); // otherwise
+                ? new RelConvertColumnMappingRule( target.id, defaultValue, errorAsDefault ) // when the validated request changes the type
+                : new RelCopyColumnMappingRule( target.id, defaultValue, errorAsDefault ); // otherwise
     }
 
 
@@ -638,6 +666,19 @@ public final class SchemaMappingManager {
                             || !Objects.equals( logicalColumn.scale, configured.scale() ) || logicalColumn.collectionsType != null
                             || logicalColumn.nullable != constant.value().isNull() ) {
                         throw MappingError.Validation.fields( Map.of( "constants." + columnId, "The constant must match its target column's type and nullability." ) );
+                    }
+                }
+                PolyValue defaultValue = getDefaultValue( columnRule );
+                if ( defaultValue != null ) {
+                    if ( isErrorAsDefault( columnRule ) ) {
+                        throw MappingError.Validation.fields( Map.of( "columns." + columnId + ".defaultValue", "Choose either a default value or the conversion error." ) );
+                    }
+                    var errors = new HashMap<String, String>();
+                    var definition = RuleRepository.definitionFor( columnRule.getClass() ).orElseThrow();
+                    MappingValueValidator.validateRelationalDefault( defaultValue, logicalColumn.getAlgDataType( AlgDataTypeFactory.DEFAULT ),
+                            definition.supportedDefaultTypes(), definition.label(), "columns." + columnId + ".defaultValue", errors );
+                    if ( !errors.isEmpty() ) {
+                        throw MappingError.Validation.fields( errors );
                     }
                 }
                 mappedColumns.put( columnId, columnRule );

@@ -81,9 +81,10 @@ public final class MappingResultReader {
                 var name = ((RexLiteral) call.getOperands().get( 1 )).getValue().asString();
                 var mappingName = ((RexLiteral) call.getOperands().get( 2 )).getValue().asString().value;
                 var targetTableName = ((RexLiteral) call.getOperands().get( 3 )).getValue().asString().value;
+                var defaultValue = ((RexLiteral) call.getOperands().get( 4 )).getValue().asList();
                 var value = row.get( source.getIndex() );
                 try {
-                    values.add( RelConvertColumnTransformer.convert( value, name, mappingName, targetTableName, source.getType(), call.getType(), context ) );
+                    values.add( RelConvertColumnTransformer.convert( value, name, mappingName, targetTableName, source.getType(), call.getType(), defaultValue, context ) );
                 } catch ( MappingExecutionException e ) {
                     errors.put( values.size(), e.getMessage() );
                     values.add( null );
