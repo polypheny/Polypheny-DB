@@ -330,6 +330,38 @@ class MappingSourceRefreshTest {
 
 
     @Test
+    void mappedRefreshPreservesRegisteredNamespaceWhenExportedSchemaIsAFileName() {
+        addSharedSource();
+        var snapshot = catalog.getSnapshot();
+        var allocations = snapshot.alloc().getFromLogical( table.id );
+        var physicalCatalog = (RelAdapterCatalog) catalog.getAdapterCatalog( source.adapterId ).orElseThrow();
+        var logicalColumns = snapshot.rel().getColumns( table.id );
+        var mappings = snapshot.mappings().getMappingsForLogicalEntity( table.id );
+        allocations.forEach( allocation -> assertEquals( "public", physicalCatalog.fromAllocation( allocation.id ).namespaceName ) );
+        var exported = List.of( column( "id", PolyType.INTEGER, null, 1 ), column( "name", PolyType.VARCHAR, 40, 2 ),
+                column( "age", PolyType.INTEGER, null, 3 ) ).stream().map( column -> new ExportedColumn(
+                column.name(), column.type(), column.collectionsType(), column.length(), column.scale(), column.dimension(), column.cardinality(),
+                column.nullable(), column.elementsNullable(), "customers.csv", column.physicalTableName(), column.physicalColumnName(),
+                column.physicalPosition(), column.primary() ) ).toList();
+        export( exported );
+        when( source.getExportedColumnsForTable( "public", "customers" ) ).thenReturn( exported );
+
+        assertEquals( 2, ddl.refreshSourceSchemaIfNeeded( table.id, statement ).size() );
+        catalog.commit();
+
+        for ( var allocation : allocations ) {
+            var refreshed = physicalCatalog.fromAllocation( allocation.id );
+            assertEquals( "public", refreshed.namespaceName );
+            assertEquals( List.of( "id", "name", "age" ), refreshed.getColumnNames() );
+        }
+        assertEquals( logicalColumns, catalog.getSnapshot().rel().getColumns( table.id ) );
+        assertEquals( mappings, catalog.getSnapshot().mappings().getMappingsForLogicalEntity( table.id ) );
+        assertTrue( ddl.refreshSourceSchemaIfNeeded( table.id, statement ).isEmpty() );
+        allocations.forEach( allocation -> assertEquals( "public", physicalCatalog.fromAllocation( allocation.id ).namespaceName ) );
+    }
+
+
+    @Test
     void rejectsMissingSourceWithoutDeletingTheSharedTarget() {
         addSharedSource();
         var before = catalog.getSnapshot();

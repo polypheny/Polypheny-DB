@@ -1251,7 +1251,7 @@ public class DdlManagerImpl extends DdlManager {
         }
         ExportedColumn first = orderedColumns.get( 0 );
         return new PhysicalTable( physical.id, allocation.id, targetId, first.physicalTableName(), columns, physical.namespaceId,
-                first.physicalSchemaName(), sourceKeyIds, allocation.adapterId );
+                physical.namespaceName, sourceKeyIds, allocation.adapterId );
     }
 
 
