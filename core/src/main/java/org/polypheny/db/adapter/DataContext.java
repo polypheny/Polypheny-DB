@@ -31,6 +31,7 @@ import org.apache.calcite.linq4j.tree.Expressions;
 import org.apache.calcite.linq4j.tree.ParameterExpression;
 import org.jetbrains.annotations.NotNull;
 import org.polypheny.db.adapter.java.JavaTypeFactory;
+import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.transaction.Statement;
@@ -128,6 +129,9 @@ public interface DataContext {
      * Variable that may be asked for in a call to {@link DataContext#get}.
      */
     enum Variable {
+        /** Complete physical plan of a fresh, automatically committed read. Adapters must check the entire plan. */
+        AUTO_COMMIT_READ_ROOT( "autoCommitReadRoot", AlgNode.class ),
+
         UTC_TIMESTAMP( "utcTimestamp", Long.class ),
 
         /**

@@ -101,7 +101,7 @@ public class TransactionProvider {
                 }
             }
         } else {
-            log.info( "No-op commit" );
+            log.debug( "No-op commit" );
         }
     }
 

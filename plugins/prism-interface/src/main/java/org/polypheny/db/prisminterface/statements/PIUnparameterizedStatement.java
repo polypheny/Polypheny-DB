@@ -16,12 +16,16 @@
 
 package org.polypheny.db.prisminterface.statements;
 
+import java.util.Map;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.PolyImplementation;
+import org.polypheny.db.adapter.DataContext;
+import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.languages.QueryLanguage;
+import org.polypheny.db.prepare.Prepare.PreparedResultImpl;
 import org.polypheny.db.prisminterface.PIClient;
 import org.polypheny.db.prisminterface.statementProcessing.StatementProcessor;
 import org.polypheny.db.transaction.Statement;
@@ -51,9 +55,15 @@ public class PIUnparameterizedStatement extends PIStatement {
 
 
     public StatementResult execute( int fetchSize ) {
+        boolean standaloneRead = client.isAutoCommit() && client.hasNoTransaction()
+                && language.dataModel() == DataModel.DOCUMENT && fetchSize != 0;
         statement = client.getOrCreateNewTransaction().createStatement();
 
         StatementProcessor.implement( this );
+        if ( standaloneRead && implementation.getPreparedResult() instanceof PreparedResultImpl<?> prepared
+                && !prepared.isDml() && statement.getTransaction().getInvolvedAdapters().isEmpty() ) {
+            statement.getDataContext().addAll( Map.of( DataContext.Variable.AUTO_COMMIT_READ_ROOT.camelName, prepared.getRootAlg() ) );
+        }
         return StatementProcessor.executeAndGetResult( this, fetchSize );
     }
 

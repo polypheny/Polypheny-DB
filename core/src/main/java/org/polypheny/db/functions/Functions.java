@@ -162,6 +162,9 @@ public class Functions {
 
     private static final JsonProvider JSON_PATH_JSON_PROVIDER = new JacksonJsonProvider( PolyValue.JSON_WRAPPER.configure( Feature.ALLOW_UNQUOTED_FIELD_NAMES, true ) );
     private static final MappingProvider JSON_PATH_MAPPING_PROVIDER = new JacksonMappingProvider( PolyValue.JSON_WRAPPER );
+    private static final Configuration STRICT_JSON_PATH = Configuration.builder()
+            .jsonProvider( JSON_PATH_JSON_PROVIDER ).mappingProvider( JSON_PATH_MAPPING_PROVIDER ).build();
+    private static final Configuration LAX_JSON_PATH = STRICT_JSON_PATH.addOptions( Option.SUPPRESS_EXCEPTIONS );
 
 
     private Functions() {
@@ -2607,40 +2610,39 @@ public class Functions {
             PathMode mode = PathMode.valueOf( matcher.group( 1 ).toUpperCase( Locale.ROOT ) );
             String pathWff = matcher.group( 2 );
             DocumentContext ctx = switch ( mode ) {
-                case STRICT -> JsonPath.parse(
-                        input.toJson(),
-                        Configuration
-                                .builder()
-                                .jsonProvider( JSON_PATH_JSON_PROVIDER )
-                                .mappingProvider( JSON_PATH_MAPPING_PROVIDER )
-                                .build() );
-                case LAX -> JsonPath.parse(
-                        input.toJson(),
-                        Configuration
-                                .builder()
-                                .options( Option.SUPPRESS_EXCEPTIONS )
-                                .jsonProvider( JSON_PATH_JSON_PROVIDER )
-                                .mappingProvider( JSON_PATH_MAPPING_PROVIDER )
-                                .build() );
+                case STRICT -> JsonPath.parse( input.toJson(), STRICT_JSON_PATH );
+                case LAX -> JsonPath.parse( input.toJson(), LAX_JSON_PATH );
                 default -> throw Static.RESOURCE.illegalJsonPathModeInPathSpec( mode.toString(), pathSpec.value ).ex();
             };
             try {
-                Object json = ctx.read( pathWff );
-                PolyValue val;
-                try {
-                    val = json == null ? null : PolyValue.fromJson( json.toString() );
-                } catch ( GenericRuntimeException e ) {
-                    // if the BsonParser cannot parse it we might try as string
-                    val = PolyValue.fromJson( "\"" + json + "\"" );
-                }
-
-                return PathContext.withReturned( mode, val );
+                return PathContext.withReturned( mode, jsonPathValue( ctx.read( pathWff ) ) );
             } catch ( Exception e ) {
                 return PathContext.withStrictException( e );
             }
         } catch ( Exception e ) {
             return PathContext.withUnknownException( e );
         }
+    }
+
+
+    // JsonPath already decoded scalars. Re-parsing strings as BSON loses leading zeroes.
+    private static PolyValue jsonPathValue( Object value ) throws IOException {
+        if ( value == null ) {
+            return null;
+        } else if ( value instanceof String text ) {
+            return PolyString.of( text );
+        } else if ( value instanceof Boolean flag ) {
+            return PolyBoolean.of( flag );
+        } else if ( value instanceof Integer number ) {
+            return PolyInteger.of( number );
+        } else if ( value instanceof Long number ) {
+            return PolyLong.of( number );
+        } else if ( value instanceof Double number ) {
+            return PolyDouble.of( number );
+        } else if ( value instanceof BigDecimal number ) {
+            return PolyBigDecimal.of( number );
+        }
+        return PolyValue.fromJson( PolyValue.JSON_WRAPPER.writeValueAsString( value ) );
     }
 
 

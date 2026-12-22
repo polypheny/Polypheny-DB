@@ -35,6 +35,7 @@ package org.polypheny.db.adapter.mongodb;
 
 
 import com.mongodb.MongoException;
+import com.mongodb.ReadPreference;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
@@ -43,6 +44,7 @@ import com.mongodb.client.gridfs.GridFSBucket;
 import com.mongodb.client.model.DeleteManyModel;
 import com.mongodb.client.model.DeleteOneModel;
 import com.mongodb.client.model.WriteModel;
+import com.mongodb.connection.ClusterType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -71,7 +73,10 @@ import org.bson.json.JsonMode;
 import org.bson.json.JsonWriterSettings;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataContext;
+import org.polypheny.db.adapter.mongodb.rules.MongoFilter;
 import org.polypheny.db.adapter.mongodb.rules.MongoScan;
+import org.polypheny.db.adapter.mongodb.rules.MongoSort;
+import org.polypheny.db.adapter.mongodb.rules.MongoToEnumerableConverter;
 import org.polypheny.db.adapter.mongodb.util.MongoDynamic;
 import org.polypheny.db.adapter.mongodb.util.MongoTupleType;
 import org.polypheny.db.algebra.AlgNode;
@@ -205,6 +210,21 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
     }
 
 
+    // Only a single pushed-down index lookup can finish atomically in one MongoDB command.
+    // In particular, a lookup nested inside a join must use the transaction's session.
+    private static boolean isStandaloneLookup( DataContext context, List<BsonDocument> pipeline ) {
+        if ( !(context.get( DataContext.Variable.AUTO_COMMIT_READ_ROOT.camelName ) instanceof MongoToEnumerableConverter converter)
+                || !(converter.getInput() instanceof MongoSort sort)
+                || !(sort.getInput() instanceof MongoFilter filter)
+                || !(filter.getInput() instanceof MongoScan)
+                || pipeline.size() != 2 ) {
+            return false;
+        }
+        BsonDocument match = pipeline.get( 0 ).getDocument( "$match", new BsonDocument() );
+        return match.size() == 1 && match.isString( "_id" ) && pipeline.get( 1 ).containsKey( "$limit" );
+    }
+
+
     /**
      * Executes an "aggregate" operation on the underlying collection.
      * <p>
@@ -215,7 +235,7 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
      * </code>
      *
      * @param dataContext the context, which specifies multiple parameters regarding data
-     * @param session the sessions to which the aggregation belongs
+     * @param sourceBacked whether this collection is a read-only MongoDB source
      * @param mongoDb MongoDB connection
      * @param tupleType List of fields to project; or null to return map
      * @param operations One or more JSON strings
@@ -224,7 +244,7 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
      */
     public Enumerable<PolyValue[]> aggregate(
             DataContext dataContext,
-            ClientSession session,
+            boolean sourceBacked,
             final MongoDatabase mongoDb,
             MongoEntity table,
             MongoTupleType tupleType,
@@ -252,6 +272,14 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
             }
         }
 
+        // A sharded collection need not enforce uniqueness of _id across all shards.
+        boolean standaloneLookup = !sourceBacked && physical instanceof PhysicalCollection
+                && isStandaloneLookup( dataContext, list )
+                && mongoNamespace.getConnection().getClusterDescription().getType() == ClusterType.REPLICA_SET;
+        ClientSession session = sourceBacked || standaloneLookup ? null
+                : getTransactionProvider().getSession( dataContext.getStatement().getTransaction().getXid() );
+        MongoCollection<Document> collection = mongoDb.getCollection( physical.name );
+        MongoCollection<Document> readCollection = standaloneLookup ? collection.withReadPreference( ReadPreference.primary() ) : collection;
         final Function1<Document, PolyValue[]> getter = MongoEnumerator.getter( tupleType );
 
         if ( log.isDebugEnabled() ) {
@@ -270,8 +298,8 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
                 try {
                     if ( !list.isEmpty() ) {
                         resultIterator = session != null
-                                ? mongoDb.getCollection( physical.name ).aggregate( session, list ).map( getter::apply ).iterator()
-                                : mongoDb.getCollection( physical.name ).aggregate( list ).map( getter::apply ).iterator();
+                                ? readCollection.aggregate( session, list ).map( getter::apply ).iterator()
+                                : readCollection.aggregate( list ).map( getter::apply ).iterator();
                     } else {
                         resultIterator = Collections.emptyIterator();
                     }
@@ -402,7 +430,6 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
             boolean sourceBacked = Catalog.snapshot().getAdapter( getEntity().getStoreId() )
                     .map( adapter -> adapter.type == AdapterType.SOURCE )
                     .orElse( false );
-            ClientSession session = sourceBacked ? null : getEntity().getTransactionProvider().getSession( dataContext.getStatement().getTransaction().getXid() );
             dataContext.getStatement().getTransaction().registerInvolvedAdapter( AdapterManager.getInstance().getAdapter( this.getEntity().getStoreId() ).orElseThrow() );
 
             Map<Long, PolyValue> values = new HashMap<>();
@@ -423,7 +450,7 @@ public class MongoEntity extends PhysicalEntity implements TranslatableEntity, M
 
             return getEntity().aggregate(
                     dataContext,
-                    session,
+                    sourceBacked,
                     getMongoDb(),
                     getEntity(),
                     tupleType,
