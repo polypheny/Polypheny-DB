@@ -26,13 +26,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jetbrains.annotations.NotNull;
-import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
 import org.polypheny.db.algebra.mapping.RuleRepository;
+import org.polypheny.db.catalog.mapping.validation.RelToDocumentMappingRulesValidator;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
+import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.snapshot.MappingSnapshot;
 
 
@@ -44,6 +46,7 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
     private final List<SchemaMapping> mappings;
     private final Map<Long, SchemaMapping> mappingsById;
     private final Map<Long, List<SchemaMapping>> mappingsByLogicalEntity;
+    private final Map<Long, List<SchemaMapping>> mappingsBySourceAllocation;
 
 
     /**
@@ -59,6 +62,7 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
 
         Map<Long, SchemaMapping> byId = new HashMap<>();
         Map<Long, List<SchemaMapping>> byLogicalEntity = new HashMap<>();
+        Map<Long, List<SchemaMapping>> bySourceAllocation = new HashMap<>();
         for ( SchemaMapping mapping : mappings ) {
             Objects.requireNonNull( mapping, "mappings element" );
             validateRules( mapping );
@@ -67,12 +71,17 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
                 throw MappingError.Duplicate.mappingId( mapping.id() );
             }
             byLogicalEntity.computeIfAbsent( mapping.targetEntityId(), ignored -> new ArrayList<>() ).add( mapping );
+            if ( mapping.sourceAllocationId() != null ) {
+                bySourceAllocation.computeIfAbsent( mapping.sourceAllocationId(), ignored -> new ArrayList<>() ).add( mapping );
+            }
         }
 
         this.mappings = List.copyOf( mappings );
         this.mappingsById = Map.copyOf( byId );
         byLogicalEntity.replaceAll( ( id, values ) -> List.copyOf( values ) );
         this.mappingsByLogicalEntity = Map.copyOf( byLogicalEntity );
+        bySourceAllocation.replaceAll( ( id, values ) -> List.copyOf( values ) );
+        this.mappingsBySourceAllocation = Map.copyOf( bySourceAllocation );
     }
 
 
@@ -86,6 +95,10 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
 
 
     private static void validateDocumentRules( SchemaMapping mapping ) {
+        if ( mapping.sourceModel() == DataModel.RELATIONAL ) {
+            RelToDocumentMappingRulesValidator.validateMapping( mapping );
+            return;
+        }
         DocumentMappingBinding.validateRules( mapping );
     }
 
@@ -122,6 +135,12 @@ public final class MappingSnapshotImpl implements MappingSnapshot {
     @Override
     public @NotNull List<SchemaMapping> getMappings() {
         return mappings;
+    }
+
+
+    @Override
+    public @NotNull List<SchemaMapping> getMappingsForSourceAllocation( long allocationId ) {
+        return mappingsBySourceAllocation.getOrDefault( allocationId, List.of() );
     }
 
 

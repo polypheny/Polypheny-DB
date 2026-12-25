@@ -31,16 +31,11 @@ import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.category.PolyNumber;
 import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 
 
 /** Projects a conversion with the source type resolved for each document. */
 public final class DocumentConvertFieldTransformer implements DocumentFieldMappingTransformer<DocumentConvertFieldMappingRule> {
-
-    @Override
-    public Class<DocumentConvertFieldMappingRule> ruleType() {
-        return DocumentConvertFieldMappingRule.class;
-    }
-
 
     @Override
     public DocumentFieldMappingTransformationResult transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {

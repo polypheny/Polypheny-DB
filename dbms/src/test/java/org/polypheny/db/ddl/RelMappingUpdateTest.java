@@ -238,7 +238,7 @@ class RelMappingUpdateTest {
         var cluster = org.polypheny.db.plan.AlgCluster.create( planner, new org.polypheny.db.rex.RexBuilder( org.polypheny.db.algebra.type.AlgDataTypeFactory.DEFAULT ), null, catalog.getSnapshot() );
         var input = org.polypheny.db.algebra.logical.relational.LogicalRelScan.create( cluster, created.physicalTables().get( 0 ) );
         var transform = org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform.create( input, created.mapping(),
-                org.polypheny.db.algebra.mapping.RelMappingBinding.create( created.mapping(), allocation, physicalCatalog ), allocation.getTupleType() );
+                org.polypheny.db.catalog.mapping.binding.RelMappingBinding.create( created.mapping(), allocation, physicalCatalog ), allocation.getTupleType() );
         var project = org.junit.jupiter.api.Assertions.assertInstanceOf( org.polypheny.db.algebra.logical.relational.LogicalRelProject.class,
                 org.polypheny.db.algebra.rules.MappingTransformRule.REL_INSTANCE.apply( transform ) );
         assertSame( input, project.getInput() );

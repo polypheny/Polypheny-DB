@@ -25,6 +25,7 @@ import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 
 
 /**
@@ -32,12 +33,6 @@ import org.polypheny.db.type.entity.document.PolyDocument;
  * Supplies a default for a missing source field while preserving explicit null values.
  */
 public final class DocumentCopyFieldTransformer implements DocumentFieldMappingTransformer<DocumentCopyFieldMappingRule> {
-
-    @Override
-    public Class<DocumentCopyFieldMappingRule> ruleType() {
-        return DocumentCopyFieldMappingRule.class;
-    }
-
 
     /**
      * builds an expression describing the operation

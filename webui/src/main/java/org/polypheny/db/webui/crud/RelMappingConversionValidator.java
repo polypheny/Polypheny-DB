@@ -20,12 +20,13 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DataContext;
 import org.polypheny.db.algebra.AlgRoot;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
-import org.polypheny.db.algebra.mapping.MappingValueValidator;
+import org.polypheny.db.catalog.mapping.validation.MappingValueValidator;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.exceptions.MappingError;
@@ -55,7 +56,7 @@ final class RelMappingConversionValidator {
 
 
     static MappingModel.RelConversionValidation validate( RelMappingState state, List<ColumnUpdate> requested, Statement statement ) {
-        if ( requested == null || requested.isEmpty() || requested.stream().anyMatch( column -> column == null )
+        if ( requested == null || requested.isEmpty() || requested.stream().anyMatch( Objects::isNull )
                 || new HashSet<>( requested.stream().map( ColumnUpdate::logicalColumnId ).toList() ).size() != requested.size() ) {
             throw MappingError.Validation.fields( Map.of( "columns", "Supply unique included fields to check." ) );
         }

@@ -196,6 +196,19 @@ public class HttpServer implements Runnable {
 
         webuiServer.post( "/previewDocumentMapping", crud.mappingCrud::previewDocumentMapping );
 
+        webuiServer.post( "/getRelToDocumentMappingSources", crud.mappingCrud::getRelToDocumentMappingSources );
+
+        webuiServer.post( "/getRelToDocumentMappingDraft", crud.mappingCrud::getRelToDocumentMappingDraft );
+
+        webuiServer.post( "/createRelToDocumentMapping", crud.mappingCrud::createRelToDocumentMapping );
+
+        webuiServer.post( "/updateRelToDocumentMapping", crud.mappingCrud::updateRelToDocumentMapping );
+
+        webuiServer.post( "/previewCreateRelToDocumentMapping", crud.mappingCrud::previewCreateRelToDocumentMapping );
+
+        webuiServer.post( "/previewRelToDocumentMapping", crud.mappingCrud::previewRelToDocumentMapping );
+        webuiServer.post( "/validateRelToDocumentMappingConversion", crud.mappingCrud::validateRelToDocumentMappingConversion );
+
         webuiServer.post( "/removeMapping", crud.mappingCrud::removeMapping );
 
         webuiServer.post( "/getAdapterMappings", crud.mappingCrud::getAdapterMappings );

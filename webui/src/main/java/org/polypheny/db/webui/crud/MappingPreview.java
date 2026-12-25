@@ -27,10 +27,12 @@ import org.polypheny.db.algebra.AlgCollations;
 import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentSort;
+import org.polypheny.db.algebra.logical.document.LogicalRelToDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
-import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
-import org.polypheny.db.algebra.mapping.RelMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
+import org.polypheny.db.algebra.mapping.scan.MappingScanBuilder;
+import org.polypheny.db.catalog.mapping.binding.RelMappingBinding;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
@@ -41,8 +43,10 @@ import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
+import org.polypheny.db.catalog.mapping.RelToDocumentMappingState;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
+import org.polypheny.db.ddl.RelToDocumentMappingUpdate;
 import org.polypheny.db.tools.AlgBuilder;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.webui.MappingResultReader;
@@ -53,11 +57,11 @@ import org.polypheny.db.webui.models.results.RelationalResult;
 
 /**
  * Produces preview results from an unsaved mapping definition.
- * Both relational and document previews build temporary mappings and use the shared Show Data readers.
+ * Previews build temporary mappings and use the shared Show Data readers.
  * The workflow:
  * 1. Builds a physical source scan with the sample limit.
  * 2. Creates a temporary SchemaMapping.
- * 3. Builds a LogicalRelMappingTransform or LogicalDocumentMappingTransform.
+ * 3. Attaches the mapping transform for the source and target models.
  * 4. Uses the same model-specific result readers as Show Data.
  * 5. Reads results, preserving per-cell relational errors and configured document error/default behavior.
  */
@@ -198,6 +202,26 @@ final class MappingPreview {
         var resultSample = LogicalDocumentSort.create( transform, AlgCollations.EMPTY, List.of(), null, limit );
         return MappingResultReader.readDocument( statement, resultSample, SAMPLE_SIZE ).namespace( namespace.name )
                 .currentPage( 1 ).highestPage( 1 ).hasMore( false ).build();
+    }
+
+
+    static DocResult relToDocument( RelToDocumentMappingState state, RelToDocumentMappingUpdate update, Statement statement ) {
+        update = state.validate( update, statement.getTransaction().getSnapshot() );
+        var namespace = statement.getTransaction().getSnapshot().getNamespace( update.targetNamespaceId() )
+                .orElseThrow( MappingError.Missing::targetNamespace );
+        var plan = relToDocumentPlan( state, update, statement );
+        return MappingResultReader.readDocument( statement, plan, SAMPLE_SIZE ).namespace( namespace.name )
+                .currentPage( 1 ).highestPage( 1 ).hasMore( false ).build();
+    }
+
+
+    private static LogicalRelToDocumentMappingTransform relToDocumentPlan( RelToDocumentMappingState state, RelToDocumentMappingUpdate update, Statement statement ) {
+        var mapping = new SchemaMapping( -1, update.mappingName(), state.mapping().kind(), null, -1,
+                DataModel.RELATIONAL, DataModel.DOCUMENT, update.toMappingRules(), state.sourceAllocation().id, Map.of(), true );
+        var scanBuilder = new MappingScanBuilder( statement.getTransaction().getSnapshot(), () -> AlgBuilder.create( statement ) );
+        var transform = scanBuilder.buildRelToDocumentMappedScan( mapping, state.sourceAllocation() );
+        var sample = AlgBuilder.create( statement ).push( transform.getInput() ).limit( 0, SAMPLE_SIZE ).build();
+        return (LogicalRelToDocumentMappingTransform) transform.copy( transform.getTraitSet(), List.of( sample ) );
     }
 
 }

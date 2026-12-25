@@ -16,11 +16,14 @@
 
 package org.polypheny.db.catalog.entity.mapping.rules;
 
+import static org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition.orderedSet;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeClass;
 import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
+import java.util.Set;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 
@@ -37,10 +40,10 @@ public record DocumentConvertFieldMappingRule( @JsonProperty List<String> source
 
     public static final RuleDefinition<DocumentConvertFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_CONVERT_FIELD", "Convert", DocumentConvertFieldMappingRule.class,
-                    List.of( PolyType.BOOLEAN, PolyType.INTEGER, PolyType.BIGINT, PolyType.DECIMAL,
+                    orderedSet( PolyType.BOOLEAN, PolyType.INTEGER, PolyType.BIGINT, PolyType.DECIMAL,
                             PolyType.DOUBLE, PolyType.VARCHAR, PolyType.DATE, PolyType.TIME, PolyType.TIMESTAMP ),
-                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
-                    List.of() );
+                    orderedSet( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
+                    Set.of() );
 
 
     public DocumentConvertFieldMappingRule {

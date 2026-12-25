@@ -23,10 +23,13 @@ import java.util.Optional;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.algebra.constant.Kind;
-import org.polypheny.db.algebra.mapping.DocumentMappingConvertOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingProjectOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingCopyOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingNotEmptyOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingProjectOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingCopyOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingNotEmptyOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentConstructOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentCopyOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.logical.LogicalEntity;
@@ -151,6 +154,11 @@ public class MongoLanguagePlugin extends PolyPlugin {
         register( OperatorName.DOCUMENT_MAPPING_CONVERT, DocumentMappingConvertOperator.INSTANCE );
 
         register( OperatorName.DOCUMENT_MAPPING_PROJECT, DocumentMappingProjectOperator.INSTANCE );
+
+        OperatorRegistry.register( OperatorName.REL_TO_DOCUMENT_CONSTRUCT, RelToDocumentConstructOperator.INSTANCE );
+
+        OperatorRegistry.register( OperatorName.REL_TO_DOCUMENT_CONVERT, RelToDocumentConvertOperator.INSTANCE );
+        OperatorRegistry.register( OperatorName.REL_TO_DOCUMENT_COPY, RelToDocumentCopyOperator.INSTANCE );
 
         register( OperatorName.MQL_EQUALS, new LangFunctionOperator( "MQL_EQUALS", Kind.EQUALS, PolyType.BOOLEAN ) );
 

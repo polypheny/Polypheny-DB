@@ -19,6 +19,7 @@ package org.polypheny.db.catalog.entity.mapping.rules;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Expands source list elements into documents and maps each element value to the target path.
@@ -28,9 +29,9 @@ public record DocumentUnwindFieldMappingRule( @JsonProperty List<String> sourceP
 
     public static final RuleDefinition<DocumentUnwindFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_UNWIND_FIELD", "Unwind", DocumentUnwindFieldMappingRule.class,
-                    List.of(),
-                    List.of(),
-                    List.of(), true, true );
+                    Set.of(),
+                    Set.of(),
+                    Set.of(), true, true );
 
 
     public DocumentUnwindFieldMappingRule {

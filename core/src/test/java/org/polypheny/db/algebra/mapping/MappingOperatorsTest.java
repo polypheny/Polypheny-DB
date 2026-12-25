@@ -60,6 +60,10 @@ import org.polypheny.db.type.entity.numerical.PolyInteger;
 import org.polypheny.db.util.Litmus;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingCopyOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingProjectOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
 
 
 class MappingOperatorsTest {

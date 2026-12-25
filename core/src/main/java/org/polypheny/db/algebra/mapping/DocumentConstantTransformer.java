@@ -18,18 +18,13 @@ package org.polypheny.db.algebra.mapping;
 
 import java.util.List;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 
 
 /**
  * Projects a constant value into a mapped document field.
  */
 public final class DocumentConstantTransformer implements DocumentFieldMappingTransformer<DocumentConstantMappingRule> {
-
-    @Override
-    public Class<DocumentConstantMappingRule> ruleType() {
-        return DocumentConstantMappingRule.class;
-    }
-
 
     @Override
     public DocumentFieldMappingTransformationResult transform( DocumentConstantMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {

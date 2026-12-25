@@ -32,7 +32,7 @@ import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
-import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;

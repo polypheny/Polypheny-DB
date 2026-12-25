@@ -31,7 +31,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.ResultIterator;
 import org.polypheny.db.adapter.DataContext;
-import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.exceptions.MappingException;
 import org.polypheny.db.prepare.JavaTypeFactoryImpl;
@@ -102,7 +102,7 @@ class MappingResultReaderTest {
         var row = MappingResultReader.convertRelationalRow( List.of( PolyNull.NULL ), List.of( project ), context, 2 );
         assertTrue( row.errors().isEmpty() );
         var header = List.of( UiColumnDefinition.builder().name( "date_of_birth" ).dataType( "DATE" ).build() );
-        var data = LanguageCrud.computeResultData( List.of( row.values() ), header, null );
+        var data = LanguageCrud.computeResultData( List.of( row.values() ), (List<UiColumnDefinition>) header, null );
         assertEquals( "1000-10-10", data.get( 0 )[0] );
     }
 

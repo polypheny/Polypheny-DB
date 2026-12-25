@@ -1771,7 +1771,13 @@ public enum OperatorName {
 
     DOCUMENT_MAPPING_PROJECT( Operator.class ),
 
-    DOCUMENT_MAPPING_NOT_EMPTY( Operator.class );
+    DOCUMENT_MAPPING_NOT_EMPTY( Operator.class ),
+
+    REL_TO_DOCUMENT_CONSTRUCT( Operator.class ),
+
+    REL_TO_DOCUMENT_CONVERT( Operator.class ),
+
+    REL_TO_DOCUMENT_COPY( Operator.class );
 
 
     final public static List<OperatorName> MQL_OPERATORS = Arrays.asList(

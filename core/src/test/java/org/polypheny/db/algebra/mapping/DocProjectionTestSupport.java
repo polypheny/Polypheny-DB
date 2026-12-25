@@ -37,6 +37,14 @@ import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingCopyOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingNotEmptyOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingProjectOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentConstructOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentCopyOperator;
 
 
 public final class DocProjectionTestSupport {
@@ -47,6 +55,14 @@ public final class DocProjectionTestSupport {
 
 
     public static void ensureCodegenLanguages() {
+        if ( OperatorRegistry.get( OperatorName.IS_TRUE ) == null ) {
+            OperatorRegistry.register( OperatorName.IS_TRUE, new LangFunctionOperator( "testIsTrue", Kind.IS_TRUE, PolyType.BOOLEAN ) );
+        }
+        if ( OperatorRegistry.get( OperatorName.REL_TO_DOCUMENT_CONSTRUCT ) == null ) {
+            OperatorRegistry.register( OperatorName.REL_TO_DOCUMENT_CONSTRUCT, RelToDocumentConstructOperator.INSTANCE );
+            OperatorRegistry.register( OperatorName.REL_TO_DOCUMENT_CONVERT, RelToDocumentConvertOperator.INSTANCE );
+            OperatorRegistry.register( OperatorName.REL_TO_DOCUMENT_COPY, RelToDocumentCopyOperator.INSTANCE );
+        }
         // Production plugins register the shared definitions; core-only tests register those same instances explicitly.
         if ( OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ) == null ) {
             OperatorRegistry.register( OperatorName.REL_MAPPING_CONVERT, RelMappingConvertOperator.INSTANCE );
@@ -85,6 +101,9 @@ public final class DocProjectionTestSupport {
             }
         }
         var mongo = QueryLanguage.from( "mongo" );
+        if ( OperatorRegistry.get( mongo, OperatorName.MQL_EQUALS ) == null ) {
+            OperatorRegistry.register( mongo, OperatorName.MQL_EQUALS, new LangFunctionOperator( "testEquals", Kind.EQUALS, PolyType.BOOLEAN ) );
+        }
         if ( OperatorRegistry.get( mongo, OperatorName.DOCUMENT_MAPPING_NOT_EMPTY ) == null ) {
             OperatorRegistry.register( mongo, OperatorName.DOCUMENT_MAPPING_NOT_EMPTY, DocumentMappingNotEmptyOperator.INSTANCE );
         }

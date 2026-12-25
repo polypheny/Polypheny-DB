@@ -35,7 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.polypheny.db.adapter.AdapterManager;
 import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.adapter.DataContext;
-import org.polypheny.db.algebra.mapping.RelMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.RelMappingBinding;
 import org.polypheny.db.adapter.RelationalDataSource.ExportedColumn;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;

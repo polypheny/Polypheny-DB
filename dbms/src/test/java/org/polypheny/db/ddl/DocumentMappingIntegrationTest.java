@@ -1410,21 +1410,21 @@ class DocumentMappingIntegrationTest {
     }
 
 
-    private static HttpResponse<String> request( String route, Object body ) throws Exception {
+    static HttpResponse<String> request( String route, Object body ) throws Exception {
         return Unirest.post( "http://127.0.0.1:" + RuntimeConfig.WEBUI_SERVER_PORT.getInteger() + route )
                 .header( "Content-Type", "application/json" ).basicAuth( "pa", "" )
                 .body( HttpServer.mapper.writeValueAsString( body ) ).asString();
     }
 
 
-    private static JsonNode post( String route, Object body ) throws Exception {
+    static JsonNode post( String route, Object body ) throws Exception {
         var response = request( route, body );
         assertEquals( 200, response.getStatus(), response.getBody() );
         return HttpServer.mapper.readTree( response.getBody() );
     }
 
 
-    private static void execute( String sql ) throws Exception {
+    static void execute( String sql ) throws Exception {
         Class.forName( "org.polypheny.jdbc.PolyphenyDriver" );
         try ( Connection connection = DriverManager.getConnection( "jdbc:polypheny://localhost:" + jdbcPort + "/?strict=false", "pa", "" );
                 var statement = connection.createStatement() ) {
@@ -1435,14 +1435,20 @@ class DocumentMappingIntegrationTest {
     }
 
 
-    private static DocResult query( String query, String namespace ) throws Exception {
+    static DocResult query( String query, String namespace ) throws Exception {
+        var result = queryResult( query, namespace );
+        assertNull( result.error, result.error );
+        return result;
+    }
+
+
+    static DocResult queryResult( String query, String namespace ) throws Exception {
         var response = Unirest.post( "http://127.0.0.1:" + queryPort + "/mongo" )
                 .header( "Content-Type", "application/json" ).basicAuth( "pa", "" )
                 .body( HttpServer.mapper.writeValueAsString( Map.of( "query", query, "namespace", namespace ) ) ).asString();
         assertEquals( 200, response.getStatus(), response.getBody() );
         var results = HttpServer.mapper.readValue( response.getBody(), DocResult[].class );
         assertEquals( 1, results.length, response.getBody() );
-        assertNull( results[0].error, response.getBody() );
         return results[0];
     }
 

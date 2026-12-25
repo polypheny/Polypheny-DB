@@ -23,7 +23,7 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.core.document.DocumentAlg;
 import org.polypheny.db.algebra.logical.common.LogicalMappingTransform;
-import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
 import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
 import org.polypheny.db.algebra.polyalg.arguments.StringArg;
 import org.polypheny.db.catalog.Catalog;
@@ -46,7 +46,7 @@ public final class LogicalDocumentMappingTransform extends LogicalMappingTransfo
 
 
     private LogicalDocumentMappingTransform( AlgNode input, AlgTraitSet traits, SchemaMapping mapping, DocumentMappingBinding binding ) {
-        super( input, traits.replace( ModelTrait.DOCUMENT ), mapping, input.getTupleType() );
+        super( input, traits.plus( ModelTrait.DOCUMENT ), mapping, input.getTupleType() );
         binding.validate( mapping );
         this.binding = binding;
     }

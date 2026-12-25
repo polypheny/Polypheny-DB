@@ -19,6 +19,7 @@ package org.polypheny.db.catalog.entity.mapping.rules;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
+import java.util.Set;
 
 /**
  * DocumentExcludeFieldMappingRule
@@ -29,9 +30,9 @@ public record DocumentExcludeFieldMappingRule( @JsonProperty List<String> source
 
     public static final RuleDefinition<DocumentExcludeFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_EXCLUDE_FIELD", "Exclude", DocumentExcludeFieldMappingRule.class,
-                    List.of(),
-                    List.of(),
-                    List.of() );
+                    Set.of(),
+                    Set.of(),
+                    Set.of() );
 
 
     public DocumentExcludeFieldMappingRule {

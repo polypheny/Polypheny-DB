@@ -25,6 +25,8 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 
 import java.util.List;
 import java.util.Map;
@@ -40,6 +42,8 @@ import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentCopyColumnMappingRule;
+import org.polypheny.db.catalog.mapping.RelToDocumentMappingState;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
@@ -48,6 +52,7 @@ import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.logistic.PlacementType;
+import org.polypheny.db.catalog.logistic.PartitionType;
 import org.polypheny.db.catalog.persistance.Persister;
 import org.polypheny.db.transaction.Statement;
 import org.polypheny.db.transaction.Transaction;
@@ -64,7 +69,7 @@ class CatalogRestoreRollbackTest {
         PolyCatalog saved = catalog();
         long namespaceId = saved.createNamespace( "restored", DataModel.RELATIONAL, false, false );
         var relational = saved.getLogicalRel( namespaceId );
-        var table = relational.addTable( "table", EntityType.ENTITY, true );
+        var table = relational.addTable( "table", EntityType.SOURCE, false );
         var column = relational.addColumn( "column", table.id, 1, PolyType.BIGINT, null, null, null, null, null, false, false, null );
         long adapterId = saved.createAdapter( "source", "test", AdapterType.SOURCE, Map.of(), DeployMode.EMBEDDED );
         var savedAdapter = new RelAdapterCatalog( adapterId );
@@ -79,6 +84,16 @@ class CatalogRestoreRollbackTest {
         var mapping = new SchemaMapping( saved.idBuilder.getNewMappingId(), savedName, MappingKind.PHYSICAL_TO_LOGICAL,
                 null, table.id, DataModel.RELATIONAL, DataModel.RELATIONAL, List.of( new RelCopyColumnMappingRule( column.id, null, false ) ), null, Map.of(), true );
         saved.addSchemaMapping( mapping );
+        long documentNamespace = saved.createNamespace( "derived", DataModel.DOCUMENT, true, false );
+        var target = saved.getLogicalDoc( documentNamespace ).addCollection( "documents", EntityType.SOURCE, false );
+        var documentAllocations = saved.getAllocDoc( documentNamespace );
+        var documentPartition = documentAllocations.addPartition( target, PartitionType.NONE, null );
+        var documentPlacement = documentAllocations.addPlacement( target, adapterId );
+        var documentAllocation = documentAllocations.addAllocation( target, documentPlacement.id, documentPartition.id, adapterId );
+        var derived = new SchemaMapping( saved.idBuilder.getNewMappingId(), "Derived documents", MappingKind.PHYSICAL_TO_LOGICAL,
+                null, target.id, DataModel.RELATIONAL, DataModel.DOCUMENT,
+                List.of( new RelToDocumentCopyColumnMappingRule( column.id, List.of( "value" ), null ) ), allocation.id, Map.of(), true );
+        saved.addSchemaMapping( derived );
         saved.commit();
         String image = saved.serialize();
 
@@ -107,10 +122,14 @@ class CatalogRestoreRollbackTest {
         try ( var adapters = mockStatic( AdapterManager.class ) ) {
             adapters.when( AdapterManager::getInstance ).thenReturn( manager );
             restored.restore( transaction );
+            verify( adapter, never() ).restoreCollection( any(), anyList(), any() );
         }
 
         var before = restored.getSnapshot();
         assertEquals( savedName, before.mappings().getMapping( mapping.id() ).orElseThrow().name() );
+        assertEquals( derived, RelToDocumentMappingState.load( restored, derived.id() ).mapping() );
+        assertTrue( !restoredAdapter.allocations.containsKey( documentAllocation.id ) );
+        assertTrue( !restoredAdapter.allocToPhysicals.containsKey( documentAllocation.id ) );
         var nativePhysical = restoredAdapter.fromAllocation( allocation.id );
         restoredAdapter.renameLogicalColumn( column.id, "unsaved" );
         restored.getLogicalRel( namespaceId ).renameColumn( column.id, "unsaved" );

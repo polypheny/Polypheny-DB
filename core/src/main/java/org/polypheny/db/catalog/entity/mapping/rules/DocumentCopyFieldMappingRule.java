@@ -16,11 +16,14 @@
 
 package org.polypheny.db.catalog.entity.mapping.rules;
 
+import static org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition.orderedSet;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeClass;
 import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
 import java.util.List;
+import java.util.Set;
 import org.polypheny.db.type.entity.PolyValue;
 
 /**
@@ -34,9 +37,9 @@ public record DocumentCopyFieldMappingRule( @JsonProperty List<String> sourcePat
 
     public static final RuleDefinition<DocumentCopyFieldMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_COPY_FIELD", "Copy", DocumentCopyFieldMappingRule.class,
-                    List.of(),
-                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL ),
-                    List.of(), false, true );
+                    Set.of(),
+                    orderedSet( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL ),
+                    Set.of(), false, true );
 
 
     public DocumentCopyFieldMappingRule {

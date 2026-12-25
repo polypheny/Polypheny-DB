@@ -16,11 +16,13 @@
 
 package org.polypheny.db.catalog.entity.mapping.rules;
 
+import static org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition.orderedSet;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeClass;
 import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
-import java.util.List;
+import java.util.Set;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.ScalarConversions;
@@ -32,13 +34,13 @@ public record RelConvertColumnMappingRule( @JsonProperty long targetLogicalColum
 
     public static final RuleDefinition<RelConvertColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_CONVERT_COLUMN", "Convert", RelConvertColumnMappingRule.class,
-                    List.of( PolyType.BOOLEAN, PolyType.TINYINT, PolyType.SMALLINT, PolyType.INTEGER, PolyType.BIGINT,
+                    orderedSet( PolyType.BOOLEAN, PolyType.TINYINT, PolyType.SMALLINT, PolyType.INTEGER, PolyType.BIGINT,
                             PolyType.DECIMAL, PolyType.FLOAT, PolyType.REAL, PolyType.DOUBLE,
                             PolyType.DATE, PolyType.TIME, PolyType.TIMESTAMP, PolyType.INTERVAL,
                             PolyType.CHAR, PolyType.VARCHAR, PolyType.TEXT, PolyType.BINARY, PolyType.VARBINARY,
                             PolyType.JSON, PolyType.GEOMETRY, PolyType.FILE, PolyType.IMAGE, PolyType.VIDEO, PolyType.AUDIO ),
-                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
-                    List.of() );
+                    orderedSet( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
+                    Set.of() );
 
 
     public static boolean supports( AlgDataType source, AlgDataType target ) {

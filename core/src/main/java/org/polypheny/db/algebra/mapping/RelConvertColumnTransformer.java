@@ -32,17 +32,13 @@ import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyList;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyValue;
+import org.polypheny.db.algebra.mapping.expression.RelMappingExpressionBuilder;
+import org.polypheny.db.catalog.mapping.validation.MappingValueValidator;
 
 /**
  * Turns a column conversion rule into an expression the query can execute.
  */
 public final class RelConvertColumnTransformer implements RelColumnMappingTransformer<RelConvertColumnMappingRule> {
-
-    @Override
-    public Class<RelConvertColumnMappingRule> ruleType() {
-        return RelConvertColumnMappingRule.class;
-    }
-
 
     @Override
     public RexNode transform( RelConvertColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {

@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import lombok.extern.slf4j.Slf4j;
@@ -1209,6 +1210,11 @@ public abstract class AbstractQueryProcessor implements QueryProcessor, Executio
         // Get partitions of logical information
 
         Map<Long, List<Long>> accessedPartitions = extractPartitions( logicalRoot.alg.getEntities() );
+        analyzer.mappedSourcePartitions.forEach( ( entityId, partitions ) -> {
+            var accessed = new TreeSet<>( accessedPartitions.getOrDefault( entityId, List.of() ) );
+            accessed.addAll( partitions );
+            accessedPartitions.put( entityId, new ArrayList<>( accessed ) );
+        } );
 
         // Build queryClass from query-name and partitions.
         String queryHash = analyzer.getQueryName() + accessedPartitions;

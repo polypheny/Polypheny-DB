@@ -19,15 +19,15 @@ package org.polypheny.db.algebra.mapping;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.algebra.mapping.expression.RelMappingExpressionBuilder;
 
 
 /**
  * Compiles one mapping rule into a value expression during planning.
  * Each transformer produces a value for one logical target column.
  */
+@FunctionalInterface
 public interface RelColumnMappingTransformer<R extends MappingRule> {
-
-    Class<R> ruleType();
 
     RexNode transform( R rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder );
 

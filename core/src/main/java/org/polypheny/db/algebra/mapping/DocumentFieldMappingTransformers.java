@@ -19,9 +19,11 @@ package org.polypheny.db.algebra.mapping;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.polypheny.db.algebra.mapping.RuleRepository.Registration;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 
 
 /**
@@ -31,19 +33,20 @@ import org.polypheny.db.catalog.exceptions.MappingError;
 public final class DocumentFieldMappingTransformers {
 
     // provides the standard registry using transformers from RuleRepository
-    public static final DocumentFieldMappingTransformers DEFAULT = new DocumentFieldMappingTransformers( RuleRepository.docFieldTransformers() );
+    public static final DocumentFieldMappingTransformers DEFAULT = new DocumentFieldMappingTransformers( RuleRepository.docFieldRegistrations() );
 
-    private final Map<Class<? extends MappingRule>, DocumentFieldMappingTransformer<?>> transformers;
+    private final Map<Class<? extends MappingRule>, Registration<?>> transformers;
 
 
     /**
-     * Registers transformers by their ruleType() and rejects duplicate registrations
+     * Registers transformers by the rule class in their definitions and rejects duplicate registrations.
      */
-    public DocumentFieldMappingTransformers( List<? extends DocumentFieldMappingTransformer<?>> implementations ) {
-        Map<Class<? extends MappingRule>, DocumentFieldMappingTransformer<?>> registered = new HashMap<>();
-        for ( var transformer : implementations ) {
-            if ( registered.putIfAbsent( transformer.ruleType(), transformer ) != null ) {
-                throw MappingError.Duplicate.transformer( transformer.ruleType().getName() );
+    public DocumentFieldMappingTransformers( List<? extends Registration<?>> registrations ) {
+        Map<Class<? extends MappingRule>, Registration<?>> registered = new HashMap<>();
+        for ( var registration : registrations ) {
+            var ruleClass = registration.definition().ruleClass();
+            if ( registered.putIfAbsent( ruleClass, registration ) != null ) {
+                throw MappingError.Duplicate.transformer( ruleClass.getName() );
             }
         }
         transformers = Map.copyOf( registered );
@@ -75,8 +78,8 @@ public final class DocumentFieldMappingTransformers {
     }
 
 
-    private static <R extends MappingRule> DocumentFieldMappingTransformationResult apply( DocumentFieldMappingTransformer<R> transformer, MappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
-        return transformer.transform( transformer.ruleType().cast( rule ), expressionBuilder );
+    private static <R extends MappingRule> DocumentFieldMappingTransformationResult apply( Registration<R> registration, MappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
+        return registration.docTransformer().transform( registration.definition().ruleClass().cast( rule ), expressionBuilder );
     }
 
 }

@@ -39,6 +39,7 @@ import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.ForeignKeyOption;
 import org.polypheny.db.catalog.logistic.PlacementType;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
+import org.polypheny.db.catalog.mapping.RelToDocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.languages.QueryLanguage;
 import org.polypheny.db.nodes.DataTypeSpec;
@@ -528,6 +529,10 @@ public abstract class DdlManager {
     public abstract DocumentMappingState createDocumentMapping( long sourceEntityId, DocumentMappingUpdate draft, Statement statement );
 
     public abstract DocumentMappingState updateDocumentMapping( DocumentMappingUpdate update, Statement statement );
+
+    public abstract RelToDocumentMappingState createRelToDocumentMapping( RelToDocumentMappingUpdate update, Statement statement );
+
+    public abstract RelToDocumentMappingState updateRelToDocumentMapping( RelToDocumentMappingUpdate update, Statement statement );
 
     public abstract void renameCollection( LogicalCollection collection, String newName, Statement statement );
 

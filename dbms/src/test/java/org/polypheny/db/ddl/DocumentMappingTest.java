@@ -59,13 +59,10 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.AlgWriter;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
-import org.polypheny.db.algebra.polyalg.arguments.PolyAlgArgs;
-import org.polypheny.db.algebra.polyalg.arguments.StringArg;
 import org.polypheny.db.algebra.core.AlgFactories;
 import org.polypheny.db.algebra.enumerable.EnumerableAlg;
 import org.polypheny.db.algebra.enumerable.EnumerableCalc;
 import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentUnwind;
-import org.polypheny.db.algebra.enumerable.document.EnumerableDocumentUnwindRule;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableInterpretable;
 import org.polypheny.db.algebra.enumerable.EnumerableRules;
@@ -77,12 +74,13 @@ import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnion;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
-import org.polypheny.db.algebra.mapping.DocumentMappingExpressionBuilder;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformer;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformationResult;
 import org.polypheny.db.algebra.mapping.DocumentFieldMappingTransformers;
+import org.polypheny.db.algebra.mapping.RuleRepository.Registration;
 import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
-import org.polypheny.db.algebra.mapping.MappingScanBuilder;
+import org.polypheny.db.algebra.mapping.scan.MappingScanBuilder;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -93,7 +91,6 @@ import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
-import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalCollection;
@@ -124,6 +121,7 @@ import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.PolyString;
+import org.polypheny.db.type.entity.numerical.PolyBigDecimal;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
@@ -289,18 +287,13 @@ class DocumentMappingTest {
         var compilations = new java.util.concurrent.atomic.AtomicInteger();
         var transformer = new DocumentFieldMappingTransformer<DocumentConvertFieldMappingRule>() {
             @Override
-            public Class<DocumentConvertFieldMappingRule> ruleType() {
-                return DocumentConvertFieldMappingRule.class;
-            }
-
-
-            @Override
             public DocumentFieldMappingTransformationResult transform( DocumentConvertFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
                 compilations.incrementAndGet();
                 return new DocumentConvertFieldTransformer().transform( rule, expressionBuilder );
             }
         };
-        planner.addRule( new MappingTransformRule( LogicalDocumentMappingTransform.class, new DocumentFieldMappingTransformers( List.of( transformer ) ) ) );
+        planner.addRule( new MappingTransformRule( LogicalDocumentMappingTransform.class, new DocumentFieldMappingTransformers( List.of(
+                new Registration<>( DocumentConvertFieldMappingRule.DEFINITION, null, transformer ) ) ) ) );
         planner.addRule( DocumentProjectToCalcRule.INSTANCE );
         var cluster = AlgCluster.createDocument( planner, new RexBuilder( new JavaTypeFactoryImpl() ), catalog.getSnapshot() );
         var document = PolyDocument.fromJson( "{\"_id\":\"one\",\"amount\":\"42.50\",\"other\":true}" ).asDocument();
@@ -329,7 +322,14 @@ class DocumentMappingTest {
             var rows = bindable.bind( context ).toList();
             assertEquals( 1, rows.size() );
             Object result = rows.get( 0 );
-            assertEquals( PolyDocument.fromJson( "{\"_id\":\"one\",\"payment\":{\"total\":42.50},\"other\":true}" ), result instanceof Object[] values ? values[0] : result );
+            var output = ((PolyValue) (result instanceof Object[] values ? values[0] : result)).asDocument();
+            assertEquals( Set.of( PolyString.of( "_id" ), PolyString.of( "amount" ), PolyString.of( "other" ), PolyString.of( "payment" ) ), output.keySet() );
+            assertEquals( "one", output.get( PolyString.of( "_id" ) ).asString().value );
+            assertTrue( output.get( PolyString.of( "other" ) ).asBoolean().value );
+            assertEquals( PolyString.of( "42.50" ), output.get( PolyString.of( "amount" ) ) );
+            var payment = output.get( PolyString.of( "payment" ) ).asDocument();
+            assertEquals( Set.of( PolyString.of( "total" ) ), payment.keySet() );
+            assertEquals( PolyBigDecimal.of( "42.50" ), payment.get( PolyString.of( "total" ) ) );
         }
         assertEquals( plannedCompilations, compilations.get() );
         assertTrue( plan.buildPolyAlgebra( "" ).contains( "E_CALC" ) );

@@ -273,6 +273,7 @@ public class PolyCatalog extends Catalog implements PolySerializable {
 
     @Override
     public synchronized void removeSchemaMappingsForEntity( long logicalEntityId ) {
+        SchemaMappingManager.validateSourceEntityRemoval( getSnapshot(), logicalEntityId );
         List<Long> mappingIds = SchemaMappingManager.getMappingIdsForEntities( schemaMappings.values(), Set.of( logicalEntityId ) );
         if ( schemaMappings.keySet().removeAll( mappingIds ) ) {
             change();
@@ -282,6 +283,7 @@ public class PolyCatalog extends Catalog implements PolySerializable {
 
     @Override
     public synchronized void removeSchemaMappingsForAllocation( long allocationId ) {
+        SchemaMappingManager.validateSourceAllocationRemoval( getSnapshot(), allocationId );
         if ( schemaMappings.values().removeIf( mapping -> Objects.equals( mapping.sourceAllocationId(), allocationId ) ) ) {
             change();
         }
@@ -295,6 +297,10 @@ public class PolyCatalog extends Catalog implements PolySerializable {
         }
         if ( previous.targetEntityId() != mapping.targetEntityId() ) {
             throw MappingError.Conflict.logicalOwnerChanged();
+        }
+        if ( SchemaMappingManager.isRelToDocumentMapping( previous ) && (!SchemaMappingManager.isRelToDocumentMapping( mapping )
+                || !Objects.equals( previous.sourceAllocationId(), mapping.sourceAllocationId() )) ) {
+            throw MappingError.Validation.fields( Map.of( "sourceAllocationId", "The physical source binding is fixed." ) );
         }
         validateMappingName( mapping );
         Map<Long, SchemaMapping> candidate = new ConcurrentHashMap<>( schemaMappings );
@@ -569,6 +575,7 @@ public class PolyCatalog extends Catalog implements PolySerializable {
     public synchronized void dropNamespace( long id ) {
         // relational
         if ( logicalCatalogs.get( id ) instanceof LogicalRelationalCatalog rel ) {
+            rel.getTables().keySet().forEach( entityId -> SchemaMappingManager.validateSourceEntityRemoval( getSnapshot(), entityId ) );
             SchemaMappingManager.getMappingIdsForEntities( schemaMappings.values(), rel.getTables().keySet() ).forEach( schemaMappings.keySet()::remove );
         }
         // document
@@ -603,6 +610,8 @@ public class PolyCatalog extends Catalog implements PolySerializable {
 
     @Override
     public void dropAdapter( long id ) {
+        getSnapshot().alloc().getEntitiesOnAdapter( id ).orElse( List.of() )
+                .forEach( allocation -> SchemaMappingManager.validateSourceAllocationRemoval( getSnapshot(), allocation.id ) );
         adapterCatalogs.remove( id );
         adapterRestore.remove( id );
         adapters.remove( id );

@@ -32,7 +32,7 @@ import org.polypheny.db.algebra.constant.FunctionCategory;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.constant.Modality;
 import org.polypheny.db.algebra.json.JsonConstructorNullClause;
-import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.ChainedOperatorTable;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.operators.OperatorTable;

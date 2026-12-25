@@ -51,6 +51,7 @@ import org.polypheny.db.type.entity.numerical.PolyDouble;
 import org.polypheny.db.type.entity.numerical.PolyFloat;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
+import org.polypheny.db.catalog.mapping.validation.DocumentMappingRulesValidator;
 
 
 class DocumentMappingTest {

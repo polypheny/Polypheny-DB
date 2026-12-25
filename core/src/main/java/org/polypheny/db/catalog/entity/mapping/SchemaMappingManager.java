@@ -30,8 +30,10 @@ import java.util.function.BiPredicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.polypheny.db.adapter.RelationalDataSource.ExportedColumn;
-import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
-import org.polypheny.db.algebra.mapping.MappingValueValidator;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
+import org.polypheny.db.catalog.mapping.validation.MappingValueValidator;
+import org.polypheny.db.catalog.mapping.binding.RelToDocumentMappingBinding;
+import org.polypheny.db.catalog.mapping.validation.RelToDocumentMappingRulesValidator;
 import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -52,7 +54,9 @@ import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
+import org.polypheny.db.catalog.entity.mapping.rules.RuleFieldsAccessor;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
@@ -119,7 +123,19 @@ public final class SchemaMappingManager {
 
 
     public static List<AllocationEntity> sourceAllocations( Catalog catalog, SchemaMapping mapping ) {
-        return catalog.getSnapshot().alloc().getFromLogical( mapping.targetEntityId() ).stream()
+        return sourceAllocations( catalog.getSnapshot(), mapping );
+    }
+
+
+    public static List<AllocationEntity> sourceAllocations( Snapshot snapshot, SchemaMapping mapping ) {
+        return sourceAllocations( snapshot.alloc(), mapping );
+    }
+
+
+    private static List<AllocationEntity> sourceAllocations( AllocSnapshot alloc, SchemaMapping mapping ) {
+        var candidates = mapping.sourceModel() == mapping.targetModel()
+                ? alloc.getFromLogical( mapping.targetEntityId() ) : alloc.getAllocations();
+        return candidates.stream()
                 .filter( allocation -> mapping.sourceAllocationId() == null || mapping.sourceAllocationId() == allocation.id ).toList();
     }
 
@@ -139,6 +155,10 @@ public final class SchemaMappingManager {
     }
 
     public static String removalBlockedReason( Catalog catalog, SchemaMapping mapping ) {
+        if ( isRelToDocumentMapping( mapping ) ) {
+            return documentDependencies( catalog.getSnapshot(), mapping.targetEntityId() ).isEmpty()
+                    ? null : "Dependent objects prevent dropping this mapping's logical collection.";
+        }
         return switch ( mapping.targetModel() ) {
             case RELATIONAL -> relRemovalBlockedReason( catalog, mapping );
             case DOCUMENT -> documentRemovalBlockedReason( catalog, mapping );
@@ -151,18 +171,75 @@ public final class SchemaMappingManager {
         Snapshot snapshot = catalog.getSnapshot();
         var mappings = snapshot.mappings().getMappings();
         var table = snapshot.rel().getTable( mapping.targetEntityId() ).orElse( null );
+        if ( sourceAllocations( snapshot, mapping ).stream().anyMatch( allocation -> !sourceAllocationDependents( snapshot, allocation.id ).isEmpty() ) ) {
+            return "The source allocation is used by a relational-to-document mapping.";
+        }
         if ( mappings.stream().anyMatch( other -> other.sourceEntityId() != null && other.sourceEntityId() == mapping.targetEntityId() ) ) {
             return "The target table is used as a source by another mapping.";
         }
         if ( table != null && table.entityType == EntityType.SOURCE && mapping.kind() == MappingKind.PHYSICAL_TO_LOGICAL ) {
             Set<PhysicalSource> remainingSources = mappings.stream()
-                    .filter( other -> other.id() != mapping.id() && other.kind() == MappingKind.PHYSICAL_TO_LOGICAL )
+                    .filter( other -> other.id() != mapping.id() && other.kind() == MappingKind.PHYSICAL_TO_LOGICAL && other.sourceModel() == other.targetModel() )
                     .flatMap( other -> physicalSources( catalog, other ).stream() ).collect( Collectors.toSet() );
             if ( !remainingSources.containsAll( physicalSources( catalog, mapping ) ) ) {
                 return LAST_SOURCE_MAPPING_REASON;
             }
         }
         return null;
+    }
+
+
+    public static boolean isRelToDocumentMapping( SchemaMapping mapping ) {
+        return mapping.kind() == MappingKind.PHYSICAL_TO_LOGICAL && mapping.sourceModel() == DataModel.RELATIONAL && mapping.targetModel() == DataModel.DOCUMENT;
+    }
+
+
+    public static Optional<SchemaMapping> relToDocumentMapping( Snapshot snapshot, long targetEntityId ) {
+        return snapshot.mappings().getMappingsForLogicalEntity( targetEntityId ).stream().filter( SchemaMappingManager::isRelToDocumentMapping ).findFirst();
+    }
+
+
+    public static List<SchemaMapping> sourceAllocationDependents( Snapshot snapshot, long allocationId ) {
+        return snapshot.mappings().getMappingsForSourceAllocation( allocationId ).stream().filter( SchemaMappingManager::isRelToDocumentMapping ).toList();
+    }
+
+
+    public static List<SchemaMapping> sourceEntityDependents( Snapshot snapshot, long entityId ) {
+        return snapshot.alloc().getFromLogical( entityId ).stream().flatMap( allocation -> sourceAllocationDependents( snapshot, allocation.id ).stream() )
+                .distinct().toList();
+    }
+
+
+    public static void validateSourceAllocationRemoval( Snapshot snapshot, long allocationId ) {
+        validateSourceRemoval( snapshot, "Allocation " + allocationId, sourceAllocationDependents( snapshot, allocationId ) );
+    }
+
+
+    public static void validateSourceEntityRemoval( Snapshot snapshot, long entityId ) {
+        validateSourceRemoval( snapshot, "Source entity " + entityId, sourceEntityDependents( snapshot, entityId ) );
+    }
+
+
+    public static void validateSourceColumnRemoval( Snapshot snapshot, long entityId, long columnId ) {
+        var dependents = sourceEntityDependents( snapshot, entityId ).stream()
+                .filter( mapping -> mapping.rules().stream().anyMatch( rule -> rule instanceof RelToDocumentColumnMappingRule column && column.sourceColumnId() == columnId ) ).toList();
+        validateSourceRemoval( snapshot, "Source column " + columnId, dependents );
+    }
+
+
+    public static void validateSourceAllocationColumnRemoval( Snapshot snapshot, long allocationId, long columnId ) {
+        var dependents = sourceAllocationDependents( snapshot, allocationId ).stream()
+                .filter( mapping -> mapping.rules().stream().anyMatch( rule -> rule instanceof RelToDocumentColumnMappingRule column && column.sourceColumnId() == columnId ) ).toList();
+        validateSourceRemoval( snapshot, "Source column " + columnId, dependents );
+    }
+
+
+    private static void validateSourceRemoval( Snapshot snapshot, String source, List<SchemaMapping> dependents ) {
+        if ( !dependents.isEmpty() ) {
+            var targets = dependents.stream().map( mapping -> snapshot.doc().getCollection( mapping.targetEntityId() ).map( collection ->
+                    snapshot.getNamespace( collection.namespaceId ).orElseThrow().name + "." + collection.name + " (" + mapping.name() + ")" ).orElse( mapping.name() ) ).toList();
+            throw MappingError.Conflict.removalBlocked( source, "Relational-to-document targets still reference this source.", targets );
+        }
     }
 
 
@@ -283,8 +360,8 @@ public final class SchemaMappingManager {
             }
             if ( update.targetType() != null || previous == null
                     || update.ruleType() != null && !hasRuleType( previous, update.ruleType() )
-                    || !Objects.equals( update.defaultValue(), getDefaultValue( previous ) )
-                    || update.errorAsDefault() != isErrorAsDefault( previous ) ) {
+                    || !Objects.equals( update.defaultValue(), RuleFieldsAccessor.getDefaultValue( previous ) )
+                    || update.errorAsDefault() != RuleFieldsAccessor.isErrorAsDefault( previous ) ) {
                 toRebuild.add( update );
             } else {
                 retained.add( columnId );
@@ -301,28 +378,6 @@ public final class SchemaMappingManager {
         }
 
         return withRules( mapping, rules, mapping.sourceAllocationId(), excluded );
-    }
-
-
-    public static PolyValue getDefaultValue( MappingRule rule ) {
-        if ( rule instanceof RelCopyColumnMappingRule copy ) {
-            return copy.defaultValue();
-        }
-        if ( rule instanceof RelConvertColumnMappingRule convert ) {
-            return convert.defaultValue();
-        }
-        return null;
-    }
-
-
-    public static boolean isErrorAsDefault( MappingRule rule ) {
-        if ( rule instanceof RelCopyColumnMappingRule copy ) {
-            return copy.errorAsDefault();
-        }
-        if ( rule instanceof RelConvertColumnMappingRule convert ) {
-            return convert.errorAsDefault();
-        }
-        return false;
     }
 
 
@@ -539,6 +594,10 @@ public final class SchemaMappingManager {
      */
     public static void validateMappings( MappingSnapshot mappings, LogicalRelSnapshot rels, LogicalDocSnapshot docs, AllocSnapshot alloc, Catalog catalog ) {
         for ( SchemaMapping mapping : mappings.getMappings() ) {
+            if ( mapping.sourceModel() == DataModel.RELATIONAL && mapping.targetModel() == DataModel.DOCUMENT ) {
+                validateRelToDocumentMapping( mapping, mappings, rels, docs, alloc, catalog );
+                continue;
+            }
             if ( mapping.sourceModel() != mapping.targetModel() ) {
                 throw MappingError.Unsupported.models( mapping.id(), mapping.sourceModel(), mapping.targetModel() );
             }
@@ -617,6 +676,49 @@ public final class SchemaMappingManager {
     }
 
 
+    private static void validateRelToDocumentMapping( SchemaMapping mapping, MappingSnapshot mappings, LogicalRelSnapshot rels,
+            LogicalDocSnapshot docs, AllocSnapshot alloc, Catalog catalog ) {
+        RelToDocumentMappingRulesValidator.validateMapping( mapping );
+        var collection = docs.getCollection( mapping.targetEntityId() ).orElseThrow( () -> MappingError.Missing.collection( mapping.targetEntityId() ) );
+        if ( collection.entityType != EntityType.SOURCE || collection.modifiable ) {
+            throw MappingError.Unsupported.editor( "Relational-to-document targets must be read-only source collections." );
+        }
+        if ( mappings.getMappingsForLogicalEntity( collection.id ).size() != 1 ) {
+            throw MappingError.Unsupported.editor( "Relational-to-document mappings require a separate target collection." );
+        }
+        var sources = sourceAllocations( alloc, mapping );
+        if ( sources.size() != 1 ) {
+            throw MappingError.Missing.sourceAllocation( mapping.id(), mapping.sourceAllocationId() );
+        }
+        var source = sources.get( 0 );
+        var table = rels.getTable( source.logicalId ).orElseThrow( () -> MappingError.Missing.target( mapping.id(), source.logicalId ) );
+        var adapter = catalog.getAdapterCatalog( source.adapterId ).orElseThrow( () -> MappingError.Missing.adapterCatalog( source.adapterId ) );
+        var logicalAdapter = catalog.getAdapters().get( source.adapterId );
+        if ( table.entityType != EntityType.SOURCE || table.modifiable || logicalAdapter == null || logicalAdapter.type != AdapterType.SOURCE
+                || source.namespaceId != table.namespaceId ) {
+            throw MappingError.Unsupported.editor( "Choose a registered read-only relational source allocation." );
+        }
+        RelToDocumentMappingBinding.create( mapping, source, adapter );
+
+        // The target owns routing metadata only. Its physical table belongs to the source entity.
+        var targets = alloc.getFromLogical( collection.id );
+        var placements = alloc.getPlacementsFromLogical( collection.id );
+        var partitions = alloc.getPartitionsFromLogical( collection.id );
+        if ( targets.size() != 1 || placements.size() != 1 || partitions.size() != 1 ) {
+            throw MappingError.Algebra.sourceBindingsAmbiguous();
+        }
+        var target = targets.get( 0 );
+        var placement = placements.get( 0 );
+        var partition = partitions.get( 0 );
+        if ( target.dataModel != DataModel.DOCUMENT || target.namespaceId != collection.namespaceId || target.adapterId != source.adapterId
+                || target.placementId != placement.id || placement.adapterId != source.adapterId || target.partitionId != partition.id
+                || placement.namespaceId != collection.namespaceId || partition.namespaceId != collection.namespaceId
+                || adapter.allocations.containsKey( target.id ) || adapter.allocToPhysicals.containsKey( target.id ) ) {
+            throw MappingError.Algebra.allocationMismatch( mapping.id(), target.id );
+        }
+    }
+
+
     private static Set<Long> mappedColumnIds( SchemaMapping mapping ) {
         return mapping.rules().stream().filter( RelColumnMappingRule.class::isInstance ).map( RelColumnMappingRule.class::cast )
                 .map( RelColumnMappingRule::targetLogicalColumnId ).collect( Collectors.toSet() );
@@ -668,9 +770,9 @@ public final class SchemaMappingManager {
                         throw MappingError.Validation.fields( Map.of( "constants." + columnId, "The constant must match its target column's type and nullability." ) );
                     }
                 }
-                PolyValue defaultValue = getDefaultValue( columnRule );
+                PolyValue defaultValue = RuleFieldsAccessor.getDefaultValue( columnRule );
                 if ( defaultValue != null ) {
-                    if ( isErrorAsDefault( columnRule ) ) {
+                    if ( RuleFieldsAccessor.isErrorAsDefault( columnRule ) ) {
                         throw MappingError.Validation.fields( Map.of( "columns." + columnId + ".defaultValue", "Choose either a default value or the conversion error." ) );
                     }
                     var errors = new HashMap<String, String>();

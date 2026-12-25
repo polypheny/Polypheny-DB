@@ -29,6 +29,7 @@ import lombok.Value;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.IdBuilder;
+import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.catalogs.AllocationRelationalCatalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationColumn;
 import org.polypheny.db.catalog.entity.allocation.AllocationPartition;
@@ -138,6 +139,9 @@ public class PolyAllocRelCatalog implements AllocationRelationalCatalog, PolySer
 
     @Override
     public void deleteColumn( long placementId, long columnId ) {
+        var snapshot = Catalog.snapshot();
+        snapshot.alloc().getAllocsOfPlacement( placementId )
+                .forEach( allocation -> SchemaMappingManager.validateSourceAllocationColumnRemoval( snapshot, allocation.id, columnId ) );
         columns.remove( Pair.of( placementId, columnId ) );
         change();
     }
@@ -232,6 +236,7 @@ public class PolyAllocRelCatalog implements AllocationRelationalCatalog, PolySer
 
     @Override
     public void deleteAllocation( long allocId ) {
+        SchemaMappingManager.validateSourceAllocationRemoval( Catalog.snapshot(), allocId );
         tables.remove( allocId );
         change();
     }

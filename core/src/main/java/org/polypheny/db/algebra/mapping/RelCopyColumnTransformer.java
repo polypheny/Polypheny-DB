@@ -22,18 +22,13 @@ import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.PolyTypeUtil;
+import org.polypheny.db.algebra.mapping.expression.RelMappingExpressionBuilder;
 
 
 /**
  * Copies an allocation's column unchanged, including an already collection-valued column.
  */
 public final class RelCopyColumnTransformer implements RelColumnMappingTransformer<RelCopyColumnMappingRule> {
-
-    @Override
-    public Class<RelCopyColumnMappingRule> ruleType() {
-        return RelCopyColumnMappingRule.class;
-    }
-
 
     /**
      * Builds the expression describing:

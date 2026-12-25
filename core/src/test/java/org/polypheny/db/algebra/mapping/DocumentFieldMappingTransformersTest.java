@@ -33,6 +33,7 @@ import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnwind;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentValues;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
+import org.polypheny.db.algebra.mapping.RuleRepository.Registration;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyEntireMappingRule;
@@ -56,6 +57,8 @@ import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
 
 
 class DocumentFieldMappingTransformersTest {
@@ -71,9 +74,10 @@ class DocumentFieldMappingTransformersTest {
     @Test
     void rejectsDuplicateRuleTypesAndMissingTransformers() {
         assertThrows( MappingDuplicateException.class, () -> new DocumentFieldMappingTransformers(
-                List.of( new DocumentCopyFieldTransformer(), new DocumentCopyFieldTransformer() ) ) );
+                List.of( new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, new DocumentCopyFieldTransformer() ),
+                        new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, new DocumentCopyFieldTransformer() ) ) ) );
         var missing = new MappingTransformRule( LogicalDocumentMappingTransform.class,
-                new DocumentFieldMappingTransformers( List.of( new DocumentCopyFieldTransformer() ) ) );
+                new DocumentFieldMappingTransformers( List.of( new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, new DocumentCopyFieldTransformer() ) ) ) );
         var conversion = new DocumentConvertFieldMappingRule( List.of( "amount" ), List.of( "amount" ), PolyType.INTEGER, null, null, null, false );
         assertThrows( MappingMissingException.class, () -> missing.projectDocument( mapping( List.of( conversion ) ), DocProjectionTestSupport.INPUT, DocProjectionTestSupport.REX ) );
         assertThrows( MappingMissingException.class, () -> DocumentFieldMappingTransformers.DEFAULT.requireSupported( new RelCopyColumnMappingRule( 1, null, false ) ) );
@@ -83,11 +87,12 @@ class DocumentFieldMappingTransformersTest {
     @Test
     void compilesFieldActionsOnceAndReusesThemAcrossDocuments() {
         var compilations = new AtomicInteger();
-        var customCopy = copyTransformer( ( rule, expressionBuilder ) -> {
+        var customCopy = copyRegistration( ( rule, expressionBuilder ) -> {
             compilations.incrementAndGet();
             return new DocumentFieldMappingTransformationResult( expressionBuilder.readSourceField( rule.sourcePath() ), rule.targetPath(), List.of( rule.sourcePath() ) );
         } );
-        var transformers = new DocumentFieldMappingTransformers( List.of( customCopy, new DocumentExcludeFieldTransformer() ) );
+        var transformers = new DocumentFieldMappingTransformers( List.of( customCopy,
+                new Registration<>( DocumentExcludeFieldMappingRule.DEFINITION, null, new DocumentExcludeFieldTransformer() ) ) );
         var rule = new MappingTransformRule( LogicalDocumentMappingTransform.class, transformers );
         var expression = rule.projectDocument( mapping( List.of( new DocumentCopyEntireMappingRule(), copy(),
                 new DocumentExcludeFieldMappingRule( List.of( "internal" ) ) ) ),
@@ -106,12 +111,12 @@ class DocumentFieldMappingTransformersTest {
     @Test
     void rejectsNullProjectionsAndWrongResultTypes() {
         var testExpressionBuilder = new DocumentMappingExpressionBuilder( mapping( List.of( copy() ) ), DocProjectionTestSupport.INPUT, DocProjectionTestSupport.REX );
-        var nullResult = new DocumentFieldMappingTransformers( List.of( copyTransformer( ( rule, expressionBuilder ) -> null ) ) );
+        var nullResult = new DocumentFieldMappingTransformers( List.of( copyRegistration( ( rule, expressionBuilder ) -> null ) ) );
         assertThrows( MappingAlgebraException.class, () -> nullResult.transform( copy(), testExpressionBuilder ) );
-        var nullExpression = new DocumentFieldMappingTransformers( List.of( copyTransformer( ( rule, expressionBuilder ) ->
+        var nullExpression = new DocumentFieldMappingTransformers( List.of( copyRegistration( ( rule, expressionBuilder ) ->
                 new DocumentFieldMappingTransformationResult( null, rule.targetPath(), List.of( rule.sourcePath() ) ) ) ) );
         assertThrows( MappingAlgebraException.class, () -> nullExpression.transform( copy(), testExpressionBuilder ) );
-        var wrongSource = new DocumentFieldMappingTransformers( List.of( copyTransformer( ( rule, expressionBuilder ) ->
+        var wrongSource = new DocumentFieldMappingTransformers( List.of( copyRegistration( ( rule, expressionBuilder ) ->
                 new DocumentFieldMappingTransformationResult( expressionBuilder.getRexBuilder().makeLiteral( "wrong" ), rule.targetPath(), List.of( rule.sourcePath() ) ) ) ) );
         assertThrows( MappingAlgebraException.class, () -> wrongSource.transform( copy(), testExpressionBuilder ) );
     }
@@ -119,7 +124,7 @@ class DocumentFieldMappingTransformersTest {
 
     @Test
     void usesTheTransformerTargetAndRemovalPathsInBothModes() {
-        var customCopy = copyTransformer( ( rule, expressionBuilder ) -> new DocumentFieldMappingTransformationResult(
+        var customCopy = copyRegistration( ( rule, expressionBuilder ) -> new DocumentFieldMappingTransformationResult(
                 expressionBuilder.readSourceField( rule.sourcePath() ), List.of( "destination" ), List.of( List.of( "internal" ) ) ) );
         var rule = new MappingTransformRule( LogicalDocumentMappingTransform.class, new DocumentFieldMappingTransformers( List.of( customCopy ) ) );
         var source = document( "{\"name\":\"Ada\",\"internal\":true,\"other\":1}" );
@@ -133,20 +138,9 @@ class DocumentFieldMappingTransformersTest {
     }
 
 
-    private static DocumentFieldMappingTransformer<DocumentCopyFieldMappingRule> copyTransformer(
+    private static Registration<DocumentCopyFieldMappingRule> copyRegistration(
             BiFunction<DocumentCopyFieldMappingRule, DocumentMappingExpressionBuilder, DocumentFieldMappingTransformationResult> implementation ) {
-        return new DocumentFieldMappingTransformer<DocumentCopyFieldMappingRule>() {
-            @Override
-            public Class<DocumentCopyFieldMappingRule> ruleType() {
-                return DocumentCopyFieldMappingRule.class;
-            }
-
-
-            @Override
-            public DocumentFieldMappingTransformationResult transform( DocumentCopyFieldMappingRule rule, DocumentMappingExpressionBuilder expressionBuilder ) {
-                return implementation.apply( rule, expressionBuilder );
-            }
-        };
+        return new Registration<>( DocumentCopyFieldMappingRule.DEFINITION, null, implementation::apply );
     }
 
 

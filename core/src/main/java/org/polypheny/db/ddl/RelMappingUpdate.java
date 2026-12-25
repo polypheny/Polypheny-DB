@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import org.polypheny.db.algebra.mapping.MappingValueValidator;
+import org.polypheny.db.catalog.mapping.validation.MappingValueValidator;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;

@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -36,10 +37,11 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelValues;
 import org.polypheny.db.algebra.mapping.RelCopyColumnTransformer;
-import org.polypheny.db.algebra.mapping.RelMappingExpressionBuilder;
+import org.polypheny.db.algebra.mapping.expression.RelMappingExpressionBuilder;
 import org.polypheny.db.algebra.mapping.RelColumnMappingTransformer;
 import org.polypheny.db.algebra.mapping.RelColumnMappingTransformers;
-import org.polypheny.db.algebra.mapping.RelMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.RelMappingBinding;
+import org.polypheny.db.algebra.mapping.RuleRepository.Registration;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
@@ -50,6 +52,7 @@ import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.type.entity.PolyString;
 import org.polypheny.db.type.entity.PolyNull;
 import org.polypheny.db.type.entity.PolyBoolean;
@@ -357,11 +360,15 @@ class MappingTransformRuleTest {
         AlgNode input = LogicalRelScan.create( cluster(), fixture.table );
         SchemaMapping mixed = mapping( List.of( new RelCopyColumnMappingRule( FIRST_ID, null, false ), new SourceColumnRule( SECOND_ID, FIRST_ID ) ) );
         LogicalRelMappingTransform transform = transform( fixture, input, logicalType( FIRST_ID, SECOND_ID ), mixed );
-        MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of( new RelCopyColumnTransformer(), new SourceColumnTransformer() ) ) );
+        MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of(
+                new Registration<>( RelCopyColumnMappingRule.DEFINITION, new RelCopyColumnTransformer(), null ),
+                new Registration<>( SourceColumnRule.DEFINITION, new SourceColumnTransformer(), null ) ) ) );
 
         assertEquals( List.of( 1, 1 ), indexes( assertInstanceOf( LogicalRelProject.class, rule.apply( transform ) ) ) );
         assertThrows( GenericRuntimeException.class, () -> MappingTransformRule.REL_INSTANCE.apply( transform ) );
-        assertThrows( MappingDuplicateException.class, () -> new RelColumnMappingTransformers( List.of( new RelCopyColumnTransformer(), new RelCopyColumnTransformer() ) ) );
+        assertThrows( MappingDuplicateException.class, () -> new RelColumnMappingTransformers( List.of(
+                new Registration<>( RelCopyColumnMappingRule.DEFINITION, new RelCopyColumnTransformer(), null ),
+                new Registration<>( RelCopyColumnMappingRule.DEFINITION, new RelCopyColumnTransformer(), null ) ) ) );
 
         LogicalRelMappingTransform direct = transform( fixture, input, transform.getTupleType(), mapping( FIRST_ID, SECOND_ID ) );
         assertNotEquals( direct.algCompareString(), transform.algCompareString() );
@@ -380,7 +387,8 @@ class MappingTransformRuleTest {
         RelMappingExpressionBuilder expressionBuilder = new RelMappingExpressionBuilder( mapping,
                 RelMappingBinding.create( mapping, fixture.allocation, fixture.catalog ), input.getTupleType(),
                 input.getCluster().getRexBuilder(), input.getCluster().getSnapshot() );
-        RelColumnMappingTransformers transformers = new RelColumnMappingTransformers( List.of( new SourceFieldTransformer() ) );
+        RelColumnMappingTransformers transformers = new RelColumnMappingTransformers( List.of(
+                new Registration<>( SourceFieldRule.DEFINITION, new SourceFieldTransformer(), null ) ) );
         AlgDataTypeField targetField = logicalType( SECOND_ID ).getFields().get( 0 );
 
         RexIndexRef expression = assertInstanceOf( RexIndexRef.class, transformers.transform( rule, targetField, expressionBuilder ) );
@@ -401,7 +409,7 @@ class MappingTransformRuleTest {
         AlgNode input = LogicalRelScan.create( cluster(), fixture.table );
         SchemaMapping mapping = mapping( List.of( new SourceFieldRule( FIRST_ID ) ) );
         MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class,
-                new RelColumnMappingTransformers( List.of( new SourceFieldTransformer() ) ) );
+                new RelColumnMappingTransformers( List.of( new Registration<>( SourceFieldRule.DEFINITION, new SourceFieldTransformer(), null ) ) ) );
 
         GenericRuntimeException error = assertThrows( GenericRuntimeException.class, () -> rule.apply(
                 transform( fixture, input, logicalType( FIRST_ID ), mapping ) ) );
@@ -419,7 +427,8 @@ class MappingTransformRuleTest {
                 return expressionBuilder.getRexBuilder().makeLiteral( true );
             }
         };
-        MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of( wrongType ) ) );
+        MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of(
+                new Registration<>( SourceColumnRule.DEFINITION, wrongType, null ) ) ) );
         assertThrows( GenericRuntimeException.class, () -> rule.apply( transform( fixture,
                 LogicalRelScan.create( cluster(), fixture.table ), logicalType( FIRST_ID ), mapping ) ) );
     }
@@ -433,7 +442,8 @@ class MappingTransformRuleTest {
         AlgDataType targetType = AlgDataTypeFactory.DEFAULT.builder()
                 .add( targetId, "first", "first_csv", input.getTupleType().getFields().get( 0 ).getType() ).build();
         SchemaMapping mapping = mapping( List.of( new SourceColumnRule( targetId, FIRST_ID ) ) );
-        MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of( new SourceColumnTransformer() ) ) );
+        MappingTransformRule rule = new MappingTransformRule( LogicalRelMappingTransform.class, new RelColumnMappingTransformers( List.of(
+                new Registration<>( SourceColumnRule.DEFINITION, new SourceColumnTransformer(), null ) ) ) );
 
         LogicalRelProject result = assertInstanceOf( LogicalRelProject.class, rule.apply( transform( fixture, input, targetType, mapping ) ) );
         assertEquals( List.of( targetId ), result.getTupleType().getFieldIds() );
@@ -479,16 +489,12 @@ class MappingTransformRuleTest {
 
 
     private record SourceFieldRule( long sourceColumnId ) implements MappingRule {
+        private static final RuleDefinition<SourceFieldRule> DEFINITION = new RuleDefinition<>( "sourceField", "Source field", SourceFieldRule.class,
+                Set.of(), Set.of(), Set.of() );
     }
 
 
     private static class SourceFieldTransformer implements RelColumnMappingTransformer<SourceFieldRule> {
-
-        @Override
-        public Class<SourceFieldRule> ruleType() {
-            return SourceFieldRule.class;
-        }
-
 
         @Override
         public RexNode transform( SourceFieldRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
@@ -499,16 +505,12 @@ class MappingTransformRuleTest {
 
 
     private record SourceColumnRule( long targetLogicalColumnId, long sourceColumnId ) implements RelColumnMappingRule {
+        private static final RuleDefinition<SourceColumnRule> DEFINITION = new RuleDefinition<>( "sourceColumn", "Source column", SourceColumnRule.class,
+                Set.of(), Set.of(), Set.of() );
     }
 
 
     private static class SourceColumnTransformer implements RelColumnMappingTransformer<SourceColumnRule> {
-
-        @Override
-        public Class<SourceColumnRule> ruleType() {
-            return SourceColumnRule.class;
-        }
-
 
         @Override
         public RexNode transform( SourceColumnRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {

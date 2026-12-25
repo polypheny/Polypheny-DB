@@ -40,6 +40,12 @@ public interface MappingSnapshot {
     List<SchemaMapping> getMappingsForLogicalEntity( long logicalEntityId );
 
     /**
+     * Returns mappings explicitly referencing this physical source allocation.
+     */
+    @NonNull
+    List<SchemaMapping> getMappingsForSourceAllocation( long allocationId );
+
+    /**
      * Returns every definition exactly once in an immutable list in input iteration order.
      */
     @NonNull

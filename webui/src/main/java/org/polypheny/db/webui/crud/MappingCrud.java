@@ -24,14 +24,20 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.polypheny.db.adapter.AdapterManager;
+import org.polypheny.db.catalog.mapping.binding.RelMappingBinding;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.LogicalAdapter.AdapterType;
+import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
+import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager.PhysicalSource;
+import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.exceptions.MappingConflictException;
 import org.polypheny.db.catalog.exceptions.MappingDuplicateException;
 import org.polypheny.db.catalog.exceptions.MappingError;
@@ -47,13 +53,14 @@ import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.logistic.Pattern;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
+import org.polypheny.db.catalog.mapping.RelToDocumentMappingState;
 import org.polypheny.db.ddl.DdlManager;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
+import org.polypheny.db.ddl.RelToDocumentMappingUpdate;
 import org.polypheny.db.transaction.Transaction;
 import org.polypheny.db.webui.Crud;
 import org.polypheny.db.webui.models.mapping.MappingModel;
-import org.polypheny.db.webui.models.requests.MappingRequest.RelCreateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DetailRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentCreateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.DocumentDraftRequest;
@@ -63,9 +70,14 @@ import org.polypheny.db.webui.models.requests.MappingRequest.ListRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.MappingIdRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.OverviewRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.RemoveRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelCreateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.RelDraftRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.RelUpdateRequest;
 import org.polypheny.db.webui.models.requests.MappingRequest.RelValidationRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelToDocumentCreateRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelToDocumentDraftRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelToDocumentUpdateRequest;
+import org.polypheny.db.webui.models.requests.MappingRequest.RelToDocumentValidationRequest;
 
 /**
 HTTP boundary for existing, allocation-backed mappings.
@@ -131,16 +143,11 @@ public class MappingCrud {
             synchronized ( catalog ) {
                 validateAdapterFilter( catalog, request.adapterId() );
                 var snapshot = catalog.getSnapshot();
-                var seenSources = new HashSet<>();
-                var sources = snapshot.rel().getTables( (Pattern) null, null ).stream()
-                        .filter( table -> table.entityType == EntityType.SOURCE && !table.modifiable )
-                        .sorted( Comparator.comparingLong( table -> table.id ) )
-                        .flatMap( table -> snapshot.alloc().getFromLogical( table.id ).stream()
-                        .filter( allocation -> request.adapterId() == null || allocation.adapterId == request.adapterId() ) )
-                        .distinct().map( source -> RelMappingState.draft( catalog, source.adapterId, source.logicalId, null, source.id ) )
-                        .filter( RelMappingState::editable )
-                        .filter( state -> request.targetEntityId() == null || !SchemaMappingManager.isPhysicalSourceMappedToTarget( catalog, state.mapping(), request.targetEntityId() ) )
-                        .filter( state -> seenSources.add( SchemaMappingManager.physicalSources( catalog, state.mapping() ) ) )
+                var targetSources = request.targetEntityId() == null ? Set.<PhysicalSource>of()
+                        : snapshot.mappings().getMappingsForLogicalEntity( request.targetEntityId() ).stream()
+                                .flatMap( mapping -> SchemaMappingManager.physicalSources( catalog, mapping ).stream() ).collect( Collectors.toSet() );
+                var sources = relationalSources( catalog, request.adapterId() ).stream()
+                        .filter( source -> !targetSources.contains( new PhysicalSource( source.adapterId(), source.physicalSource().namespaceName(), source.physicalSource().physicalName() ) ) )
                         .map( MappingModel.RelSource::from ).toList();
                 return new MappingModel.RelSourcesResponse( sources );
             }
@@ -166,6 +173,7 @@ public class MappingCrud {
                 var seen = new HashSet<PhysicalSource>();
                 var sources = snapshot.doc().getCollections( null, null ).stream()
                         .filter( c -> c.entityType == EntityType.SOURCE && !c.modifiable )
+                        .filter( c -> SchemaMappingManager.relToDocumentMapping( snapshot, c.id ).isEmpty() )
                         .sorted( Comparator.comparingLong( c -> c.id ) )
                         .flatMap( c -> snapshot.alloc().getFromLogical( c.id ).stream() )
                         .filter( a -> request.adapterId() == null || request.adapterId() == a.adapterId )
@@ -183,6 +191,119 @@ public class MappingCrud {
     }
 
 
+    public void getRelToDocumentMappingSources( Context context ) {
+        respond( context, () -> {
+            var request = read( context, OverviewRequest.class );
+            var catalog = Catalog.getInstance();
+            synchronized ( catalog ) {
+                validateAdapterFilter( catalog, request.adapterId() );
+                if ( request.targetEntityId() != null ) {
+                    throw MappingError.Validation.request();
+                }
+                return new MappingModel.RelToDocumentSourcesResponse( relationalSources( catalog, request.adapterId() ) );
+            }
+        } );
+    }
+
+
+    private static List<MappingModel.RelationalSource> relationalSources( Catalog catalog, Long adapterId ) {
+        var snapshot = catalog.getSnapshot();
+        var seen = new HashSet<PhysicalSource>();
+        return snapshot.rel().getTables( (Pattern) null, null ).stream()
+                .filter( table -> table.entityType == EntityType.SOURCE && !table.modifiable )
+                .sorted( Comparator.comparingLong( table -> table.id ) )
+                .flatMap( table -> snapshot.alloc().getFromLogical( table.id ).stream().sorted( Comparator.comparingLong( a -> a.id ) ) )
+                .filter( a -> adapterId == null || adapterId == a.adapterId )
+                .filter( a -> snapshot.getAdapter( a.adapterId ).filter( adapter -> adapter.type == AdapterType.SOURCE ).isPresent() )
+                .map( allocation -> relationalSource( catalog, allocation ) )
+                .filter( source -> seen.add( new PhysicalSource( source.adapterId(), source.physicalSource().namespaceName(), source.physicalSource().physicalName() ) ) )
+                .toList();
+    }
+
+
+    private static MappingModel.RelationalSource relationalSource( Catalog catalog, AllocationEntity source ) {
+        var mapping = new SchemaMapping( -1, "Source", MappingKind.PHYSICAL_TO_LOGICAL, null, source.logicalId,
+                DataModel.RELATIONAL, DataModel.RELATIONAL, List.of(), source.id, Map.of(), true );
+        var adapterCatalog = catalog.getAdapterCatalog( source.adapterId ).orElseThrow( () -> MappingError.Missing.adapterCatalog( source.adapterId ) );
+        var binding = RelMappingBinding.create( mapping, source, adapterCatalog );
+        var physical = (PhysicalTable) adapterCatalog.physicals.get( binding.physicalEntityId() ).normalize();
+        var snapshot = catalog.getSnapshot();
+        var adapter = snapshot.getAdapter( source.adapterId ).orElseThrow( MappingError.Missing::resource );
+        var table = snapshot.rel().getTable( source.logicalId ).orElseThrow( MappingError.Missing::resource );
+        return new MappingModel.RelationalSource( adapter.id, adapter.uniqueName, table.id, source.id, table.name,
+                new MappingModel.PhysicalSource( source.id, physical.id, physical.namespaceName, physical.name ) );
+    }
+
+
+    public void getRelToDocumentMappingDraft( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelToDocumentDraftRequest.class );
+            var catalog = Catalog.getInstance();
+            synchronized ( catalog ) {
+                var state = RelToDocumentMappingState.draft( catalog, request.adapterId(), request.sourceAllocationId(), request.targetNamespaceId() );
+                if ( !state.editable() ) {
+                    throw MappingError.Unsupported.editor( state.readOnlyReason() );
+                }
+                return MappingModel.RelToDocumentDetail.from( state );
+            }
+        } );
+    }
+
+
+    public void createRelToDocumentMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelToDocumentCreateRequest.class );
+            return transact( transaction -> MappingModel.RelToDocumentDetail.from( DdlManager.getInstance()
+                    .createRelToDocumentMapping( request.toCommand(), transaction.createStatement() ) ) );
+        } );
+    }
+
+
+    public void updateRelToDocumentMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelToDocumentUpdateRequest.class );
+            var catalog = Catalog.getInstance();
+            RelToDocumentMappingUpdate update;
+            synchronized ( catalog ) {
+                var state = RelToDocumentMappingState.load( catalog, request.mappingId() );
+                update = state.validate( request.toCommand( state.sourceAllocation().id ), catalog.getSnapshot() );
+            }
+            return transact( transaction -> MappingModel.RelToDocumentDetail.from( DdlManager.getInstance()
+                    .updateRelToDocumentMapping( update, transaction.createStatement() ) ) );
+        } );
+    }
+
+
+    public void previewCreateRelToDocumentMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelToDocumentCreateRequest.class );
+            var catalog = Catalog.getInstance();
+            RelToDocumentMappingState state;
+            RelToDocumentMappingUpdate update;
+            synchronized ( catalog ) {
+                state = RelToDocumentMappingState.draft( catalog, request.adapterId(), request.sourceAllocationId(), request.targetNamespaceId() );
+                update = state.validate( request.toCommand(), catalog.getSnapshot() );
+            }
+            return preview( transaction -> MappingPreview.relToDocument( state, update, transaction.createStatement() ) );
+        } );
+    }
+
+
+    public void previewRelToDocumentMapping( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelToDocumentUpdateRequest.class );
+            var catalog = Catalog.getInstance();
+            RelToDocumentMappingState state;
+            RelToDocumentMappingUpdate update;
+            synchronized ( catalog ) {
+                state = RelToDocumentMappingState.load( catalog, request.mappingId() );
+                update = state.validate( request.toCommand( state.sourceAllocation().id ), catalog.getSnapshot() );
+            }
+            return preview( transaction -> MappingPreview.relToDocument( state, update, transaction.createStatement() ) );
+        } );
+    }
+
+
     public void getDocumentMappingDraft( Context context ) {
         respond( context, () -> {
             var request = read( context, DocumentDraftRequest.class );
@@ -193,6 +314,46 @@ public class MappingCrud {
                     throw MappingError.Unsupported.editor( state.readOnlyReason() );
                 }
                 return MappingModel.DocumentDetail.from( state );
+            }
+        } );
+    }
+
+
+    public void validateRelToDocumentMappingConversion( Context context ) {
+        respond( context, () -> {
+            var request = read( context, RelToDocumentValidationRequest.class );
+            if ( request.column() == null || request.column().targetType() == null || Boolean.TRUE.equals( request.column().excluded() ) ) {
+                throw MappingError.Validation.request();
+            }
+            var catalog = Catalog.getInstance();
+            RelToDocumentMappingState state;
+            synchronized ( catalog ) {
+                if ( request.mappingId() != null ) {
+                    if ( request.mappingId() < 0 || request.sourceAllocationId() != null || request.targetNamespaceId() != null ) {
+                        throw MappingError.Validation.request();
+                    }
+                    state = RelToDocumentMappingState.load( catalog, request.mappingId() );
+                } else {
+                    if ( request.sourceAllocationId() == null || request.targetNamespaceId() == null ) {
+                        throw MappingError.Validation.request();
+                    }
+                    state = RelToDocumentMappingState.draft( catalog, request.adapterId(), request.sourceAllocationId(), request.targetNamespaceId() );
+                }
+                if ( state.adapter().id != request.adapterId() ) {
+                    throw MappingError.Missing.resource();
+                }
+                if ( !state.editable() ) {
+                    throw MappingError.Unsupported.editor( state.readOnlyReason() );
+                }
+                state.validateRevision( request.expectedRevision() );
+            }
+            var transaction = crud.getTransaction();
+            try {
+                return RelToDocumentConversionValidator.validate( state, request.column().toCommand( 0 ), transaction.createStatement() );
+            } finally {
+                if ( transaction.isActive() ) {
+                    transaction.rollback( "Mapping conversion validation finished" );
+                }
             }
         } );
     }
@@ -494,6 +655,9 @@ public class MappingCrud {
 
     private static MappingModel.Summary summary( Catalog catalog, long mappingId ) {
         var mapping = catalog.getSnapshot().mappings().getMapping( mappingId ).orElseThrow( () -> MappingError.Missing.mapping( mappingId ) );
+        if ( SchemaMappingManager.isRelToDocumentMapping( mapping ) ) {
+            return MappingModel.Summary.from( RelToDocumentMappingState.load( catalog, mappingId ) );
+        }
         return switch ( mapping.targetModel() ) {
             case RELATIONAL -> MappingModel.Summary.from( RelMappingState.load( catalog, mappingId ) );
             case DOCUMENT -> MappingModel.Summary.from( DocumentMappingState.load( catalog, mappingId ) );
@@ -504,6 +668,13 @@ public class MappingCrud {
 
     private static Object detail( Catalog catalog, long mappingId, Long adapterId ) {
         var mapping = catalog.getSnapshot().mappings().getMapping( mappingId ).orElseThrow( () -> MappingError.Missing.mapping( mappingId ) );
+        if ( SchemaMappingManager.isRelToDocumentMapping( mapping ) ) {
+            var state = RelToDocumentMappingState.load( catalog, mappingId );
+            if ( adapterId != null && adapterId != state.adapter().id ) {
+                throw MappingError.Missing.resource();
+            }
+            return MappingModel.RelToDocumentDetail.from( state );
+        }
         return switch ( mapping.targetModel() ) {
             case RELATIONAL -> relDetail( catalog, mappingId, adapterId );
             case DOCUMENT -> documentDetail( catalog, mappingId, adapterId );

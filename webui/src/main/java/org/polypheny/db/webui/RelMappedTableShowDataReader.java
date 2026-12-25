@@ -25,7 +25,7 @@ import java.util.PriorityQueue;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
-import org.polypheny.db.algebra.mapping.MappingScanBuilder;
+import org.polypheny.db.algebra.mapping.scan.MappingScanBuilder;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.runtime.Like;

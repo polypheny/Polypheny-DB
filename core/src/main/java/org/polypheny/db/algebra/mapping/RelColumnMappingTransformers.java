@@ -19,10 +19,12 @@ package org.polypheny.db.algebra.mapping;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.polypheny.db.algebra.mapping.RuleRepository.Registration;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.rex.RexNode;
+import org.polypheny.db.algebra.mapping.expression.RelMappingExpressionBuilder;
 
 
 /**
@@ -31,16 +33,17 @@ import org.polypheny.db.rex.RexNode;
 public final class RelColumnMappingTransformers {
 
     // Get transformers from rule repository
-    public static final RelColumnMappingTransformers DEFAULT = new RelColumnMappingTransformers( RuleRepository.relColumnTransformers() );
+    public static final RelColumnMappingTransformers DEFAULT = new RelColumnMappingTransformers( RuleRepository.relColumnRegistrations() );
 
-    private final Map<Class<? extends MappingRule>, RelColumnMappingTransformer<?>> transformers;
+    private final Map<Class<? extends MappingRule>, Registration<?>> transformers;
 
 
-    public RelColumnMappingTransformers( List<? extends RelColumnMappingTransformer<?>> implementations ) {
-        Map<Class<? extends MappingRule>, RelColumnMappingTransformer<?>> registered = new HashMap<>();
-        for ( RelColumnMappingTransformer<?> transformer : implementations ) {
-            if ( registered.putIfAbsent( transformer.ruleType(), transformer ) != null ) {
-                throw MappingError.Duplicate.transformer( transformer.ruleType().getName() );
+    public RelColumnMappingTransformers( List<? extends Registration<?>> registrations ) {
+        Map<Class<? extends MappingRule>, Registration<?>> registered = new HashMap<>();
+        for ( var registration : registrations ) {
+            var ruleClass = registration.definition().ruleClass();
+            if ( registered.putIfAbsent( ruleClass, registration ) != null ) {
+                throw MappingError.Duplicate.transformer( ruleClass.getName() );
             }
         }
         transformers = Map.copyOf( registered );
@@ -73,8 +76,8 @@ public final class RelColumnMappingTransformers {
     /**
      * Create planner node
      */
-    private static <R extends MappingRule> RexNode apply(RelColumnMappingTransformer<R> transformer, MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
-        return transformer.transform( transformer.ruleType().cast( rule ), targetField, expressionBuilder );
+    private static <R extends MappingRule> RexNode apply( Registration<R> registration, MappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {
+        return registration.relTransformer().transform( registration.definition().ruleClass().cast( rule ), targetField, expressionBuilder );
     }
 
 }

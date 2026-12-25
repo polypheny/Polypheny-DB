@@ -54,6 +54,7 @@ import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
 import org.polypheny.db.catalog.entity.logical.LogicalPrimaryKey;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.logical.LogicalView;
+import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
 import org.polypheny.db.catalog.logistic.Collation;
 import org.polypheny.db.catalog.logistic.ConstraintType;
@@ -382,6 +383,10 @@ public class RelationalCatalog implements PolySerializable, LogicalRelationalCat
 
     @Override
     public void deleteColumn( long columnId ) {
+        var column = columns.get( columnId );
+        if ( column != null ) {
+            SchemaMappingManager.validateSourceColumnRemoval( Catalog.snapshot(), column.tableId, columnId );
+        }
         columns.remove( columnId );
         change( CatalogEvent.LOGICAL_REL_FIELD_DROPPED, columnId, null );
     }

@@ -16,7 +16,9 @@
 
 package org.polypheny.db.catalog.entity.mapping.rules;
 
-import java.util.List;
+import static org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition.orderedSet;
+
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeClass;
@@ -34,8 +36,8 @@ public record RelConstantColumnMappingRule( @JsonProperty long targetLogicalColu
 
     public static final RuleDefinition<RelConstantColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_CONSTANT_COLUMN", "Constant", RelConstantColumnMappingRule.class,
-                    List.of(),
-                    List.of(),
-                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL ) ); // supported default value types
+                    Set.of(),
+                    Set.of(),
+                    orderedSet( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL ) ); // supported default value types
 
 }

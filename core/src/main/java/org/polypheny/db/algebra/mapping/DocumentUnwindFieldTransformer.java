@@ -19,18 +19,13 @@ package org.polypheny.db.algebra.mapping;
 import java.util.ArrayList;
 import java.util.List;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentUnwindFieldMappingRule;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 
 
 /**
  * Maps the source arrays before shared document Unwind nodes expand the mapped value.
  */
 public final class DocumentUnwindFieldTransformer implements DocumentFieldMappingTransformer<DocumentUnwindFieldMappingRule> {
-
-    @Override
-    public Class<DocumentUnwindFieldMappingRule> ruleType() {
-        return DocumentUnwindFieldMappingRule.class;
-    }
-
 
     /**
      * builds an expression describing the operation

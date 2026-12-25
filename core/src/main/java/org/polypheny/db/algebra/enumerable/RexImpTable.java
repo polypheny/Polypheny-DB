@@ -89,8 +89,12 @@ import org.polypheny.db.algebra.fun.TrimFunction.TrimFlagHolder;
 import org.polypheny.db.algebra.fun.UserDefined;
 import org.polypheny.db.algebra.mapping.DocumentConvertFieldTransformer;
 import org.polypheny.db.algebra.mapping.DocumentCopyFieldTransformer;
-import org.polypheny.db.algebra.mapping.DocumentMappingRuntimeFunctions;
+import org.polypheny.db.functions.mapping.DocumentMappingRuntimeFunctions;
 import org.polypheny.db.algebra.mapping.RelConvertColumnTransformer;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentConstructOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelToDocumentCopyOperator;
+import org.polypheny.db.functions.mapping.RelToDocumentMappingRuntimeFunctions;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -297,6 +301,24 @@ public class RexImpTable {
         map.put( OperatorRegistry.get( OperatorName.COALESCE ), new CoalesceImplementor() );
         map.put( OperatorRegistry.get( OperatorName.CAST ), new CastOptimizedImplementor() );
         map.put( OperatorRegistry.get( OperatorName.REL_MAPPING_CONVERT ), new RelMappingConvertImplementor() );
+        map.put( RelToDocumentConstructOperator.INSTANCE, ( translator, call, nullAs ) -> {
+            var operands = translator.translateList( call.getOperands() );
+            var arguments = new ArrayList<Expression>( operands.subList( 0, 1 ) );
+            arguments.add( Expressions.newArrayInit( PolyValue.class, operands.subList( 1, operands.size() ) ) );
+            return nullAs.handle( Expressions.call( DocumentMappingRuntimeFunctions.class, "construct", arguments ) );
+        } );
+        map.put( RelToDocumentCopyOperator.INSTANCE, ( translator, call, nullAs ) ->
+                nullAs.handle( Expressions.call( RelToDocumentMappingRuntimeFunctions.class, "copyColumn",
+                        translator.translateList( call.getOperands() ).stream().map( operand -> Expressions.convert_( operand, PolyValue.class ) ).toList() ) ) );
+        map.put( RelToDocumentConvertOperator.INSTANCE, ( translator, call, nullAs ) -> {
+            var arguments = new ArrayList<Expression>();
+            arguments.add( translator.translate( call.getOperands().get( 0 ) ) );
+            arguments.add( Expressions.constant( PolyType.valueOf( RexLiteral.stringValue( translator.deref( call.getOperands().get( 1 ) ) ).value ) ) );
+            arguments.add( Expressions.constant( PolyType.valueOf( RexLiteral.stringValue( translator.deref( call.getOperands().get( 2 ) ) ).value ) ) );
+            arguments.addAll( translator.translateList( call.getOperands().subList( 3, call.getOperands().size() ) ) );
+            arguments.add( translator.getRoot() );
+            return nullAs.handle( Expressions.call( RelToDocumentMappingRuntimeFunctions.class, "convertColumn", arguments ) );
+        } );
 
         defineImplementor( OperatorRegistry.get( OperatorName.REINTERPRET ), NullPolicy.STRICT, new ReinterpretImplementor(), false );
 

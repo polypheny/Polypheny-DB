@@ -38,20 +38,30 @@ import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingValueType;
+import org.polypheny.db.catalog.entity.mapping.rules.RuleFieldsAccessor;
 import org.polypheny.db.catalog.entity.mapping.rules.RelColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentConvertColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
+import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
+import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
+import org.polypheny.db.catalog.mapping.RelToDocumentMappingState;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
+import org.polypheny.db.ddl.RelToDocumentMappingUpdate;
 import org.polypheny.db.type.PolyType;
+import org.polypheny.db.catalog.mapping.validation.RelToDocumentConversions;
 
 /**
  * MappingModel defines the mapping data the backend sends to the frontend:
@@ -93,6 +103,11 @@ public final class MappingModel {
 
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record FieldCheck( int checkedRecords, int defaultedRecords, List<ConversionFailure> errors ) {
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
     public record ConversionFailure( int recordNumber, Error error ) {
     }
 
@@ -102,6 +117,15 @@ public final class MappingModel {
                            String namespaceName, String logicalTableName, boolean editable, String readOnlyReason,
                            MappingKind kind, Long sourceEntityId, long targetEntityId, DataModel sourceModel, DataModel targetModel,
                            List<PhysicalSource> physicalSources, String revision, boolean removable, String removalBlockedReason, boolean removesTarget ) {
+
+        public static Summary from( RelToDocumentMappingState state ) {
+            var p = state.physical();
+            return new Summary( state.mapping().id(), state.adapter().id, state.adapter().uniqueName, state.mapping().name(),
+                    state.namespace().name, state.collection().name, state.editable(), state.readOnlyReason(),
+                    state.mapping().kind(), null, state.collection().id, state.mapping().sourceModel(), state.mapping().targetModel(),
+                    List.of( new PhysicalSource( p.allocationId, p.id, p.namespaceName, p.name ) ), state.revision(),
+                    state.removable(), state.removalBlockedReason(), true );
+        }
 
         public static Summary from( DocumentMappingState state ) {
             var p = state.physical();
@@ -144,6 +168,11 @@ public final class MappingModel {
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
     public record RelSource( long adapterId, String adapterName, long targetEntityId, String namespaceName, String logicalTableName, MappingKind kind, long sourceAllocationId ) {
+
+        public static RelSource from( RelationalSource source ) {
+            return new RelSource( source.adapterId(), source.adapterName(), source.sourceEntityId(), source.physicalSource().namespaceName(),
+                    source.physicalSource().physicalName(), MappingKind.PHYSICAL_TO_LOGICAL, source.sourceAllocationId() );
+        }
 
         public static RelSource from( RelMappingState state ) {
             var physical = state.physicalTables().get( 0 );
@@ -305,8 +334,8 @@ public final class MappingModel {
 
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
-    public record RuleOption( String type, String label, List<PolyType> supportedTargetTypes,
-                              List<MappingValueType> supportedDefaultTypes, List<MappingValueType> supportedConstantTypes,
+    public record RuleOption( String type, String label, Set<PolyType> supportedTargetTypes,
+                              Set<MappingValueType> supportedDefaultTypes, Set<MappingValueType> supportedConstantTypes,
                               boolean targetPathOptional, boolean allowsChildOverrides ) {
 
         public static RuleOption from( RuleDefinition<?> definition ) {
@@ -323,9 +352,9 @@ public final class MappingModel {
         public static Rule from( MappingRule rule ) {
             String type = RuleRepository.definitionFor( rule.getClass() ).map( RuleDefinition::id ).orElseGet( () -> rule.getClass().getSimpleName() );
             return new Rule( type,
-                    rule instanceof RelColumnMappingRule columnRule ? columnRule.targetLogicalColumnId() : null,
-                    MappingValueConverter.toJsonValue( SchemaMappingManager.getDefaultValue( rule ) ),
-                    SchemaMappingManager.isErrorAsDefault( rule ) );
+                    RuleFieldsAccessor.getTargetLogicalColumnId( rule ),
+                    MappingValueConverter.toJsonValue( RuleFieldsAccessor.getDefaultValue( rule ) ),
+                    RuleFieldsAccessor.isErrorAsDefault( rule ) );
         }
 
     }
@@ -432,6 +461,107 @@ public final class MappingModel {
 
     @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
     public record DocumentSourcesResponse( List<DocumentSource> sources ) {
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record RelToDocumentColumn( @JsonProperty(value = "sourceColumnId", required = true) long sourceColumnId,
+                                       @JsonProperty(value = "targetPath", required = true) List<String> targetPath,
+                                       Boolean excluded, PolyType targetType, Integer precision, Integer scale,
+                                       @JsonProperty JsonNode defaultValue, Boolean errorAsDefault ) {
+
+        public RelToDocumentMappingUpdate.ColumnField toCommand( int index ) {
+            String key = "columns." + index;
+            return new RelToDocumentMappingUpdate.ColumnField( sourceColumnId, checkedTargetPath( targetPath, key ), Boolean.TRUE.equals( excluded ), targetType,
+                    precision, scale, MappingValueConverter.toPolyValue( defaultValue, key + ".defaultValue" ), Boolean.TRUE.equals( errorAsDefault ) );
+        }
+
+        public static RelToDocumentColumn from( RelToDocumentMappingUpdate.ColumnField field ) {
+            return new RelToDocumentColumn( field.sourceColumnId(), field.targetPath(), field.excluded(), field.targetType(), field.precision(),
+                    field.scale(), MappingValueConverter.toJsonValue( field.defaultValue() ), field.errorAsDefault() );
+        }
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record DocumentConstant( @JsonProperty(value = "targetPath", required = true) List<String> targetPath,
+                                    @JsonProperty(value = "value", required = true) JsonNode value ) {
+
+        public DocumentConstantMappingRule toCommand( int index ) {
+            String key = "constants." + index;
+            return new DocumentConstantMappingRule( checkedTargetPath( targetPath, key ), MappingValueConverter.toPolyValue( value, key + ".value" ) );
+        }
+
+        public static DocumentConstant from( DocumentConstantMappingRule rule ) {
+            return new DocumentConstant( rule.targetPath(), MappingValueConverter.toJsonValue( rule.value() ) );
+        }
+    }
+
+
+    private static List<String> checkedTargetPath( List<String> path, String key ) {
+        if ( path == null || path.stream().anyMatch( Objects::isNull ) ) {
+            throw MappingError.Validation.fields( Map.of( key + ".targetPath", "Provide a target field path with nonnull segments." ) );
+        }
+        return path;
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record RelToDocumentSourceColumn( long sourceColumnId, String logicalName, String physicalName, int physicalPosition,
+                                             PolyType type, String typeDisplay, boolean nullable, boolean primary, Integer precision, Integer scale,
+                                             boolean copySupported, Set<PolyType> targetTypeOptions ) {
+
+        public static RelToDocumentSourceColumn from( PhysicalColumn column, boolean primary ) {
+            var type = column.getAlgDataType( AlgDataTypeFactory.DEFAULT );
+            return new RelToDocumentSourceColumn( column.id, column.logicalName, column.name, column.position, column.type,
+                    AlgDataTypeFactory.DEFAULT.createTypeWithNullability( type, true ).getFullTypeString(), column.nullable, primary, column.length, column.scale,
+                    column.collectionsType == null && RelToDocumentCopyColumnMappingRule.SUPPORTED_SOURCE_TYPES.contains( column.type ),
+                    RelToDocumentConversions.targetTypes( type ) );
+        }
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record RelationalSource( long adapterId, String adapterName, long sourceEntityId, long sourceAllocationId,
+                                       String logicalTableName, PhysicalSource physicalSource ) {
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record RelToDocumentSourcesResponse( List<RelationalSource> sources ) {
+    }
+
+
+    @JsonAutoDetect(fieldVisibility = JsonAutoDetect.Visibility.ANY)
+    public record RelToDocumentDetail( long mappingId, long adapterId, String adapterName, String mappingName,
+                                       long namespaceId, String namespaceName, boolean namespaceCaseSensitive, String logicalCollectionName,
+                                       long targetEntityId, long sourceAllocationId, long sourceTableId, String sourceTableName,
+                                       DataModel sourceModel, DataModel targetModel, MappingKind kind, List<PhysicalSource> physicalSources,
+                                       List<RelToDocumentSourceColumn> sourceColumns, List<RelToDocumentColumn> columns, List<DocumentConstant> constants,
+                                       String revision, boolean editable, String readOnlyReason, boolean removable, String removalBlockedReason,
+                                       boolean removesTarget, Validation validation, Set<PolyType> targetTypeOptions,
+                                       Map<PolyType, TypeParameters> typeParameters, List<RuleOption> availableRules ) {
+
+        public static RelToDocumentDetail from( RelToDocumentMappingState state ) {
+            var p = state.physical();
+            var catalog = Catalog.getInstance();
+            var primary = new SourceTable( p.adapterId, p.namespaceName, p.name ).primaryColumns( catalog, catalog.getSnapshot() );
+            var targetTypes = RelToDocumentConvertColumnMappingRule.SUPPORTED_TARGET_TYPES;
+            return new RelToDocumentDetail( state.mapping().id(), state.adapter().id, state.adapter().uniqueName, state.mapping().name(),
+                    state.namespace().id, state.namespace().name, state.namespace().caseSensitive, state.collection().name,
+                    state.collection().id, state.sourceAllocation().id, state.sourceTable().id, state.sourceTable().name,
+                    state.mapping().sourceModel(), state.mapping().targetModel(), state.mapping().kind(),
+                    List.of( new PhysicalSource( p.allocationId, p.id, p.namespaceName, p.name ) ),
+                    state.sourceColumns().stream().sorted( Comparator.comparingInt( column -> column.position ) )
+                            .map( column -> RelToDocumentSourceColumn.from( column, primary.contains( column.name ) ) ).toList(),
+                    RelToDocumentMappingUpdate.columnsFrom( state.mapping().rules() ).stream().map( RelToDocumentColumn::from ).toList(),
+                    RelToDocumentMappingUpdate.constantsFrom( state.mapping().rules() ).stream().map( DocumentConstant::from ).toList(),
+                    state.revision(), state.editable(), state.readOnlyReason(), state.removable(), state.removalBlockedReason(), true, Validation.current(),
+                    targetTypes, targetTypes.stream().filter( PolyType::allowsPrec ).collect( Collectors.toMap( type -> type, TypeParameters::from ) ),
+                    RuleRepository.definitions().stream().filter( definition -> RelToDocumentColumnMappingRule.class.isAssignableFrom( definition.ruleClass() )
+                            || definition.ruleClass() == DocumentConstantMappingRule.class ).map( RuleOption::from ).toList() );
+        }
     }
 
 

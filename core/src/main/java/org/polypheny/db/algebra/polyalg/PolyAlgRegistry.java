@@ -29,7 +29,8 @@ import org.polypheny.db.algebra.AlgNode;
 import org.polypheny.db.algebra.core.JoinAlgType;
 import org.polypheny.db.algebra.enumerable.EnumerableAggregate;
 import org.polypheny.db.algebra.enumerable.EnumerableCalc;
-import org.polypheny.db.algebra.enumerable.EnumerableMappingConvert;
+import org.polypheny.db.algebra.enumerable.EnumerableRelToRelMapping;
+import org.polypheny.db.algebra.enumerable.EnumerableDocumentToDocumentMapping;
 import org.polypheny.db.algebra.enumerable.EnumerableConvention;
 import org.polypheny.db.algebra.enumerable.EnumerableInterpreter;
 import org.polypheny.db.algebra.enumerable.EnumerableIntersect;
@@ -53,6 +54,8 @@ import org.polypheny.db.algebra.logical.common.LogicalTransformer;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentAggregate;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentFilter;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
+import org.polypheny.db.algebra.logical.document.LogicalRelToDocumentMappingTransform;
+import org.polypheny.db.algebra.enumerable.EnumerableRelToDocumentMapping;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentUnion;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentModify;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentProject;
@@ -135,6 +138,12 @@ public class PolyAlgRegistry {
         declarations.put( LogicalDocumentMappingTransform.class, PolyAlgDeclaration.builder()
                 .creator( LogicalDocumentMappingTransform::create ).model( DataModel.DOCUMENT )
                 .opName( "DOC_MAPPING" ).numInputs( 1 ).opTags( List.of( OperatorTag.ALLOCATION ) )
+                .param( Parameter.builder().name( "mappingId" ).type( ParamType.STRING ).build() )
+                .build() );
+
+        declarations.put( LogicalRelToDocumentMappingTransform.class, PolyAlgDeclaration.builder()
+                .creator( LogicalRelToDocumentMappingTransform::create ).model( DataModel.DOCUMENT )
+                .opName( "REL_TO_DOC_MAPPING" ).numInputs( 1 ).opTags( List.of( OperatorTag.ALLOCATION ) )
                 .param( Parameter.builder().name( "mappingId" ).type( ParamType.STRING ).build() )
                 .build() );
 
@@ -418,9 +427,19 @@ public class PolyAlgRegistry {
                 .opName( "E_CALC" ).convention( c ).numInputs( 1 ).opTags( physTags )
                 .params( getParams( LogicalCalc.class ) )
                 .build() );
-        declarations.put( EnumerableMappingConvert.class, PolyAlgDeclaration.builder()
-                .creator( EnumerableMappingConvert::create ).model( DataModel.RELATIONAL )
-                .opName( "E_MAPPING_CONVERT" ).convention( c ).numInputs( 1 ).opTags( physTags )
+        declarations.put( EnumerableRelToRelMapping.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableRelToRelMapping::create ).model( DataModel.RELATIONAL )
+                .opName( "E_REL_TO_REL_MAPPING" ).convention( c ).numInputs( 1 ).opTags( physTags )
+                .params( getParams( LogicalCalc.class ) )
+                .build() );
+        declarations.put( EnumerableDocumentToDocumentMapping.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableDocumentToDocumentMapping::create ).model( DataModel.DOCUMENT )
+                .opName( "E_DOC_TO_DOC_MAPPING" ).convention( c ).numInputs( 1 ).opTags( physTags )
+                .params( getParams( LogicalCalc.class ) )
+                .build() );
+        declarations.put( EnumerableRelToDocumentMapping.class, PolyAlgDeclaration.builder()
+                .creator( EnumerableRelToDocumentMapping::create ).model( DataModel.DOCUMENT )
+                .opName( "E_REL_TO_DOC_MAPPING" ).convention( c ).numInputs( 1 ).opTags( physTags )
                 .params( getParams( LogicalCalc.class ) )
                 .build() );
         declarations.put( EnumerableJoin.class, PolyAlgDeclaration.builder()

@@ -20,18 +20,13 @@ import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.rex.RexNode;
 import org.polypheny.db.type.ScalarConversions;
+import org.polypheny.db.algebra.mapping.expression.RelMappingExpressionBuilder;
 
 
 /**
  * Projects a typed constant for each row of the physical source.
  */
 public final class RelConstantColumnTransformer implements RelColumnMappingTransformer<RelConstantColumnMappingRule> {
-
-    @Override
-    public Class<RelConstantColumnMappingRule> ruleType() {
-        return RelConstantColumnMappingRule.class;
-    }
-
 
     @Override
     public RexNode transform( RelConstantColumnMappingRule rule, AlgDataTypeField targetField, RelMappingExpressionBuilder expressionBuilder ) {

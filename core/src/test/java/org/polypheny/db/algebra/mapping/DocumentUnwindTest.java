@@ -41,6 +41,7 @@ import org.polypheny.db.type.entity.PolyValue;
 import org.polypheny.db.type.entity.document.PolyDocument;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
+import org.polypheny.db.catalog.mapping.validation.DocumentMappingRulesValidator;
 
 class DocumentUnwindTest {
 

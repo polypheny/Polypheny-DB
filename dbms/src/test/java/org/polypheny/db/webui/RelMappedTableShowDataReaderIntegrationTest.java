@@ -215,7 +215,7 @@ class RelMappedTableShowDataReaderIntegrationTest {
             assertTrue( allocation.jsonPolyAlg.contains( "id (BIGINT) → id (DOUBLE)" ), () -> allocation.jsonPolyAlg );
 
             var physical = findPlan( analyzer, PlanType.PHYSICAL );
-            assertTrue( physical.jsonPolyAlg.contains( "E_MAPPING_CONVERT" ), () -> physical.jsonPolyAlg );
+            assertTrue( physical.jsonPolyAlg.contains( "E_REL_TO_REL_MAPPING" ), () -> physical.jsonPolyAlg );
             var estimatedCpu = HttpServer.mapper.readTree( physical.jsonPolyAlg ).findParents( "displayName" ).stream()
                     .filter( metric -> metric.path( "displayName" ).asText().equals( "Mapping conversion CPU" ) ).findFirst().orElseThrow();
             assertTrue( estimatedCpu.path( "value" ).asDouble() > 0 );

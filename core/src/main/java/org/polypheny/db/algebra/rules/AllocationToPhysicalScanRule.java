@@ -22,7 +22,7 @@ import org.polypheny.db.algebra.core.common.Scan;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.logical.lpg.LogicalLpgScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
-import org.polypheny.db.algebra.mapping.AllocationScanBinder;
+import org.polypheny.db.algebra.mapping.scan.AllocationScanBinder;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
 import org.polypheny.db.plan.AlgOptRule;
 import org.polypheny.db.plan.AlgOptRuleCall;

@@ -421,6 +421,12 @@ public final class MappingError {
         }
 
 
+        public static MappingIncompatibleException sourceRefresh( long allocationId, String mappingName, MappingException cause ) {
+            return new MappingIncompatibleException( "Refreshing source allocation %d would invalidate mapping '%s'.".formatted( allocationId, mappingName ),
+                    cause, cause.fieldErrors, List.of( mappingName ) );
+        }
+
+
         public static MappingIncompatibleException physicalColumn( long mappingId, long columnId, long allocationId ) {
             return new MappingIncompatibleException( "Mapping %d has incompatible physical column %d in allocation %d.".formatted( mappingId, columnId, allocationId ), null, Map.of(), List.of() );
         }

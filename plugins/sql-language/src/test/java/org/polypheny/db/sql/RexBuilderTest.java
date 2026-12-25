@@ -46,7 +46,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
-import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeSystem;
@@ -152,7 +152,9 @@ public class RexBuilderTest {
             var executable = new RexExecutorImpl( null ).getExecutable( builder, List.of( conversion ), typeFactory.builder().build() );
             var error = assertThrows( MappingExecutionException.class, () -> executable.getFunction().apply( null ) );
             assertEquals( "Mapping 'customers mapping', target 'public.customers_mapped', column 'date1': cannot convert value \"Male\" from VARCHAR(255) to " + targetType + ".", error.getMessage() );
-            assertEquals( type == PolyType.INTEGER ? NumberFormatException.class : java.time.format.DateTimeParseException.class, error.getCause().getClass() );
+            var expectedCause = type == PolyType.INTEGER ? NumberFormatException.class
+                    : type == PolyType.DATE ? IllegalArgumentException.class : java.time.format.DateTimeParseException.class;
+            assertEquals( expectedCause, error.getCause().getClass() );
         }
     }
 

@@ -18,20 +18,24 @@ package org.polypheny.db.catalog.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.polypheny.db.algebra.mapping.MappingValueValidator;
+import org.polypheny.db.catalog.mapping.validation.MappingValueValidator;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentConvertFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.DocumentCopyFieldMappingRule;
 import org.polypheny.db.catalog.entity.mapping.rules.MappingValueType;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConvertColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition;
 import org.polypheny.db.catalog.exceptions.MappingValidationException;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.nodes.IntervalQualifierImpl;
@@ -60,7 +64,7 @@ class MappingRuleTypesTest {
     void validatesBackendValuesAgainstTheSuppliedTypes() {
         for ( PolyValue value : List.of( PolyString.of( "CRM" ), PolyInteger.of( 42 ), PolyBoolean.of( false ), PolyNull.NULL ) ) {
             var errors = new LinkedHashMap<String, String>();
-            MappingValueValidator.validateValue( value, List.of(), "constant", "Constant", "value", errors );
+            MappingValueValidator.validateValue( value, Set.of(), "constant", "Constant", "value", errors );
             assertTrue( errors.containsKey( "value" ) );
             errors.clear();
             var supported = DocumentConstantMappingRule.DEFINITION.supportedConstantTypes();
@@ -176,6 +180,22 @@ class MappingRuleTypesTest {
             assertEquals( MappingValueValidator.convertRelationalDefault( PolyString.of( prefix + "12:34:56.120" ), factory.createPolyType( type, 3 ) ),
                     MappingValueValidator.convertRelationalDefault( PolyString.of( prefix + "12:34:56.120" ), factory.createPolyType( type, 2 ) ) );
         }
+    }
+
+
+    @Test
+    void typeCapabilitiesRetainSuppliedSetsAndDeclarationOrder() {
+        var targets = RuleDefinition.orderedSet( PolyType.VARCHAR, PolyType.INTEGER, PolyType.VARCHAR );
+        var defaults = RuleDefinition.orderedSet( MappingValueType.NULL, MappingValueType.STRING );
+        Set<MappingValueType> constants = Set.of();
+        var definition = new RuleDefinition<>( "test", "Test", DocumentCopyFieldMappingRule.class,
+                targets, defaults, constants );
+        assertSame( targets, definition.supportedTargetTypes() );
+        assertSame( defaults, definition.supportedDefaultTypes() );
+        assertSame( constants, definition.supportedConstantTypes() );
+        assertEquals( List.of( PolyType.VARCHAR, PolyType.INTEGER ), new ArrayList<>( definition.supportedTargetTypes() ) );
+        assertEquals( Set.of( MappingValueType.NULL, MappingValueType.STRING ), definition.supportedDefaultTypes() );
+        assertTrue( definition.supportedConstantTypes().isEmpty() );
     }
 
 

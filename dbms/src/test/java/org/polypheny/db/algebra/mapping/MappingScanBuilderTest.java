@@ -28,6 +28,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Map;
@@ -45,19 +47,29 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelMappingTransform;
 import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelUnion;
+import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
+import org.polypheny.db.algebra.logical.document.LogicalRelToDocumentMappingTransform;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
+import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationTable;
+import org.polypheny.db.catalog.entity.allocation.AllocationCollection;
+import org.polypheny.db.catalog.entity.logical.LogicalCollection;
+import org.polypheny.db.catalog.entity.logical.LogicalNamespace;
+import org.polypheny.db.catalog.entity.logical.LogicalTable;
 import org.polypheny.db.catalog.entity.mapping.SchemaMapping;
 import org.polypheny.db.catalog.entity.mapping.rules.RelCopyColumnMappingRule;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentCopyColumnMappingRule;
 import org.polypheny.db.catalog.entity.physical.PhysicalColumn;
 import org.polypheny.db.catalog.entity.physical.PhysicalTable;
 import org.polypheny.db.catalog.exceptions.MappingMissingException;
 import org.polypheny.db.catalog.logistic.DataModel;
+import org.polypheny.db.catalog.logistic.EntityType;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.snapshot.AllocSnapshot;
 import org.polypheny.db.catalog.snapshot.MappingSnapshot;
+import org.polypheny.db.catalog.snapshot.LogicalRelSnapshot;
 import org.polypheny.db.catalog.snapshot.Snapshot;
 import org.polypheny.db.plan.AlgCluster;
 import org.polypheny.db.plan.ConventionTraitDef;
@@ -66,9 +78,16 @@ import org.polypheny.db.plan.hep.HepProgramBuilder;
 import org.polypheny.db.rex.RexBuilder;
 import org.polypheny.db.schema.trait.ModelTraitDef;
 import org.polypheny.db.tools.AlgBuilder;
+import org.polypheny.db.config.RuntimeConfig;
+import org.polypheny.db.transaction.locking.AlgEntityLockablesExtractor;
+import org.polypheny.db.transaction.locking.Lockable.LockType;
+import org.polypheny.db.transaction.locking.LockableUtils;
+import org.polypheny.db.transaction.locking.S2plLockingLevel;
 import org.polypheny.db.type.PolyType;
 import org.polypheny.db.util.PolyphenyHomeDirManager;
 import org.polypheny.db.util.RunMode;
+import org.polypheny.db.algebra.mapping.scan.AllocationScanBinder;
+import org.polypheny.db.algebra.mapping.scan.MappingScanBuilder;
 
 
 class MappingScanBuilderTest {
@@ -200,6 +219,77 @@ class MappingScanBuilderTest {
         when( allocations.getFromLogical( TARGET_ID ) ).thenReturn( List.of( first.allocation() ) );
 
         assertThrows( MappingMissingException.class, () -> builder.build( first.allocation() ) );
+    }
+
+
+    @Test
+    void documentTargetReadsItsSeparateRelationalSourceDirectly() {
+        Source source = source( 100, 10 );
+        var target = new AllocationCollection( 200, 1200, 2, TARGET_ID + 1, 2, 10 );
+        var mapping = relToDocumentMapping( target, source.allocation().id );
+        when( mappings.getMappingsForLogicalEntity( target.logicalId ) ).thenReturn( List.of( mapping ) );
+        when( allocations.getAllocations() ).thenReturn( List.of( target, source.allocation() ) );
+
+        var scan = (LogicalDocumentScan) LogicalDocumentScan.create( cluster, target );
+        var result = assertInstanceOf( LogicalRelToDocumentMappingTransform.class,
+                AllocationScanBinder.bindScan( scan, target, () -> AlgFactories.LOGICAL_BUILDER.create( cluster, snapshot ) ) );
+
+        assertSame( source.scan(), result.getInput() );
+        assertEquals( DataModel.RELATIONAL, result.getInput().getModel() );
+        assertEquals( DataModel.DOCUMENT, result.getModel() );
+        assertEquals( TARGET_ID, result.getBinding().logicalEntityId() );
+        assertEquals( target.logicalId, result.getMapping().targetEntityId() );
+        var adapter = manager.getAdapter( source.allocation().adapterId ).orElseThrow();
+        verify( adapter, never() ).getDocumentScan( any( Long.class ), any( AlgBuilder.class ) );
+        verify( adapter, never() ).getRelScan( eq( target.id ), any( AlgBuilder.class ) );
+
+        var displayed = assertInstanceOf( LogicalRelToDocumentMappingTransform.class, AllocationScanBinder.expandMappedScans( scan ) );
+        assertSame( source.scan(), displayed.getInput() );
+    }
+
+
+    @Test
+    void missingRelationalSourceNeverFallsBackToDocumentRoutingAllocation() {
+        source( 100, 10 );
+        var target = new AllocationCollection( 200, 1200, 2, TARGET_ID + 1, 2, 10 );
+        when( mappings.getMappingsForLogicalEntity( target.logicalId ) ).thenReturn( List.of( relToDocumentMapping( target, 999 ) ) );
+        when( allocations.getAllocations() ).thenReturn( List.of( target ) );
+
+        assertThrows( MappingMissingException.class, () -> builder.build( target ) );
+    }
+
+
+    @Test
+    void locksBothTheDocumentTargetAndTheRelationalSourceOwner() {
+        var source = source( 100, 10 );
+        var target = new AllocationCollection( 200, 1200, 2, TARGET_ID + 1, 2, 10 );
+        var collection = new LogicalCollection( target.logicalId, "people", 2, EntityType.SOURCE, false );
+        var table = new LogicalTable( TARGET_ID, "customers", 1, EntityType.SOURCE, null, false );
+        var rels = mock( LogicalRelSnapshot.class );
+        when( snapshot.rel() ).thenReturn( rels );
+        when( rels.getTable( TARGET_ID ) ).thenReturn( Optional.of( table ) );
+        when( snapshot.getNamespace( 1 ) ).thenReturn( Optional.of( new LogicalNamespace( 1, "rel", DataModel.RELATIONAL, false, false ) ) );
+        when( snapshot.getNamespace( 2 ) ).thenReturn( Optional.of( new LogicalNamespace( 2, "doc", DataModel.DOCUMENT, true, false ) ) );
+        when( mappings.getMappingsForLogicalEntity( collection.id ) ).thenReturn( List.of( relToDocumentMapping( target, source.allocation().id ) ) );
+        when( allocations.getAllocations() ).thenReturn( List.of( target, source.allocation() ) );
+        var previous = RuntimeConfig.S2PL_LOCKING_LEVEL.getEnum();
+        try ( var catalogs = mockStatic( Catalog.class ) ) {
+            catalogs.when( Catalog::snapshot ).thenReturn( snapshot );
+            RuntimeConfig.S2PL_LOCKING_LEVEL.setEnum( S2plLockingLevel.ENTITY );
+            var extractor = new AlgEntityLockablesExtractor();
+            extractor.go( LogicalDocumentScan.create( cluster, collection ) );
+            assertEquals( Map.of( LockableUtils.deriveLockable( table ), LockType.SHARED,
+                    LockableUtils.deriveLockable( collection ), LockType.SHARED ), extractor.getResult() );
+        } finally {
+            RuntimeConfig.S2PL_LOCKING_LEVEL.setEnum( previous );
+        }
+    }
+
+
+    private static SchemaMapping relToDocumentMapping( AllocationCollection target, long sourceId ) {
+        return new SchemaMapping( 3, "customers_document", MappingKind.PHYSICAL_TO_LOGICAL, null, target.logicalId,
+                DataModel.RELATIONAL, DataModel.DOCUMENT, List.of( new RelToDocumentCopyColumnMappingRule( COLUMN_ID, List.of( "customer", "id" ), null ) ),
+                sourceId, Map.of(), true );
     }
 
 

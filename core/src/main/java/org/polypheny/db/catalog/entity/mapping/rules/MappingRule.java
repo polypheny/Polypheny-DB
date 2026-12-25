@@ -18,6 +18,6 @@ package org.polypheny.db.catalog.entity.mapping.rules;
 
 import io.activej.serializer.annotations.SerializeClass;
 
-@SerializeClass(subclasses = { RelCopyColumnMappingRule.class, RelConvertColumnMappingRule.class, RelConstantColumnMappingRule.class, DocumentCopyEntireMappingRule.class, DocumentCopyFieldMappingRule.class, DocumentConvertFieldMappingRule.class, DocumentExcludeFieldMappingRule.class, DocumentUnwindFieldMappingRule.class, DocumentConstantMappingRule.class })
+@SerializeClass(subclasses = { RelCopyColumnMappingRule.class, RelConvertColumnMappingRule.class, RelConstantColumnMappingRule.class, DocumentCopyEntireMappingRule.class, DocumentCopyFieldMappingRule.class, DocumentConvertFieldMappingRule.class, DocumentExcludeFieldMappingRule.class, DocumentUnwindFieldMappingRule.class, DocumentConstantMappingRule.class, RelToDocumentCopyColumnMappingRule.class, RelToDocumentConvertColumnMappingRule.class })
 public interface MappingRule {
 }

@@ -61,12 +61,15 @@ import org.polypheny.db.algebra.logical.relational.LogicalRelProject;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelSort;
 import org.polypheny.db.algebra.logical.relational.LogicalRelUnion;
+import org.polypheny.db.catalog.mapping.binding.RelToDocumentMappingBinding;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.Entity;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
-import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.entity.logical.LogicalColumn;
 import org.polypheny.db.catalog.entity.logical.LogicalTable;
+import org.polypheny.db.catalog.entity.mapping.SchemaMappingManager;
+import org.polypheny.db.catalog.entity.mapping.rules.RelToDocumentColumnMappingRule;
+import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
 import org.polypheny.db.catalog.logistic.DataModel;
 import org.polypheny.db.transaction.Statement;
 
@@ -88,6 +91,10 @@ public class LogicalAlgAnalyzeShuttle extends AlgShuttleImpl {
     public Map<Long, String> availableColumns = new HashMap<>(); // column id -> schemaName.tableName.ColumnName
 
     public Map<Long, Long> availableColumnsWithTable = new HashMap<>(); // columnId -> tableId
+
+    public Set<Long> mappingSourceColumns = new HashSet<>();
+
+    public Map<Long, Set<Long>> mappedSourcePartitions = new HashMap<>();
 
     public Map<DataModel, Set<Long>> modifiedEntities = new HashMap<>();
 
@@ -132,6 +139,8 @@ public class LogicalAlgAnalyzeShuttle extends AlgShuttleImpl {
                     availableColumnNames.get( usedId )
             );
         }
+
+        mappingSourceColumns.forEach( id -> result.put( id, availableColumns.get( id ) ) );
 
         return result;
     }
@@ -285,8 +294,38 @@ public class LogicalAlgAnalyzeShuttle extends AlgShuttleImpl {
         hashBasis.add( LogicalDocumentScan.class.getSimpleName() + "#" + scan.entity.id );
 
         addScannedEntity( scan.entity.dataModel, getLogicalId( scan ) );
+        addRelToDocumentDependencies( scan );
 
         return super.visit( scan );
+    }
+
+
+    private void addRelToDocumentDependencies( LogicalDocumentScan scan ) {
+        var snapshot = scan.getCluster().getSnapshot();
+        for ( var mapping : snapshot.mappings().getMappingsForLogicalEntity( getLogicalId( scan ) ) ) {
+            if ( mapping.sourceModel() != DataModel.RELATIONAL || mapping.targetModel() != DataModel.DOCUMENT ) {
+                continue;
+            }
+            hashBasis.add( "RelToDocument#" + mapping );
+            for ( var source : SchemaMappingManager.sourceAllocations( snapshot, mapping ) ) {
+                addScannedEntity( DataModel.RELATIONAL, source.logicalId );
+                mappedSourcePartitions.computeIfAbsent( source.logicalId, id -> new HashSet<>() ).add( source.partitionId );
+                hashBasis.add( "MappingSource#" + source.id + "#" + source.partitionId );
+                var binding = RelToDocumentMappingBinding.create( mapping, source,
+                        Catalog.getInstance().getAdapterCatalog( source.adapterId ).orElseThrow() );
+                var table = snapshot.rel().getTable( source.logicalId ).orElseThrow();
+                String baseName = snapshot.getNamespace( source.namespaceId ).orElseThrow().name + "." + table.name + ".";
+                for ( var rule : mapping.rules() ) {
+                    if ( rule instanceof RelToDocumentColumnMappingRule columnRule ) {
+                        var column = binding.columns().get( columnRule.sourceColumnId() );
+                        availableColumns.putIfAbsent( column.id, baseName + column.logicalName );
+                        availableColumnsWithTable.putIfAbsent( column.id, source.logicalId );
+                        mappingSourceColumns.add( column.id );
+                        hashBasis.add( "MappingColumn#" + column );
+                    }
+                }
+            }
+        }
     }
 
 

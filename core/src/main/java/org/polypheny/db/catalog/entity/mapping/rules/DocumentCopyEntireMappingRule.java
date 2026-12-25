@@ -17,7 +17,7 @@
 package org.polypheny.db.catalog.entity.mapping.rules;
 
 import io.activej.serializer.annotations.SerializeRecord;
-import java.util.List;
+import java.util.Set;
 
 /**
  * Copies each physical source document into the logical mapping, preserving its structure and values.
@@ -27,8 +27,8 @@ public record DocumentCopyEntireMappingRule() implements MappingRule {
 
     public static final RuleDefinition<DocumentCopyEntireMappingRule> DEFINITION =
             new RuleDefinition<>( "DOCUMENT_COPY_ENTIRE", "Copy entire document", DocumentCopyEntireMappingRule.class,
-                    List.of(),
-                    List.of(),
-                    List.of() );
+                    Set.of(),
+                    Set.of(),
+                    Set.of() );
 
 }

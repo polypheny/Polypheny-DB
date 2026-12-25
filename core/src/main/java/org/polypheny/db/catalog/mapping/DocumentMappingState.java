@@ -16,16 +16,11 @@
 
 package org.polypheny.db.catalog.mapping;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.entity.LogicalAdapter;
 import org.polypheny.db.catalog.entity.logical.LogicalCollection;
@@ -81,7 +76,7 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
                 throw MappingError.Duplicate.sourceTargetPair();
             }
             var namespace = snapshot.getNamespace( target.namespaceId ).orElseThrow( MappingError.Missing::targetNamespace );
-            var revision = newRevision( state.revision, namespace.id, namespace.name, namespace.caseSensitive,
+            var revision = MappingRevision.of( state.revision, namespace.id, namespace.name, namespace.caseSensitive,
                     target.id, target.name, snapshot.mappings().getMappingsForLogicalEntity( target.id ) );
             var targetMapping = new SchemaMapping( -1, name, mapping.kind(), null, target.id, mapping.sourceModel(),
                     mapping.targetModel(), mapping.rules(), mapping.sourceAllocationId(), mapping.excludedColumnRules(), mapping.includeEmptyDocuments() );
@@ -130,24 +125,11 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
         String removalReason = mapping.id() < 0 ? null : SchemaMappingManager.removalBlockedReason( catalog, mapping );
         var siblings = snapshot.mappings().getMappingsForLogicalEntity( collection.id );
         Long fixedTarget = siblings.size() > 1 && mapping.id() >= 0 ? collection.id : null;
-        var revision = newRevision( mapping, namespace.id, namespace.name, namespace.caseSensitive, namespace.hidden,
+        var revision = MappingRevision.of( mapping, namespace.id, namespace.name, namespace.caseSensitive, namespace.hidden,
                 collection.id, collection.name, collection.namespaceId, collection.entityType, collection.modifiable,
                 adapter.id, adapter.uniqueName, adapter.adapterName, adapter.type, adapter.mode, allocation.id, allocation.placementId, allocation.partitionId,
                 physical.id, physical.namespaceId, physical.namespaceName, physical.name, new java.util.TreeMap<>( adapter.settings ), siblings );
         return new DocumentMappingState( adapter, mapping, namespace, collection, physical, revision, reason, removalReason, fixedTarget );
-    }
-
-
-    private static String newRevision( Object... metadata ) {
-        String revision;
-        try {
-            var digest = MessageDigest.getInstance( "SHA-256" );
-            hash( digest, metadata );
-            revision = HexFormat.of().formatHex( digest.digest() );
-        } catch ( NoSuchAlgorithmException e ) {
-            throw new IllegalStateException( "SHA-256 is unavailable", e );
-        }
-        return revision;
     }
 
 
@@ -236,13 +218,5 @@ public record DocumentMappingState( LogicalAdapter adapter, SchemaMapping mappin
                 namespaceId, update.existingTargetEntityId(), physical.allocationId, DocumentMappingUpdate.Rules.from( rules, includeEmptyDocuments ) );
     }
 
-
-    private static void hash( MessageDigest digest, Object... values ) {
-        for ( Object value : values ) {
-            byte[] bytes = String.valueOf( value ).getBytes( StandardCharsets.UTF_8 );
-            digest.update( ByteBuffer.allocate( Integer.BYTES ).putInt( bytes.length ).array() );
-            digest.update( bytes );
-        }
-    }
 
 }

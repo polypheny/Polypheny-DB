@@ -31,7 +31,7 @@ import org.polypheny.db.adapter.DeployMode;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentMappingTransform;
 import org.polypheny.db.algebra.logical.document.LogicalDocumentScan;
 import org.polypheny.db.algebra.mapping.DocProjectionTestSupport;
-import org.polypheny.db.algebra.mapping.DocumentMappingBinding;
+import org.polypheny.db.catalog.mapping.binding.DocumentMappingBinding;
 import org.polypheny.db.algebra.rules.MappingTransformRule;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.catalog.Catalog;

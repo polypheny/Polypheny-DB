@@ -17,13 +17,12 @@
 package org.polypheny.db.algebra.mapping;
 
 import org.polypheny.db.catalog.entity.mapping.rules.MappingRule;
+import org.polypheny.db.algebra.mapping.expression.DocumentMappingExpressionBuilder;
 
 
 /** Compiles a document field action into a value-and-presence expression and its output paths. */
+@FunctionalInterface
 public interface DocumentFieldMappingTransformer<R extends MappingRule> {
-
-    // tells the registry which mapping rule class the transformer handles
-    Class<R> ruleType();
 
     // builds an expression and output paths describing the operation during query planning. The query engine evaluates that expression on the actual data during execution.
     // document field transformers use DocumentMappingExpressionBuilder to build their expressions

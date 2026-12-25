@@ -16,15 +16,10 @@
 
 package org.polypheny.db.catalog.mapping;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,7 +28,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.polypheny.db.algebra.mapping.MappingValueValidator;
+import org.polypheny.db.catalog.mapping.validation.MappingValueValidator;
 import org.polypheny.db.algebra.mapping.RuleRepository;
 import org.polypheny.db.algebra.type.AlgDataType;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
@@ -705,26 +700,22 @@ public record RelMappingState(
      */
     private static String revision( LogicalAdapter adapter, SchemaMapping mapping, LogicalNamespace namespace, LogicalTable table,
             List<LogicalColumn> columns, List<AllocationEntity> allocations, List<PhysicalTable> physicalTables ) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance( "SHA-256" );
-            hash( digest, adapter.id, adapter.adapterName, adapter.type, mapping.id(), mapping.name(), mapping.kind(),
-                    mapping.sourceEntityId(), mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), mapping.sourceAllocationId(),
-                    namespace.id, namespace.name, namespace.caseSensitive, table.id, table.name, table.entityType, table.modifiable );
-            adapter.settings.entrySet().stream().sorted( Map.Entry.comparingByKey() ).forEach( e -> hash( digest, e.getKey(), e.getValue() ) );
-            mapping.rules().forEach( r -> hash( digest, r.getClass().getName(), r.toString() ) );
-            mapping.excludedColumnRules().entrySet().stream().sorted( Map.Entry.comparingByKey() )
-                    .forEach( entry -> hash( digest, entry.getKey(), entry.getValue() ) );
-            columns.forEach( c -> hash( digest, c.id, c.name, c.position, c.type, c.collectionsType, c.length, c.scale, c.dimension, c.cardinality, c.nullable ) );
-            allocations.forEach( a -> hash( digest, a.id, a.adapterId, a.placementId, a.partitionId, a.logicalId ) );
-            physicalTables.forEach( p -> {
-                hash( digest, p.id, p.adapterId, p.allocationId, p.namespaceName, p.name );
-                p.columns.stream().sorted( Comparator.comparingInt( c -> c.position ) ).forEach( c ->
-                        hash( digest, c.id, c.name, c.logicalName, c.position, c.type, c.collectionsType, c.length, c.scale, c.dimension, c.cardinality, c.nullable ) );
-            } );
-            return HexFormat.of().formatHex( digest.digest() );
-        } catch ( NoSuchAlgorithmException e ) {
-            throw new IllegalStateException( "SHA-256 is unavailable", e );
-        }
+        var revision = new MappingRevision();
+        revision.add( adapter.id, adapter.adapterName, adapter.type, mapping.id(), mapping.name(), mapping.kind(),
+                mapping.sourceEntityId(), mapping.targetEntityId(), mapping.sourceModel(), mapping.targetModel(), mapping.sourceAllocationId(),
+                namespace.id, namespace.name, namespace.caseSensitive, table.id, table.name, table.entityType, table.modifiable );
+        adapter.settings.entrySet().stream().sorted( Map.Entry.comparingByKey() ).forEach( e -> revision.add( e.getKey(), e.getValue() ) );
+        mapping.rules().forEach( r -> revision.add( r.getClass().getName(), r.toString() ) );
+        mapping.excludedColumnRules().entrySet().stream().sorted( Map.Entry.comparingByKey() )
+                .forEach( entry -> revision.add( entry.getKey(), entry.getValue() ) );
+        columns.forEach( c -> revision.add( c.id, c.name, c.position, c.type, c.collectionsType, c.length, c.scale, c.dimension, c.cardinality, c.nullable ) );
+        allocations.forEach( a -> revision.add( a.id, a.adapterId, a.placementId, a.partitionId, a.logicalId ) );
+        physicalTables.forEach( p -> {
+            revision.add( p.id, p.adapterId, p.allocationId, p.namespaceName, p.name );
+            p.columns.stream().sorted( Comparator.comparingInt( c -> c.position ) ).forEach( c ->
+                    revision.add( c.id, c.name, c.logicalName, c.position, c.type, c.collectionsType, c.length, c.scale, c.dimension, c.cardinality, c.nullable ) );
+        } );
+        return revision.finish();
     }
 
     /**
@@ -754,27 +745,12 @@ public record RelMappingState(
      * to detect changes during mapping creation.
      */
     private static String targetRevision( Catalog catalog, LogicalTable target ) {
-        try {
-            var digest = MessageDigest.getInstance( "SHA-256" );
-            hash( digest, target.id, target.name, target.namespaceId, target.entityType, target.modifiable );
-            catalog.getSnapshot().rel().getColumns( target.id ).forEach( column -> hash( digest, column.id, column.name, column.position,
-                    column.type, column.collectionsType, column.length, column.scale, column.nullable, column.elementsNullable ) );
-            catalog.getSnapshot().mappings().getMappingsForLogicalEntity( target.id ).forEach( mapping -> hash( digest, mapping ) );
-            return HexFormat.of().formatHex( digest.digest() );
-        } catch ( NoSuchAlgorithmException e ) {
-            throw new IllegalStateException( e );
-        }
-    }
-
-    /**
-     * Adds values to a revision hash with length prefixes that preserve their boundaries.
-     */
-    private static void hash( MessageDigest digest, Object... values ) {
-        for ( Object value : values ) {
-            byte[] bytes = String.valueOf( value ).getBytes( StandardCharsets.UTF_8 );
-            digest.update( ByteBuffer.allocate( Integer.BYTES ).putInt( bytes.length ).array() );
-            digest.update( bytes );
-        }
+        var revision = new MappingRevision();
+        revision.add( target.id, target.name, target.namespaceId, target.entityType, target.modifiable );
+        catalog.getSnapshot().rel().getColumns( target.id ).forEach( column -> revision.add( column.id, column.name, column.position,
+                column.type, column.collectionsType, column.length, column.scale, column.nullable, column.elementsNullable ) );
+        catalog.getSnapshot().mappings().getMappingsForLogicalEntity( target.id ).forEach( mapping -> revision.add( mapping ) );
+        return revision.finish();
     }
 
 

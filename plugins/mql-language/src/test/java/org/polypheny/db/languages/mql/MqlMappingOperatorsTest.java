@@ -27,11 +27,11 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.polypheny.db.algebra.constant.Kind;
-import org.polypheny.db.algebra.mapping.DocumentMappingConvertOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingProjectOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingCopyOperator;
-import org.polypheny.db.algebra.mapping.DocumentMappingNotEmptyOperator;
-import org.polypheny.db.algebra.mapping.RelMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingConvertOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingProjectOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingCopyOperator;
+import org.polypheny.db.algebra.mapping.operator.DocumentMappingNotEmptyOperator;
+import org.polypheny.db.algebra.mapping.operator.RelMappingConvertOperator;
 import org.polypheny.db.algebra.operators.OperatorName;
 import org.polypheny.db.languages.MongoLanguagePlugin;
 import org.polypheny.db.languages.OperatorRegistry;
@@ -60,9 +60,9 @@ class MqlMappingOperatorsTest {
         var relational = new RelMappingConvertOperator();
         var document = new DocumentMappingConvertOperator();
         for ( int count = 0; count <= 8; count++ ) {
-            assertEquals( count == 3, copy.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 3 || count == 4, copy.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 1, DocumentMappingNotEmptyOperator.INSTANCE.validRexOperands( count, Litmus.IGNORE ) );
-            assertEquals( count == 4, relational.validRexOperands( count, Litmus.IGNORE ) );
+            assertEquals( count == 5, relational.validRexOperands( count, Litmus.IGNORE ) );
             assertEquals( count == 8, document.validRexOperands( count, Litmus.IGNORE ) );
         }
         assertThrows( AssertionError.class, () -> copy.validRexOperands( 2, Litmus.THROW ) );

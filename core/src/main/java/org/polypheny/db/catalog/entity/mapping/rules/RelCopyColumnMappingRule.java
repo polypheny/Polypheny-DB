@@ -16,11 +16,13 @@
 
 package org.polypheny.db.catalog.entity.mapping.rules;
 
+import static org.polypheny.db.catalog.entity.mapping.rules.RuleDefinition.orderedSet;
+
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.activej.serializer.annotations.SerializeClass;
 import io.activej.serializer.annotations.SerializeNullable;
 import io.activej.serializer.annotations.SerializeRecord;
-import java.util.List;
+import java.util.Set;
 import org.polypheny.db.type.entity.PolyValue;
 
 /**
@@ -32,8 +34,8 @@ public record RelCopyColumnMappingRule( @JsonProperty long targetLogicalColumnId
 
     public static final RuleDefinition<RelCopyColumnMappingRule> DEFINITION =
             new RuleDefinition<>( "REL_COPY_COLUMN", "Copy", RelCopyColumnMappingRule.class,
-                    List.of(),
-                    List.of( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
-                    List.of() );
+                    Set.of(),
+                    orderedSet( MappingValueType.STRING, MappingValueType.NUMBER, MappingValueType.BOOLEAN, MappingValueType.NULL, MappingValueType.ERROR ),
+                    Set.of() );
 
 }

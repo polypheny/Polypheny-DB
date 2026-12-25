@@ -62,6 +62,7 @@ import org.polypheny.db.algebra.constant.Kind;
 import org.polypheny.db.algebra.logical.relational.LogicalRelScan;
 import org.polypheny.db.algebra.logical.relational.LogicalRelViewScan;
 import org.polypheny.db.algebra.type.AlgDataType;
+import org.polypheny.db.catalog.mapping.validation.RelToDocumentMappingRulesValidator;
 import org.polypheny.db.algebra.type.AlgDataTypeFactory;
 import org.polypheny.db.algebra.type.AlgDataTypeField;
 import org.polypheny.db.algebra.type.DocumentType;
@@ -107,6 +108,7 @@ import org.polypheny.db.catalog.exceptions.MappingError;
 import org.polypheny.db.catalog.exceptions.MappingException;
 import org.polypheny.db.catalog.logistic.MappingKind;
 import org.polypheny.db.catalog.mapping.DocumentMappingState;
+import org.polypheny.db.catalog.mapping.RelToDocumentMappingState;
 import org.polypheny.db.catalog.mapping.RelMappingState;
 import org.polypheny.db.catalog.entity.mapping.rules.RelConstantColumnMappingRule;
 import org.polypheny.db.catalog.exceptions.GenericRuntimeException;
@@ -494,6 +496,41 @@ public class DdlManagerImpl extends DdlManager {
 
         LogicalAdapter adapter = catalog.getSnapshot().getAdapter( name ).orElseThrow();
         if ( adapter.type == AdapterType.SOURCE ) {
+            var snapshot = catalog.getSnapshot();
+            var derived = snapshot.mappings().getMappings().stream().filter( SchemaMappingManager::isRelToDocumentMapping )
+                    .filter( mapping -> SchemaMappingManager.sourceAllocations( snapshot, mapping ).stream().anyMatch( allocation -> allocation.adapterId == adapter.id ) ).toList();
+            // Preflight every target before touching any foreign key, mapping, or source allocation.
+            for ( var mapping : derived ) {
+                var state = RelToDocumentMappingState.load( catalog, mapping.id() );
+                state.validateRemoval( state.revision() );
+            }
+            if ( !derived.isEmpty() ) {
+                statement.getQueryProcessor().lock( statement );
+                for ( var allocation : snapshot.alloc().getEntitiesOnAdapter( adapter.id ).orElse( List.of() ) ) {
+                    if ( allocation.dataModel == DataModel.RELATIONAL && snapshot.alloc().getFromLogical( allocation.logicalId ).stream()
+                            .noneMatch( other -> other.adapterId != adapter.id ) ) {
+                        checkViewDependencies( snapshot.rel().getTable( allocation.logicalId ).orElseThrow() );
+                    } else if ( allocation.dataModel == DataModel.DOCUMENT ) {
+                        var dependencies = SchemaMappingManager.documentDependencies( snapshot, allocation.logicalId );
+                        if ( !dependencies.isEmpty() ) {
+                            throw MappingError.Conflict.removalBlocked( adapter.uniqueName, "Dependent objects use a source collection.", dependencies );
+                        }
+                    }
+                }
+                runMappingChange( statement, () -> {
+                    derived.forEach( mapping -> catalog.getSnapshot().doc().getCollection( mapping.targetEntityId() ).ifPresent( this::removeRelToDocumentMappingTarget ) );
+                    dropAdapterContents( adapter, statement );
+                    catalog.updateSnapshot();
+                } );
+                return;
+            }
+        }
+        dropAdapterContents( adapter, statement );
+    }
+
+
+    private void dropAdapterContents( LogicalAdapter adapter, Statement statement ) {
+        if ( adapter.type == AdapterType.SOURCE ) {
             Snapshot snapshot = catalog.getSnapshot();
             List<AllocationEntity> allocations = snapshot.alloc().getEntitiesOnAdapter( adapter.id ).orElse( List.of() );
             Set<Long> droppedForeignKeys = new HashSet<>();
@@ -679,6 +716,7 @@ public class DdlManagerImpl extends DdlManager {
 
         List<LogicalCollection> sourceCollections = snapshot.doc().getCollections( null, null ).stream()
                 .filter( collection -> collection.entityType == EntityType.SOURCE )
+                .filter( collection -> SchemaMappingManager.relToDocumentMapping( snapshot, collection.id ).isEmpty() )
                 .filter( collection -> snapshot.alloc().getFromLogical( collection.id ).stream().anyMatch( alloc -> sourceIds.contains( alloc.adapterId ) ) )
                 .filter( collection -> postDetectionSnapshot.doc().getCollection( collection.id ).isPresent() )
                 .filter( collection -> !isSynchronizedMaterializedSource( collection, postDetectionSnapshot ) )
@@ -773,6 +811,7 @@ public class DdlManagerImpl extends DdlManager {
 
         var removedCollections = snapshot.doc().getCollections( null, null ).stream()
                 .filter( collection -> collection.entityType == EntityType.SOURCE )
+                .filter( collection -> SchemaMappingManager.relToDocumentMapping( snapshot, collection.id ).isEmpty() )
                 .filter( collection -> !isSynchronizedMaterializedSource( collection, snapshot ) )
                 .sorted( Comparator.comparing( LogicalCollection::getName ) )
                 .flatMap( collection -> snapshot.alloc().getFromLogical( collection.id ).stream()
@@ -936,6 +975,7 @@ public class DdlManagerImpl extends DdlManager {
     private Map<String, LogicalCollection> getKnownSourceCollectionsByIdentifier( Long sourceId, Snapshot snapshot ) {
         return snapshot.doc().getCollections( null, null ).stream()
                 .filter( collection -> collection.entityType == EntityType.SOURCE )
+                .filter( collection -> SchemaMappingManager.relToDocumentMapping( snapshot, collection.id ).isEmpty() )
                 .flatMap( collection -> snapshot.alloc().getFromLogical( collection.id ).stream()
                         .filter( allocation -> allocation.adapterId == sourceId )
                         .map( allocation -> Map.entry( getSourceCollectionIdentifier( collection, allocation ), collection ) ) )
@@ -1068,7 +1108,8 @@ public class DdlManagerImpl extends DdlManager {
         // Handle mappings
         // Preserve the target schema for multiple allocations, explicitly bound mappings, or conversion rules.
         List<SchemaMapping> mappings = snapshot.mappings().getMappingsForLogicalEntity( logicalTable.id );
-        if ( allocs.size() > 1 || mappings.stream().anyMatch( SchemaMappingManager::preservesTargetSchemaOnRefresh ) ) {
+        if ( allocs.size() > 1 || mappings.stream().anyMatch( SchemaMappingManager::preservesTargetSchemaOnRefresh )
+                || hasBorrowedSourceAliases( allocs, snapshot ) ) {
             return refreshMappedSources( logicalTable.name, allocs, mappings, statement, snapshot );
         }
         if ( allocs.size() != 1 ) {
@@ -1091,6 +1132,11 @@ public class DdlManagerImpl extends DdlManager {
 
         if ( refreshPlan.orderedSourceColumns().isEmpty() ) {
             return List.of();
+        }
+        if ( !SchemaMappingManager.sourceAllocationDependents( snapshot, sourceAllocation.id ).isEmpty() ) {
+            validateRelToDocumentSourceRefresh( sourceAllocation,
+                    buildRefreshedMappedTable( sourceAllocation, sourceAllocation.logicalId,
+                            getMappedPhysicalTable( sourceAllocation, -1 ), refreshPlan.orderedSourceColumns() ), snapshot );
         }
 
         if ( !refreshPlan.hasChanges() ) {
@@ -1164,6 +1210,13 @@ public class DdlManagerImpl extends DdlManager {
     }
 
 
+    private boolean hasBorrowedSourceAliases( List<AllocationEntity> allocations, Snapshot snapshot ) {
+        return allocations.stream().filter( allocation -> !SchemaMappingManager.sourceAllocationDependents( snapshot, allocation.id ).isEmpty() )
+                .flatMap( allocation -> getMappedPhysicalTable( allocation, -1 ).columns.stream() )
+                .anyMatch( column -> snapshot.rel().getColumn( column.id ).filter( logical -> !logical.name.equals( column.name ) ).isPresent() );
+    }
+
+
     private Optional<MappedSourceRefresh> relationalMappedSourceRefresh( String targetName, AllocationEntity allocation, SchemaMapping mapping, Snapshot snapshot ) {
         DataSource<?> source = AdapterManager.getInstance().getSource( allocation.adapterId )
                 .orElseThrow( () -> MappingError.Missing.adapter( allocation.adapterId ) );
@@ -1189,6 +1242,7 @@ public class DdlManagerImpl extends DdlManager {
         orderedColumns.sort( Comparator.comparingInt( ExportedColumn::physicalPosition ) );
         validateMappedSourceColumns( targetName, mapping, snapshot, physical, orderedColumns );
         PhysicalTable refreshed = buildRefreshedMappedTable( allocation, mapping.targetEntityId(), physical, orderedColumns );
+        validateRelToDocumentSourceRefresh( allocation, refreshed, snapshot );
         if ( physical.normalize().equals( refreshed ) ) {
             return Optional.empty();
         }
@@ -1260,6 +1314,23 @@ public class DdlManagerImpl extends DdlManager {
     }
 
 
+    private void validateRelToDocumentSourceRefresh( AllocationEntity allocation, PhysicalTable refreshed, Snapshot snapshot ) {
+        var dependents = SchemaMappingManager.sourceAllocationDependents( snapshot, allocation.id );
+        if ( dependents.isEmpty() ) {
+            return;
+        }
+        Map<Long, AlgDataType> types = new HashMap<>();
+        refreshed.columns.forEach( column -> types.put( column.id, column.getAlgDataType( AlgDataTypeFactory.DEFAULT ) ) );
+        for ( var mapping : dependents ) {
+            try {
+                RelToDocumentMappingRulesValidator.validateSource( mapping.rules(), types, AlgDataTypeFactory.DEFAULT );
+            } catch ( MappingException e ) {
+                throw MappingError.Incompatible.sourceRefresh( allocation.id, mapping.name(), e );
+            }
+        }
+    }
+
+
     private String sourceTableDeletedMessage( LogicalTable table, Snapshot snapshot ) {
         String namespaceName = snapshot.getNamespace( table.namespaceId ).map( n -> n.name ).orElse( String.valueOf( table.namespaceId ) );
         return String.format( "Source table %s.%s was deleted in the source.", namespaceName, table.name );
@@ -1300,6 +1371,25 @@ public class DdlManagerImpl extends DdlManager {
     private List<String> refreshSourceCollectionIfNeeded( long entityId, Statement statement, boolean dropDeletedCollection ) {
         Snapshot snapshot = catalog.getSnapshot();
         LogicalCollection collection = snapshot.doc().getCollection( entityId ).orElseThrow();
+        var derived = SchemaMappingManager.relToDocumentMapping( snapshot, entityId );
+        if ( derived.isPresent() ) {
+            var state = RelToDocumentMappingState.load( catalog, derived.get().id() );
+            if ( statement == null ) {
+                var plan = buildSourceSchemaRefreshPlan( state.sourceTable(), state.sourceAllocation(), snapshot );
+                if ( plan.sourceEntityDeleted() ) {
+                    SchemaMappingManager.validateSourceEntityRemoval( snapshot, state.sourceTable().id );
+                }
+                if ( plan.unsupported() || plan.orderedSourceColumns().isEmpty() ) {
+                    return List.of();
+                }
+                validateRelToDocumentSourceRefresh( state.sourceAllocation(), buildRefreshedMappedTable( state.sourceAllocation(), state.sourceTable().id,
+                        state.physical(), plan.orderedSourceColumns() ), snapshot );
+                return plan.changeDescriptions();
+            }
+            var changes = refreshSourceSchemaIfNeeded( state.sourceTable().id, statement );
+            RelToDocumentMappingState.load( catalog, derived.get().id() );
+            return changes;
+        }
 
         if ( collection.entityType != EntityType.SOURCE ) {
             return List.of();
@@ -2008,7 +2098,7 @@ public class DdlManagerImpl extends DdlManager {
 
             AllocationColumn allocationColumn = allocationColumnsByColumnId.get( logicalColumn.id );
             if ( allocationColumn != null && allocationColumn.position != position ) {
-                allocationCatalog.deleteColumn( allocationColumn.placementId, allocationColumn.columnId );
+                // Replace the placement record while preserving the referenced column's identity.
                 AllocationColumn positionedAllocationColumn = allocationCatalog.addColumn(
                         allocationColumn.placementId,
                         allocationColumn.logicalTableId,
@@ -3313,6 +3403,8 @@ public class DdlManagerImpl extends DdlManager {
      */
     @Override
     public void dropColumn( LogicalTable table, String columnName, Statement statement ) {
+        var sourceColumn = catalog.getSnapshot().rel().getColumn( table.id, columnName ).orElseThrow();
+        SchemaMappingManager.validateSourceColumnRemoval( catalog.getSnapshot(), table.id, sourceColumn.id );
         checkIfTableModifiable( table );
         List<LogicalColumn> columns = catalog.getSnapshot().rel().getColumns( table.id );
         LogicalColumn column = catalog.getSnapshot().rel().getColumn( table.id, columnName ).orElseThrow();
@@ -4099,6 +4191,12 @@ public class DdlManagerImpl extends DdlManager {
         statement.getQueryProcessor().lock( statement );
         synchronized ( catalog ) {
             var mapping = catalog.getSnapshot().mappings().getMapping( mappingId ).orElseThrow( () -> MappingError.Missing.mapping( mappingId ) );
+            if ( SchemaMappingManager.isRelToDocumentMapping( mapping ) ) {
+                var state = RelToDocumentMappingState.load( catalog, mappingId );
+                state.validateRemoval( expectedRevision );
+                runMappingChange( statement, () -> removeRelToDocumentMappingTarget( state.collection() ) );
+                return;
+            }
             switch ( mapping.targetModel() ) {
                 case RELATIONAL -> removeRelMapping( mappingId, expectedRevision, statement );
                 case DOCUMENT -> removeDocumentMapping( mappingId, expectedRevision, statement );
@@ -4197,7 +4295,14 @@ public class DdlManagerImpl extends DdlManager {
 
 
     private void moveDocumentMappingTarget( DocumentMappingState state, long namespaceId, String name, Statement statement ) {
-        LogicalCollection collection = state.collection();
+        var moved = moveDocumentRoutingTarget( state.collection(), namespaceId, name );
+        var physical = state.physical().toBuilder().namespaceId( namespaceId ).build();
+        AdapterManager.getInstance().getAdapter( moved.adapterId ).orElseThrow( () -> MappingError.Missing.adapter( moved.adapterId ) )
+                .restoreCollection( moved, List.of( physical ), statement.getPrepareContext() );
+    }
+
+
+    private AllocationCollection moveDocumentRoutingTarget( LogicalCollection collection, long namespaceId, String name ) {
         long sourceNamespaceId = collection.namespaceId;
         var snapshot = catalog.getSnapshot();
         if ( snapshot.alloc().getFromLogical( collection.id ).size() != 1 ) {
@@ -4218,12 +4323,73 @@ public class DdlManagerImpl extends DdlManager {
                     partition.placementType, partition.name, partition.role, partition.isUnbound, partition.qualifiers, partition.partitionType ) );
         }
         // The mapping state resolves exactly one allocation, and shared targets cannot be moved here.
-        var allocation = sourceAlloc.getCollections().remove( state.physical().allocationId );
+        var allocation = sourceAlloc.getCollections().remove( snapshot.alloc().getFromLogical( collection.id ).get( 0 ).id );
         var moved = allocation.toBuilder().namespaceId( namespaceId ).build();
         targetAlloc.getCollections().put( moved.id, moved );
-        var physical = state.physical().toBuilder().namespaceId( namespaceId ).build();
-        AdapterManager.getInstance().getAdapter( moved.adapterId ).orElseThrow( () -> MappingError.Missing.adapter( moved.adapterId ) )
-                .restoreCollection( moved, List.of( physical ), statement.getPrepareContext() );
+        return moved;
+    }
+
+
+    @Override
+    public RelToDocumentMappingState createRelToDocumentMapping( RelToDocumentMappingUpdate update, Statement statement ) {
+        statement.getQueryProcessor().lock( statement );
+        synchronized ( catalog ) {
+            if ( update.mappingId() != -1 || update.targetNamespaceId() == null ) {
+                throw MappingError.Validation.fields( Map.of( "mappingId", "Create from a draft and choose a document namespace." ) );
+            }
+            var draft = RelToDocumentMappingState.draft( catalog, update.adapterId(), update.sourceAllocationId(), update.targetNamespaceId() );
+            var validated = draft.validate( update, catalog.getSnapshot() );
+            long mappingId = IdBuilder.getInstance().getNewMappingId();
+            runMappingChange( statement, () -> {
+                var target = catalog.getLogicalDoc( validated.targetNamespaceId() ).addCollection( validated.logicalCollectionName(), EntityType.SOURCE, false );
+                var allocations = catalog.getAllocDoc( target.namespaceId );
+                var partition = allocations.addPartition( target, PartitionType.NONE, null );
+                var placement = allocations.addPlacement( target, validated.adapterId() );
+                allocations.addAllocation( target, placement.id, partition.id, validated.adapterId() );
+                catalog.addSchemaMapping( new SchemaMapping( mappingId, validated.mappingName(), MappingKind.PHYSICAL_TO_LOGICAL, null,
+                        target.id, DataModel.RELATIONAL, DataModel.DOCUMENT, validated.toMappingRules(), validated.sourceAllocationId(), Map.of(), true ) );
+            } );
+            return RelToDocumentMappingState.load( catalog, mappingId );
+        }
+    }
+
+
+    @Override
+    public RelToDocumentMappingState updateRelToDocumentMapping( RelToDocumentMappingUpdate update, Statement statement ) {
+        statement.getQueryProcessor().lock( statement );
+        synchronized ( catalog ) {
+            var state = RelToDocumentMappingState.load( catalog, update.mappingId() );
+            var validated = state.validate( update, catalog.getSnapshot() );
+            runMappingChange( statement, () -> {
+                if ( validated.targetNamespaceId() != state.namespace().id ) {
+                    moveDocumentRoutingTarget( state.collection(), validated.targetNamespaceId(), validated.logicalCollectionName() );
+                } else if ( !state.collection().name.equals( validated.logicalCollectionName() ) ) {
+                    catalog.getLogicalDoc( state.namespace().id ).renameCollection( state.collection(), validated.logicalCollectionName() );
+                }
+                var mapping = state.mapping();
+                catalog.updateSchemaMapping( new SchemaMapping( mapping.id(), validated.mappingName(), mapping.kind(), null, mapping.targetEntityId(),
+                        mapping.sourceModel(), mapping.targetModel(), validated.toMappingRules(), mapping.sourceAllocationId(), Map.of(), true ) );
+            } );
+            return RelToDocumentMappingState.load( catalog, update.mappingId() );
+        }
+    }
+
+
+    private void removeRelToDocumentMappingTarget( LogicalCollection collection ) {
+        var snapshot = catalog.getSnapshot();
+        var dependencies = SchemaMappingManager.documentDependencies( snapshot, collection.id );
+        if ( !dependencies.isEmpty() ) {
+            throw MappingError.Conflict.removalBlocked( collection.name, "Dependent objects use this collection.", dependencies );
+        }
+        catalog.removeSchemaMappingsForEntity( collection.id );
+        var allocations = catalog.getAllocDoc( collection.namespaceId );
+        for ( var allocation : snapshot.alloc().getFromLogical( collection.id ) ) {
+            allocations.removeAllocation( allocation.id );
+            allocations.removePlacement( allocation.placementId );
+        }
+        snapshot.alloc().getPartitionsFromLogical( collection.id ).forEach( partition -> allocations.removePartition( partition.id ) );
+        catalog.getLogicalDoc( collection.namespaceId ).deleteCollection( collection.id );
+        catalog.updateSnapshot();
     }
 
 
@@ -5286,6 +5452,11 @@ public class DdlManagerImpl extends DdlManager {
     @Override
     public void dropCollection( LogicalCollection collection, Statement statement ) {
         Snapshot snapshot = catalog.getSnapshot();
+        if ( SchemaMappingManager.relToDocumentMapping( snapshot, collection.id ).isPresent() ) {
+            removeRelToDocumentMappingTarget( collection );
+            statement.getQueryProcessor().resetCaches();
+            return;
+        }
 
         var dependencies = SchemaMappingManager.documentDependencies( snapshot, collection.id );
         if ( !dependencies.isEmpty() ) {
@@ -5314,6 +5485,9 @@ public class DdlManagerImpl extends DdlManager {
     @Override
     public void createCollectionPlacement( long namespaceId, String name, List<DataStore<?>> stores, Statement statement ) {
         LogicalCollection collection = catalog.getSnapshot().doc().getCollection( namespaceId, name ).orElseThrow();
+        if ( SchemaMappingManager.relToDocumentMapping( catalog.getSnapshot(), collection.id ).isPresent() ) {
+            throw MappingError.Unsupported.editor( "The routing placement of a relational-to-document target is fixed." );
+        }
 
         // Initially create DataPlacement containers on every storeId the table should be placed.
 
@@ -5350,6 +5524,9 @@ public class DdlManagerImpl extends DdlManager {
 
     @Override
     public void dropCollectionPlacement( long namespaceId, LogicalCollection collection, List<DataStore<?>> dataStores, Statement statement ) {
+        if ( SchemaMappingManager.relToDocumentMapping( catalog.getSnapshot(), collection.id ).isPresent() ) {
+            throw MappingError.Unsupported.editor( "Remove the relational-to-document mapping or collection instead of its routing placement." );
+        }
         for ( DataStore<?> store : dataStores ) {
 
             AllocationPlacement placement = catalog.getSnapshot().alloc().getPlacement( store.getAdapterId(), collection.id ).orElseThrow();

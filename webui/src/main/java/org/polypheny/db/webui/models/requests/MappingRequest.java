@@ -19,8 +19,10 @@ package org.polypheny.db.webui.models.requests;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.stream.IntStream;
+import org.polypheny.db.catalog.entity.mapping.rules.DocumentConstantMappingRule;
 import org.polypheny.db.ddl.DocumentMappingUpdate;
 import org.polypheny.db.ddl.RelMappingUpdate;
+import org.polypheny.db.ddl.RelToDocumentMappingUpdate;
 import org.polypheny.db.webui.models.mapping.MappingModel;
 
 
@@ -38,6 +40,63 @@ public final class MappingRequest {
         // creates a new list of backend objects from the already-parsed request objects
         return constants == null ? null : IntStream.range( 0, constants.size() )
                 .mapToObj( index -> constants.get( index ) == null ? null : constants.get( index ).toCommand( "constants." + index ) ).toList();
+    }
+
+
+    private static List<RelToDocumentMappingUpdate.ColumnField> toDocumentColumns( List<MappingModel.RelToDocumentColumn> columns ) {
+        return columns == null ? null : IntStream.range( 0, columns.size() )
+                .mapToObj( index -> columns.get( index ) == null ? null : columns.get( index ).toCommand( index ) ).toList();
+    }
+
+
+    private static List<DocumentConstantMappingRule> toDocumentConstants( List<MappingModel.DocumentConstant> constants ) {
+        return constants == null ? null : IntStream.range( 0, constants.size() )
+                .mapToObj( index -> constants.get( index ) == null ? null : constants.get( index ).toCommand( index ) ).toList();
+    }
+
+
+    public record RelToDocumentDraftRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
+                                             @JsonProperty(value = "sourceAllocationId", required = true) long sourceAllocationId,
+                                             @JsonProperty(value = "targetNamespaceId", required = true) long targetNamespaceId ) {
+    }
+
+
+    public record RelToDocumentValidationRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
+                                                  @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
+                                                  @JsonProperty(value = "column", required = true) MappingModel.RelToDocumentColumn column,
+                                                  Long mappingId, Long sourceAllocationId, Long targetNamespaceId ) {
+    }
+
+
+    public record RelToDocumentCreateRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
+                                              @JsonProperty(value = "sourceAllocationId", required = true) long sourceAllocationId,
+                                              @JsonProperty(value = "targetNamespaceId", required = true) long targetNamespaceId,
+                                              @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
+                                              @JsonProperty(value = "mappingName", required = true) String mappingName,
+                                              @JsonProperty(value = "logicalCollectionName", required = true) String logicalCollectionName,
+                                              @JsonProperty(value = "columns", required = true) List<MappingModel.RelToDocumentColumn> columns,
+                                              @JsonProperty(value = "constants", required = true) List<MappingModel.DocumentConstant> constants ) {
+
+        public RelToDocumentMappingUpdate toCommand() {
+            return new RelToDocumentMappingUpdate( adapterId, -1, expectedRevision, mappingName, logicalCollectionName, targetNamespaceId,
+                    sourceAllocationId, toDocumentColumns( columns ), toDocumentConstants( constants ) );
+        }
+    }
+
+
+    public record RelToDocumentUpdateRequest( @JsonProperty(value = "adapterId", required = true) long adapterId,
+                                              @JsonProperty(value = "mappingId", required = true) long mappingId,
+                                              @JsonProperty(value = "expectedRevision", required = true) String expectedRevision,
+                                              @JsonProperty(value = "mappingName", required = true) String mappingName,
+                                              @JsonProperty(value = "logicalCollectionName", required = true) String logicalCollectionName,
+                                              @JsonProperty(value = "columns", required = true) List<MappingModel.RelToDocumentColumn> columns,
+                                              @JsonProperty(value = "constants", required = true) List<MappingModel.DocumentConstant> constants,
+                                              Long targetNamespaceId ) {
+
+        public RelToDocumentMappingUpdate toCommand( long sourceAllocationId ) {
+            return new RelToDocumentMappingUpdate( adapterId, mappingId, expectedRevision, mappingName, logicalCollectionName, targetNamespaceId,
+                    sourceAllocationId, toDocumentColumns( columns ), toDocumentConstants( constants ) );
+        }
     }
 
 
