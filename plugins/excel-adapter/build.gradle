@@ -5,7 +5,8 @@ dependencies {
     compileOnly project(":core")
     compileOnly project(":plugins:sql-language")
 
-    implementation group: "org.apache.poi", name: "poi", version: poi_version
+    implementation group: "org.apache.poi", name: "poi", version: poi_version  // Apache 2.0
+    implementation group: "org.apache.poi", name: "poi-ooxml", version: poi_version  // Apache 2.0
 
     // --- Test Compile ---
     testImplementation project(path: ":core", configuration: "tests")
@@ -61,4 +62,5 @@ java {
 licensee {
     allow('MIT')
     allow('Apache-2.0')
+    allow('BSD-3-Clause')
 }

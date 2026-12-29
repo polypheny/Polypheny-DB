@@ -52,6 +52,7 @@ import org.polypheny.db.adapter.excel.ExcelTable.Flavor;
 import org.polypheny.db.catalog.Catalog;
 import org.polypheny.db.catalog.catalogs.RelAdapterCatalog;
 import org.polypheny.db.catalog.entity.allocation.AllocationEntity;
+import org.polypheny.db.catalog.entity.allocation.AllocationTable;
 import org.polypheny.db.catalog.entity.allocation.AllocationTableWrapper;
 import org.polypheny.db.catalog.entity.logical.LogicalTableWrapper;
 import org.polypheny.db.catalog.entity.physical.PhysicalEntity;
@@ -138,7 +139,7 @@ public class ExcelSource extends DataSource<RelAdapterCatalog> implements Relati
     @Override
     public List<PhysicalEntity> createTable( Context context, LogicalTableWrapper logical, AllocationTableWrapper allocation ) {
         PhysicalTable table = adapterCatalog.createTable(
-                logical.table.getNamespaceName(),
+                allocation.physicalSchema, // the name of the file
                 logical.table.name,
                 logical.columns.stream().collect( Collectors.toMap( c -> c.id, c -> c.name ) ),
                 logical.table,
@@ -150,6 +151,14 @@ public class ExcelSource extends DataSource<RelAdapterCatalog> implements Relati
         adapterCatalog.replacePhysical( physical );
 
         return List.of( physical );
+    }
+
+
+    @Override
+    public void restoreTable( AllocationTable alloc, List<PhysicalEntity> entities, Context context ) {
+        PhysicalEntity table = entities.get( 0 );
+        updateNamespace( table.namespaceName, table.namespaceId );
+        adapterCatalog.addPhysical( alloc, currentNamespace.createExcelTable( table.unwrapOrThrow( PhysicalTable.class ), this ) );
     }
 
 
@@ -222,7 +231,7 @@ public class ExcelSource extends DataSource<RelAdapterCatalog> implements Relati
         }
         for ( String fileName : fileNames ) {
             // Compute physical table name
-            String physicalTableName = fileName.toLowerCase();
+            String physicalTableName = new File( fileName ).getName().toLowerCase();
             if ( physicalTableName.endsWith( ".gz" ) ) {
                 physicalTableName = physicalTableName.substring( 0, physicalTableName.length() - ".gz".length() );
             }
@@ -383,6 +392,8 @@ public class ExcelSource extends DataSource<RelAdapterCatalog> implements Relati
         void refreshTable( long allocId );
 
         void createTable( Context context, LogicalTableWrapper logical, AllocationTableWrapper allocation );
+
+        void restoreTable( AllocationTable alloc, List<PhysicalEntity> entities, Context context );
 
     }
 
