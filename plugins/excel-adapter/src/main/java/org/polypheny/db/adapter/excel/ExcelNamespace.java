@@ -78,11 +78,9 @@ public class ExcelNamespace extends Namespace {
             fieldIds.add( column.position );
         }
 
-        String excelFileName = excelSource.sheetName;
-
         Source source;
         try {
-            source = Sources.of( new URL( directoryUrl, excelFileName ) );
+            source = Sources.of( new URL( directoryUrl, table.namespaceName ) );
         } catch ( MalformedURLException e ) {
             throw new GenericRuntimeException( e );
         }

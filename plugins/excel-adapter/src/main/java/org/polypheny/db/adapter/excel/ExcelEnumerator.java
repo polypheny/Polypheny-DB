@@ -458,12 +458,9 @@ class ExcelEnumerator implements Enumerator<PolyValue[]> {
 
 
         public PolyValue[] convertNormalRow( Row row ) {
-            Iterator<Cell> cells = row.cellIterator();
             final PolyValue[] objects = new PolyValue[fields.length];
-            while ( cells.hasNext() ) {
-                Cell cell = cells.next();
-                int field = fields[cell.getColumnIndex()] - 1;
-                objects[field] = convert( fieldTypes[field], cell );
+            for ( int i = 0; i < fields.length; i++ ) {
+                objects[i] = convert( fieldTypes[i], row.getCell( fields[i] ) );
             }
             return objects;
         }
