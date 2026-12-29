@@ -26,7 +26,6 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.calcite.linq4j.Enumerator;
 import org.apache.commons.lang3.time.FastDateFormat;
@@ -52,7 +51,6 @@ import org.polypheny.db.type.entity.temporal.PolyDate;
 import org.polypheny.db.type.entity.temporal.PolyTime;
 import org.polypheny.db.type.entity.temporal.PolyTimestamp;
 import org.polypheny.db.util.Source;
-import org.polypheny.db.util.temporal.DateTimeUtils;
 
 class ExcelEnumerator implements Enumerator<PolyValue[]> {
 
@@ -381,13 +379,9 @@ class ExcelEnumerator implements Enumerator<PolyValue[]> {
                             //convert date from string to date
                             if ( cell.getCellType() == CellType.STRING ) {
                                 DateTimeFormatter formatter = DateTimeFormatter.ofPattern( "dd.MM.yyyy", Locale.ENGLISH );
-                                LocalDate date2 = LocalDate.parse( cell.getStringCellValue(), formatter );
-                                return PolyDate.of( (TimeUnit.DAYS.toMillis( date2.toEpochDay() ) / DateTimeUtils.MILLIS_PER_DAY) );
+                                return PolyDate.ofDays( (int) LocalDate.parse( cell.getStringCellValue(), formatter ).toEpochDay() );
                             }
-                            Date date = cell.getDateCellValue();
-                            return PolyDate.of( (int) (date.getTime() / DateTimeUtils.MILLIS_PER_DAY) );
-
-
+                            return PolyDate.ofDays( (int) cell.getLocalDateTimeCellValue().toLocalDate().toEpochDay() );
                         } catch ( Exception e ) {
                             throw new GenericRuntimeException( "Could not read the date field from the document." );
                         }
