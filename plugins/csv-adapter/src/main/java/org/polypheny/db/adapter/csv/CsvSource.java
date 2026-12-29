@@ -117,15 +117,7 @@ public class CsvSource extends DataSource<RelAdapterCatalog> implements Relation
             physicalTableName = physicalTableName.substring( 0, physicalTableName.length() - ".gz".length() );
         }
         // use only filename
-        if ( physicalTableName.contains( "/" ) ) {
-            String[] splits = physicalTableName.split( "/" );
-            physicalTableName = splits[splits.length - 2];
-        }
-
-        if ( physicalTableName.contains( "\\" ) ) {
-            String[] splits = physicalTableName.split( "\\\\" );
-            physicalTableName = splits[splits.length - 2];
-        }
+        physicalTableName = physicalTableName.substring( Math.max( physicalTableName.lastIndexOf( '/' ), physicalTableName.lastIndexOf( '\\' ) ) + 1 );
 
         return physicalTableName
                 .substring( 0, physicalTableName.length() - ".csv".length() )
